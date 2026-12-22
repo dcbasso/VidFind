@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="nocturne">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VidFind — Login</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/i18n.js"></script>
+  <style>
+    body { display: grid; place-items: center; padding: 20px; }
+    .auth-card { width: min(410px, 95vw); }
+    .auth-header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .auth-header img { height: 32px; }
+    .auth-title { font-size: 18px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card auth-card">
+    <div class="auth-header">
+      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
+      <div>
+        <div class="auth-title" id="brand-title">VidFind</div>
+        <div class="muted" id="mode-subtitle">Acesso ao acervo de vídeos</div>
+      </div>
+    </div>
+
+    <div id="err-box" class="alert alert-err hidden"></div>
+
+    <form id="auth-form">
+      <div class="field hidden" id="name-field">
+        <label for="name">Nome do Administrador</label>
+        <input class="input" id="name" type="text" placeholder="Seu nome">
+      </div>
+      <div class="field">
+        <label for="email">E-mail</label>
+        <input class="input" id="email" type="email" required autocomplete="email" placeholder="voce@empresa.com">
+      </div>
+      <div class="field">
+        <label for="password">Senha</label>
+        <input class="input" id="password" type="password" required autocomplete="current-password" placeholder="••••••••">
+      </div>
+      <button class="btn btn-primary" type="submit" id="submit-btn" style="width:100%;padding:10px">Entrar</button>
+    </form>
+  </div>
+
+  <script>
+    const savedTheme = localStorage.getItem("vf-theme");
+    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+
+    let needsSetup = false;
+
+    async function init() {
+      try {
+        const cfg = await fetch("/api/config").then(r => r.json());
+        if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
+        if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
+        if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
+      } catch (e) {}
+
+      try {
+        const st = await fetch("/api/auth/status").then(r => r.json());
+        if (st.authenticated) {
+          window.location.href = "/";
+          return;
+        }
+        needsSetup = !!st.needs_setup;
+        if (needsSetup) {
+          document.getElementById("mode-subtitle").textContent = "Configuração inicial — crie o primeiro administrador";
+          document.getElementById("name-field").classList.remove("hidden");
+          document.getElementById("submit-btn").textContent = "Criar Administrador e Entrar";
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("err-box");
+      errBox.classList.add("hidden");
+      const btn = document.getElementById("submit-btn");
+      btn.disabled = true;
+
+      const payload = {
+        email: document.getElementById("email").value.trim(),
+        password: document.getElementById("password").value,
+      };
+      if (needsSetup) payload.name = document.getElementById("name").value.trim() || "Administrador";
+
+      try {
+        const url = needsSetup ? "/api/auth/setup" : "/api/auth/login";
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await r.json();
+        if (!r.ok) {
+          errBox.textContent = data.detail || (data.error === "invalid_credentials" ? "E-mail ou senha inválidos." : "Erro ao autenticar.");
+          errBox.classList.remove("hidden");
+          btn.disabled = false;
+          return;
+        }
+        const next = new URLSearchParams(window.location.search).get("next") || "/";
+        window.location.href = next.startsWith("/") ? next : "/";
+      } catch (err) {
+        errBox.textContent = "Erro de conexão com o servidor.";
+        errBox.classList.remove("hidden");
+        btn.disabled = false;
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>

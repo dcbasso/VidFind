@@ -11,6 +11,7 @@ redesign/
 meili_data/
 srt_data/
 ollama_data/
+db_data/
 
 # Python
 __pycache__/

@@ -34,29 +34,37 @@ services:
       - "11434:11434"
 
   indexer:
-    build: ./indexer
+    build:
+      context: .
+      dockerfile: indexer/Dockerfile
     container_name: ad-search-indexer
-    restart: "no"
+    restart: unless-stopped
     environment:
       VIDEOS_PATH: /videos
       VIDEO_SCAN_SUBDIR: "${VIDEO_SCAN_SUBDIR:-}"
+      DB_PATH: /data/vidfind.db
       MEILI_URL: http://meilisearch:7700
       MEILI_KEY: "${MEILI_MASTER_KEY:-changeme123}"
       WHISPER_URL: http://whisper-worker:9000
       SRT_OUTPUT_PATH: /srt
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-llava:13b}"
+      OLLAMA_TRANSLATE_MODEL: "${OLLAMA_TRANSLATE_MODEL:-}"
       TIMEBOX_INTERVAL: "${TIMEBOX_INTERVAL:-10}"
+      MAX_CONCURRENT_JOBS: "${MAX_CONCURRENT_JOBS:-1}"
     volumes:
-      - "${VIDEOS_PATH}:/videos:ro"
+      - "${VIDEOS_PATH}:/videos"
       - srt_data:/srt
+      - db_data:/data
     depends_on:
       - meilisearch
       - whisper-worker
       - ollama
 
   web:
-    build: ./web
+    build:
+      context: .
+      dockerfile: web/Dockerfile
     container_name: ad-search-web
     restart: unless-stopped
     environment:
@@ -64,9 +72,14 @@ services:
       MEILI_KEY: "${MEILI_MASTER_KEY:-changeme123}"
       VIDEOS_PATH: /videos
       SRT_PATH: /srt
+      DB_PATH: /data/vidfind.db
+      SECRET_KEY: "${SECRET_KEY:-change-me-in-production}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
     volumes:
-      - "${VIDEOS_PATH}:/videos:ro"
+      - "${VIDEOS_PATH}:/videos"
       - srt_data:/srt:ro
+      - db_data:/data
     ports:
       - "8080:8080"
     depends_on:
@@ -76,3 +89,4 @@ volumes:
   meili_data:
   srt_data:
   ollama_data:
+  db_data:

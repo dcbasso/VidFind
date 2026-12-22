@@ -2,46 +2,100 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
 """
-Indexador de vídeos — VidFind 2025
-- Percorre subpastas de VIDEOS_PATH buscando arquivos .mp4 / .MP4
-- Ignora pastas ocultas (começando com .)
-- Extrai áudio como WAV e envia ao Whisper via API HTTP
-- Salva .srt em volume separado (espelhando estrutura)
-- Indexa segmentos no Meilisearch com texto + pasta + timestamp
-- Extrai frames a cada TIMEBOX_INTERVAL segundos e descreve com LLaVA (Ollama)
-- Indexa descrições visuais em índice separado 'video_scenes'
+Worker persistente da pipeline de processamento do VidFind v3.0.
+- Consome fila priorizada em SQLite (WAL) com claim atômico (pronto para N workers)
+- Recupera automaticamente jobs interrompidos por queda de energia (heartbeat)
+- Suporta pause, resume e cancel preservando checkpoints por etapa/frame
+- Executa:
+  1. Transcodificação FFmpeg (720p / 1080p / 4k) com progresso real
+  2. Legendas Whisper no idioma principal (pt-BR, en, es)
+  3. Tradução de legendas via Ollama para idiomas adicionais
+  4. Descrição visual de cenas (LLaVA/Ollama) com intervalo configurável (2s–10s) e checkpoint frame a frame
+  5. Tradução de cenas via Ollama para idiomas adicionais
 """
+
+from __future__ import annotations
 
 import os
 import re
+import sys
+import json
 import time
+import socket
 import base64
 import hashlib
-import subprocess
+import argparse
 import tempfile
+import subprocess
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 import requests
 import meilisearch
-from pathlib import Path
-from tqdm import tqdm
 
-VIDEOS_PATH      = os.environ.get("VIDEOS_PATH", "/videos")
-SCAN_SUBDIR      = os.environ.get("VIDEO_SCAN_SUBDIR", "")
-SRT_PATH         = os.environ.get("SRT_OUTPUT_PATH", "/srt")
-MEILI_URL        = os.environ.get("MEILI_URL", "http://meilisearch:7700")
-MEILI_KEY        = os.environ.get("MEILI_KEY", "changeme123")
-WHISPER_URL      = os.environ.get("WHISPER_URL", "http://whisper-worker:9000")
-OLLAMA_URL       = os.environ.get("OLLAMA_URL", "http://ollama:11434")
-OLLAMA_MODEL     = os.environ.get("OLLAMA_MODEL", "llava")
-TIMEBOX_INTERVAL = int(os.environ.get("TIMEBOX_INTERVAL", "10"))
-INDEX_NAME       = "videos"
-SCENES_INDEX     = "video_scenes"
-
-VIDEO_EXTS = {".mp4", ".MP4", ".mov", ".MOV"}
-
-DESCRIBE_PROMPT = (
-    "Descreva objetivamente o que está acontecendo nesta cena de vídeo em português. "
-    "Mencione pessoas, objetos, ações e ambiente visíveis. Seja conciso (1-2 frases)."
+from shared.db import (
+    WHISPER_LANG_MAP,
+    LANG_LABELS,
+    init_db,
+    get_setting,
+    recover_stale_jobs,
+    claim_next_job,
+    update_heartbeat,
+    get_job_status,
+    update_step,
+    finalize_job,
+    update_video_play_path,
+    upsert_video,
+    create_job,
+    get_video_by_path,
 )
+
+VIDEOS_PATH            = os.environ.get("VIDEOS_PATH", "/videos")
+SCAN_SUBDIR            = os.environ.get("VIDEO_SCAN_SUBDIR", "")
+SRT_PATH               = os.environ.get("SRT_OUTPUT_PATH", "/srt")
+MEILI_URL              = os.environ.get("MEILI_URL", "http://meilisearch:7700")
+MEILI_KEY              = os.environ.get("MEILI_KEY", "changeme123")
+WHISPER_URL            = os.environ.get("WHISPER_URL", "http://whisper-worker:9000")
+OLLAMA_URL             = os.environ.get("OLLAMA_URL", "http://ollama:11434")
+OLLAMA_MODEL           = os.environ.get("OLLAMA_MODEL", "llava:13b")
+OLLAMA_TRANSLATE_MODEL = os.environ.get("OLLAMA_TRANSLATE_MODEL", "") or OLLAMA_MODEL
+TIMEBOX_INTERVAL       = int(os.environ.get("TIMEBOX_INTERVAL", "10"))
+INDEX_NAME             = "videos"
+SCENES_INDEX           = "video_scenes"
+POLL_SECONDS           = float(os.environ.get("WORKER_POLL_SECONDS", "3"))
+
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
+
+RES_HEIGHTS = {
+    "720p": 720,
+    "1080p": 1080,
+    "4k": 2160,
+}
+
+DESCRIBE_PROMPTS = {
+    "pt-BR": (
+        "Descreva objetivamente o que está acontecendo nesta cena de vídeo em português do Brasil. "
+        "Mencione pessoas, objetos, ações e ambiente visíveis. Seja conciso (1-2 frases)."
+    ),
+    "en": (
+        "Objectively describe what is happening in this video scene in English. "
+        "Mention visible people, objects, actions, and setting. Be concise (1-2 sentences)."
+    ),
+    "es": (
+        "Describe objetivamente qué está ocurriendo en esta escena de video en español. "
+        "Menciona personas, objetos, acciones y entorno visibles. Sé conciso (1-2 frases)."
+    ),
+}
+
+
+class JobInterrupted(Exception):
+    """Raised when a job is paused or canceled mid-execution."""
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason  # 'paused' or 'canceled'
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -51,7 +105,23 @@ def srt_time_to_seconds(t: str) -> float:
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
-def parse_srt(srt_text: str):
+def to_srt_time(seconds: float) -> str:
+    s = float(seconds)
+    h = int(s // 3600)
+    m = int((s % 3600) // 60)
+    sec = int(s % 60)
+    ms = int(round((s - int(s)) * 1000))
+    return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+
+
+def build_srt(segments: list[dict]) -> str:
+    parts = []
+    for i, seg in enumerate(segments, 1):
+        parts.append(f"{i}\n{to_srt_time(seg['start'])} --> {to_srt_time(seg['end'])}\n{seg['text']}")
+    return "\n\n".join(parts)
+
+
+def parse_srt(srt_text: str) -> list[dict]:
     blocks = re.split(r"\n\n+", srt_text.strip())
     segments = []
     for block in blocks:
@@ -81,26 +151,180 @@ def file_id(path: str) -> str:
     return hashlib.md5(path.encode()).hexdigest()
 
 
-def wait_for_service(url: str, name: str, retries=20, delay=5):
-    print(f"⏳ Aguardando {name}...")
+def check_interrupt(job_id: int) -> None:
+    status = get_job_status(job_id)
+    if status == "paused":
+        raise JobInterrupted("paused")
+    if status in ("canceling", "canceled"):
+        raise JobInterrupted("canceled")
+
+
+def wait_for_service(url: str, name: str, retries: int = 20, delay: int = 5):
+    print(f"⏳ Aguardando {name}...", flush=True)
     for i in range(retries):
         try:
             r = requests.get(url, timeout=3)
             if r.status_code < 500:
-                print(f"✅ {name} disponível.")
-                return
+                print(f"✅ {name} disponível.", flush=True)
+                return True
         except Exception:
             pass
-        print(f"   tentativa {i+1}/{retries}...")
+        print(f"   {name} tentativa {i+1}/{retries}...", flush=True)
         time.sleep(delay)
-    raise RuntimeError(f"❌ {name} não respondeu após {retries} tentativas.")
+    print(f"⚠️  {name} não respondeu agora — o worker tentará novamente quando houver jobs.", flush=True)
+    return False
 
 
-# ── Whisper ───────────────────────────────────────────────────────────────────
+# ── Meilisearch setup ────────────────────────────────────────────────────────
 
-def transcribe(video_path: str) -> str | None:
-    """Extrai áudio como WAV 16kHz mono e envia para o Whisper."""
-    url = f"{WHISPER_URL}/asr?output=srt&language=pt&task=transcribe"
+def _wait_tasks(client: meilisearch.Client, tasks):
+    for task in tasks:
+        client.wait_for_task(task.task_uid)
+
+
+def setup_indexes(client: meilisearch.Client):
+    try:
+        client.create_index(INDEX_NAME, {"primaryKey": "id"})
+    except Exception:
+        pass
+    sub_index = client.index(INDEX_NAME)
+    _wait_tasks(client, [
+        sub_index.update_searchable_attributes(["text", "video_name", "folder"]),
+        sub_index.update_filterable_attributes(["video_path", "folder", "lang"]),
+        sub_index.update_sortable_attributes(["start"]),
+    ])
+
+    try:
+        client.create_index(SCENES_INDEX, {"primaryKey": "id"})
+    except Exception:
+        pass
+    vis_index = client.index(SCENES_INDEX)
+    _wait_tasks(client, [
+        vis_index.update_searchable_attributes(["description", "video_name", "folder"]),
+        vis_index.update_filterable_attributes(["video_path", "folder", "lang"]),
+        vis_index.update_sortable_attributes(["start"]),
+    ])
+    print(f"✅ Índices '{INDEX_NAME}' e '{SCENES_INDEX}' configurados.", flush=True)
+    return sub_index, vis_index
+
+
+# ── FFmpeg / Media helpers ───────────────────────────────────────────────────
+
+def get_video_duration(video_path: str) -> float | None:
+    try:
+        result = subprocess.run([
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ], capture_output=True, text=True, timeout=30)
+        return float(result.stdout.strip())
+    except Exception:
+        return None
+
+
+def _target_transcode_path(raw_path: str, res_token: str) -> Path:
+    base = Path(VIDEOS_PATH).resolve()
+    raw = Path(raw_path).resolve()
+    try:
+        rel = raw.relative_to(base)
+        parts = rel.parts
+        sub_parts = parts[1:-1] if parts and parts[0] == "RAW" else parts[:-1]
+    except ValueError:
+        sub_parts = ()
+    dest_dir = base.joinpath(res_token, *sub_parts)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    return dest_dir / f"{raw.stem}_{res_token}.mp4"
+
+
+def run_transcode_step(job: dict, step: dict, res_token: str, worker_id: str) -> str:
+    raw_path = job["raw_path"]
+    duration = job.get("duration") or get_video_duration(raw_path) or 0.0
+    target_h = RES_HEIGHTS.get(res_token, 720)
+    out_path = _target_transcode_path(raw_path, res_token)
+    tmp_path = out_path.with_suffix(".tmp.mp4")
+
+    if out_path.exists() and out_path.stat().st_size > 0:
+        update_step(step["id"], status="completed", progress_pct=100.0)
+        return str(out_path)
+
+    cmd = [
+        "ffmpeg", "-y", "-i", raw_path,
+        "-vf", f"scale=-2:'min({target_h},ih)'",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "22",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart",
+        "-progress", "pipe:1", "-nostats",
+        str(tmp_path),
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    last_update = 0.0
+
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            now = time.monotonic()
+            if now - last_update >= 1.5:
+                check_interrupt(job["id"])
+                update_heartbeat(job["id"], worker_id)
+                last_update = now
+            line = line.strip()
+            if line.startswith("out_time_us=") and duration > 0:
+                try:
+                    us = int(line.split("=", 1)[1])
+                    pct = min(99.0, max(0.0, (us / 1_000_000.0) / duration * 100.0))
+                    update_step(step["id"], progress_pct=pct)
+                except ValueError:
+                    pass
+        rc = proc.wait()
+        if rc != 0 or not tmp_path.exists():
+            raise RuntimeError(f"ffmpeg falhou na conversão {res_token} (rc={rc})")
+        os.replace(tmp_path, out_path)
+    except JobInterrupted:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+    except Exception:
+        proc.kill()
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+    # Update playable proxy path if this is a web-friendly resolution
+    if res_token in ("720p", "1080p"):
+        cur_play = job.get("play_path") or raw_path
+        if cur_play == raw_path or (res_token == "1080p" and "_720p" in cur_play):
+            update_video_play_path(job["video_id"], str(out_path))
+            job["play_path"] = str(out_path)
+
+    update_step(step["id"], status="completed", progress_pct=100.0)
+    return str(out_path)
+
+
+# ── Whisper & Translation ────────────────────────────────────────────────────
+
+def _srt_dest_for_video(video_path: str, lang: str, is_primary: bool) -> Path:
+    base = Path(VIDEOS_PATH).resolve()
+    vp = Path(video_path).resolve()
+    try:
+        rel = vp.relative_to(base)
+    except ValueError:
+        rel = Path(vp.name)
+    suffix = ".srt" if is_primary else f".{lang}.srt"
+    dest = Path(SRT_PATH) / rel.with_suffix(suffix)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def transcribe_audio(video_path: str, lang: str) -> str | None:
+    whisper_lang = WHISPER_LANG_MAP.get(lang, "pt")
+    url = f"{WHISPER_URL}/asr?output=srt&language={whisper_lang}&task=transcribe"
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         wav_path = tmp.name
@@ -110,95 +334,165 @@ def transcribe(video_path: str) -> str | None:
             "ffmpeg", "-y", "-i", video_path,
             "-vn", "-acodec", "pcm_s16le",
             "-ar", "16000", "-ac", "1",
-            wav_path
+            wav_path,
         ], capture_output=True, timeout=300)
-
         if result.returncode != 0:
-            print(f"   ❌ ffmpeg falhou: {result.stderr.decode()[:200]}")
-            return None
+            raise RuntimeError(f"ffmpeg áudio falhou: {result.stderr.decode()[:200]}")
 
         with open(wav_path, "rb") as f:
             r = requests.post(
                 url,
                 files={"audio_file": (Path(video_path).stem + ".wav", f, "audio/wav")},
-                timeout=1800
+                timeout=1800,
             )
-
         if r.status_code == 200:
             return r.text
-        else:
-            print(f"   ⚠️  Whisper retornou {r.status_code}")
-            return None
-
-    except Exception as e:
-        print(f"   ❌ Erro ao transcrever {video_path}: {e}")
-        return None
+        raise RuntimeError(f"Whisper retornou HTTP {r.status_code}")
     finally:
         if os.path.exists(wav_path):
             os.remove(wav_path)
 
 
-# ── Meilisearch ───────────────────────────────────────────────────────────────
+def ollama_translate_batch(texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+    """Translate a small batch of strings using local Ollama, preserving order."""
+    src_label = LANG_LABELS.get(source_lang, source_lang)
+    tgt_label = LANG_LABELS.get(target_lang, target_lang)
+    numbered = "\n".join(f"[{i}] {t}" for i, t in enumerate(texts))
+    prompt = (
+        f"Traduza as linhas abaixo de {src_label} para {tgt_label}. "
+        f"Mantenha EXATAMENTE o formato '[indice] tradução' em cada linha, sem comentários extras.\n\n"
+        f"{numbered}"
+    )
+    payload = {
+        "model": OLLAMA_TRANSLATE_MODEL,
+        "prompt": prompt,
+        "stream": False,
+    }
+    r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
+    r.raise_for_status()
+    raw = r.json().get("response", "").strip()
 
-def _wait_tasks(client: meilisearch.Client, tasks):
-    for task in tasks:
-        client.wait_for_task(task.task_uid)
-
-
-def setup_index(client: meilisearch.Client):
-    try:
-        client.create_index(INDEX_NAME, {"primaryKey": "id"})
-    except Exception:
-        pass
-
-    index = client.index(INDEX_NAME)
-    _wait_tasks(client, [
-        index.update_searchable_attributes(["text", "video_name", "folder"]),
-        index.update_filterable_attributes(["video_path", "folder"]),
-        index.update_sortable_attributes(["start"]),
-    ])
-    print(f"✅ Índice '{INDEX_NAME}' configurado.")
-    return index
-
-
-def setup_visual_index(client: meilisearch.Client):
-    try:
-        client.create_index(SCENES_INDEX, {"primaryKey": "id"})
-    except Exception:
-        pass
-
-    index = client.index(SCENES_INDEX)
-    _wait_tasks(client, [
-        index.update_searchable_attributes(["description", "video_name", "folder"]),
-        index.update_filterable_attributes(["video_path", "folder"]),
-        index.update_sortable_attributes(["start"]),
-    ])
-    print(f"✅ Índice '{SCENES_INDEX}' configurado.")
-    return index
+    translated = list(texts)
+    for line in raw.splitlines():
+        m = re.match(r"^\s*\[(\d+)\]\s*(.+)$", line.strip())
+        if m:
+            idx = int(m.group(1))
+            if 0 <= idx < len(translated):
+                translated[idx] = m.group(2).strip()
+    return translated
 
 
-def already_indexed(index, video_path: str) -> bool:
-    try:
-        results = index.search("", {"filter": f'video_path = "{video_path}"', "limit": 1})
-        return len(results["hits"]) > 0
-    except Exception:
-        return False
+def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: str) -> None:
+    check_interrupt(job["id"])
+    source_video = job.get("play_path") or job["raw_path"]
+    if not Path(source_video).exists():
+        source_video = job["raw_path"]
+
+    srt_dest = _srt_dest_for_video(source_video, lang, is_primary=True)
+    update_step(step["id"], progress_pct=15.0)
+    update_heartbeat(job["id"], worker_id)
+
+    srt_text = transcribe_audio(source_video, lang)
+    check_interrupt(job["id"])
+
+    if not srt_text or not srt_text.strip():
+        update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"segments": 0})
+        return
+
+    srt_dest.write_text(srt_text, encoding="utf-8")
+    segments = parse_srt(srt_text)
+    update_step(step["id"], progress_pct=80.0)
+
+    if segments:
+        docs = []
+        for i, seg in enumerate(segments):
+            docs.append({
+                "id":         f"{file_id(source_video)}_{lang}_{i}",
+                "video_path": source_video,
+                "video_name": job["video_name"],
+                "folder":     job["video_folder"],
+                "srt_path":   str(srt_dest),
+                "lang":       lang,
+                "start":      seg["start"],
+                "end":        seg["end"],
+                "timestamp":  format_timestamp(seg["start"]),
+                "text":       seg["text"],
+            })
+        sub_index.add_documents(docs)
+
+    update_step(
+        step["id"],
+        status="completed",
+        progress_pct=100.0,
+        checkpoint={"segments": len(segments), "srt_path": str(srt_dest)},
+    )
 
 
-# ── Visual analysis (LLaVA / Ollama) ─────────────────────────────────────────
+def run_translate_sub_step(job: dict, step: dict, target_lang: str, sub_index, worker_id: str) -> None:
+    primary_lang = job["options"].get("primary_lang", "pt-BR")
+    source_video = job.get("play_path") or job["raw_path"]
+    primary_srt = _srt_dest_for_video(source_video, primary_lang, is_primary=True)
+    if not primary_srt.exists():
+        update_step(step["id"], status="skipped", progress_pct=100.0)
+        return
 
-def get_video_duration(video_path: str) -> float | None:
-    try:
-        result = subprocess.run([
-            "ffprobe", "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            video_path
-        ], capture_output=True, text=True, timeout=30)
-        return float(result.stdout.strip())
-    except Exception:
-        return None
+    segments = parse_srt(primary_srt.read_text(encoding="utf-8"))
+    if not segments:
+        update_step(step["id"], status="skipped", progress_pct=100.0)
+        return
 
+    ckpt = step.get("checkpoint") or {}
+    translated_texts: list[str] = list(ckpt.get("translated_texts") or [])
+    start_idx = len(translated_texts)
+    batch_size = 10
+
+    for i in range(start_idx, len(segments), batch_size):
+        check_interrupt(job["id"])
+        update_heartbeat(job["id"], worker_id)
+        batch = [s["text"] for s in segments[i : i + batch_size]]
+        out = ollama_translate_batch(batch, primary_lang, target_lang)
+        translated_texts.extend(out)
+        pct = min(99.0, len(translated_texts) / len(segments) * 100.0)
+        update_step(
+            step["id"],
+            progress_pct=pct,
+            checkpoint={"done": len(translated_texts), "total": len(segments), "translated_texts": translated_texts},
+        )
+
+    translated_segs = [
+        {"start": seg["start"], "end": seg["end"], "text": translated_texts[idx]}
+        for idx, seg in enumerate(segments)
+    ]
+    srt_dest = _srt_dest_for_video(source_video, target_lang, is_primary=False)
+    srt_dest.write_text(build_srt(translated_segs), encoding="utf-8")
+
+    docs = [
+        {
+            "id":         f"{file_id(source_video)}_{target_lang}_{i}",
+            "video_path": source_video,
+            "video_name": job["video_name"],
+            "folder":     job["video_folder"],
+            "srt_path":   str(srt_dest),
+            "lang":       target_lang,
+            "start":      seg["start"],
+            "end":        seg["end"],
+            "timestamp":  format_timestamp(seg["start"]),
+            "text":       seg["text"],
+        }
+        for i, seg in enumerate(translated_segs)
+    ]
+    if docs:
+        sub_index.add_documents(docs)
+
+    update_step(
+        step["id"],
+        status="completed",
+        progress_pct=100.0,
+        checkpoint={"done": len(segments), "total": len(segments), "srt_path": str(srt_dest)},
+    )
+
+
+# ── Visual analysis (LLaVA / Ollama) with frame-by-frame checkpointing ───────
 
 def extract_frame(video_path: str, second: float, tmp_dir: str) -> str | None:
     frame_path = os.path.join(tmp_dir, f"frame_{int(second)}.jpg")
@@ -209,7 +503,7 @@ def extract_frame(video_path: str, second: float, tmp_dir: str) -> str | None:
             "-i", video_path,
             "-frames:v", "1",
             "-q:v", "4",
-            frame_path
+            frame_path,
         ], capture_output=True, timeout=30)
         if result.returncode == 0 and os.path.exists(frame_path):
             return frame_path
@@ -218,170 +512,269 @@ def extract_frame(video_path: str, second: float, tmp_dir: str) -> str | None:
     return None
 
 
-def describe_frame(frame_path: str) -> str | None:
-    try:
-        with open(frame_path, "rb") as f:
-            img_b64 = base64.b64encode(f.read()).decode()
-
-        payload = {
-            "model": OLLAMA_MODEL,
-            "prompt": DESCRIBE_PROMPT,
-            "images": [img_b64],
-            "stream": False,
-        }
-        r = requests.post(
-            f"{OLLAMA_URL}/api/generate",
-            json=payload,
-            timeout=120,
-        )
-        if r.status_code == 200:
-            return r.json().get("response", "").strip()
-    except Exception as e:
-        tqdm.write(f"      ⚠️  Ollama erro: {e}")
+def describe_frame(frame_path: str, lang: str) -> str | None:
+    prompt = DESCRIBE_PROMPTS.get(lang, DESCRIBE_PROMPTS["pt-BR"])
+    with open(frame_path, "rb") as f:
+        img_b64 = base64.b64encode(f.read()).decode()
+    payload = {
+        "model": OLLAMA_MODEL,
+        "prompt": prompt,
+        "images": [img_b64],
+        "stream": False,
+    }
+    r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
+    if r.status_code == 200:
+        return r.json().get("response", "").strip()
     return None
 
 
-def process_visual(video_path: str, index, rel_path: str, folder: str, name: str):
-    duration = get_video_duration(video_path)
+def run_scenes_step(job: dict, step: dict, lang: str, vis_index, worker_id: str) -> None:
+    source_video = job.get("play_path") or job["raw_path"]
+    if not Path(source_video).exists():
+        source_video = job["raw_path"]
+
+    interval = max(2, min(10, int(job["options"].get("timebox_interval") or TIMEBOX_INTERVAL)))
+    duration = job.get("duration") or get_video_duration(source_video)
     if not duration or duration < 1:
-        tqdm.write(f"   ⚠️  Não foi possível obter duração do vídeo.")
-        return 0
+        update_step(step["id"], status="skipped", progress_pct=100.0)
+        return
 
-    seconds = [s for s in range(0, int(duration), TIMEBOX_INTERVAL)]
-    if not seconds:
-        seconds = [0]
+    seconds = list(range(0, int(duration), interval)) or [0]
+    ckpt = step.get("checkpoint") or {}
+    last_done_sec = ckpt.get("last_frame_sec", -1)
 
-    docs = []
     with tempfile.TemporaryDirectory() as tmp_dir:
-        for sec in seconds:
-            frame_path = extract_frame(video_path, float(sec), tmp_dir)
-            if not frame_path:
+        for idx, sec in enumerate(seconds):
+            if sec <= last_done_sec:
                 continue
+            check_interrupt(job["id"])
+            update_heartbeat(job["id"], worker_id)
 
-            description = describe_frame(frame_path)
-            if not description:
-                continue
+            frame_path = extract_frame(source_video, float(sec), tmp_dir)
+            if frame_path:
+                description = describe_frame(frame_path, lang)
+                if description:
+                    end_sec = min(sec + interval, duration)
+                    vis_index.add_documents([{
+                        "id":          f"scene_{file_id(source_video)}_{lang}_{sec}",
+                        "video_path":  source_video,
+                        "video_name":  job["video_name"],
+                        "folder":      job["video_folder"],
+                        "lang":        lang,
+                        "start":       float(sec),
+                        "end":         float(end_sec),
+                        "timestamp":   format_timestamp(float(sec)),
+                        "description": description,
+                    }])
+                if os.path.exists(frame_path):
+                    os.remove(frame_path)
 
-            end_sec = min(sec + TIMEBOX_INTERVAL, duration)
-            doc_id  = f"scene_{file_id(video_path)}_{sec}"
+            pct = (idx + 1) / len(seconds) * 100.0
+            update_step(
+                step["id"],
+                progress_pct=min(99.5, pct),
+                checkpoint={"last_frame_sec": sec, "done": idx + 1, "total": len(seconds)},
+            )
+
+    update_step(
+        step["id"],
+        status="completed",
+        progress_pct=100.0,
+        checkpoint={"last_frame_sec": seconds[-1], "done": len(seconds), "total": len(seconds)},
+    )
+
+
+def run_translate_scenes_step(job: dict, step: dict, target_lang: str, vis_index, worker_id: str) -> None:
+    primary_lang = job["options"].get("primary_lang", "pt-BR")
+    source_video = job.get("play_path") or job["raw_path"]
+    escaped = source_video.replace("\\", "\\\\").replace('"', '\\"')
+    res = vis_index.search(
+        "",
+        {
+            "filter": f'video_path = "{escaped}" AND lang = "{primary_lang}"',
+            "sort": ["start:asc"],
+            "limit": 10000,
+        },
+    )
+    hits = res.get("hits", [])
+    if not hits:
+        update_step(step["id"], status="skipped", progress_pct=100.0)
+        return
+
+    ckpt = step.get("checkpoint") or {}
+    start_idx = int(ckpt.get("done", 0))
+    batch_size = 10
+
+    for i in range(start_idx, len(hits), batch_size):
+        check_interrupt(job["id"])
+        update_heartbeat(job["id"], worker_id)
+        batch_hits = hits[i : i + batch_size]
+        translated = ollama_translate_batch(
+            [h["description"] for h in batch_hits],
+            primary_lang,
+            target_lang,
+        )
+        docs = []
+        for h, desc in zip(batch_hits, translated):
             docs.append({
-                "id":          doc_id,
-                "video_path":  video_path,
-                "video_name":  name,
-                "folder":      folder,
-                "start":       float(sec),
-                "end":         float(end_sec),
-                "timestamp":   format_timestamp(float(sec)),
-                "description": description,
+                "id":          f"scene_{file_id(source_video)}_{target_lang}_{int(h['start'])}",
+                "video_path":  source_video,
+                "video_name":  job["video_name"],
+                "folder":      job["video_folder"],
+                "lang":        target_lang,
+                "start":       h["start"],
+                "end":         h["end"],
+                "timestamp":   h["timestamp"],
+                "description": desc,
             })
+        vis_index.add_documents(docs)
+        done = min(len(hits), i + batch_size)
+        update_step(
+            step["id"],
+            progress_pct=min(99.5, done / len(hits) * 100.0),
+            checkpoint={"done": done, "total": len(hits)},
+        )
 
-            os.remove(frame_path)
-
-    if docs:
-        index.add_documents(docs)
-
-    return len(docs)
-
-
-# ── Walk ignorando pastas ocultas ─────────────────────────────────────────────
-
-def walk_videos(root: str):
-    video_files = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not d.startswith('.')]
-        for f in filenames:
-            if Path(f).suffix in VIDEO_EXTS:
-                video_files.append(os.path.join(dirpath, f))
-    return sorted(video_files)
+    update_step(
+        step["id"],
+        status="completed",
+        progress_pct=100.0,
+        checkpoint={"done": len(hits), "total": len(hits)},
+    )
 
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# ── Job Runner ───────────────────────────────────────────────────────────────
+
+def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
+    job_id = job["id"]
+    print(f"\n🎬 Executando job #{job_id} — {job['video_name']} (prioridade {job['priority']})", flush=True)
+
+    try:
+        for step in job["steps"]:
+            if step["status"] in ("completed", "skipped"):
+                continue
+            check_interrupt(job_id)
+            update_step(step["id"], status="running")
+
+            stype = step["step_type"]
+            kind, _, arg = stype.partition(":")
+            print(f"   ▶ Etapa: {step['label']} ({stype})", flush=True)
+
+            if kind == "transcode":
+                run_transcode_step(job, step, arg, worker_id)
+            elif kind == "subtitle":
+                run_subtitle_step(job, step, arg, sub_index, worker_id)
+            elif kind == "translate_sub":
+                run_translate_sub_step(job, step, arg, sub_index, worker_id)
+            elif kind == "scenes":
+                run_scenes_step(job, step, arg, vis_index, worker_id)
+            elif kind == "translate_scenes":
+                run_translate_scenes_step(job, step, arg, vis_index, worker_id)
+            else:
+                update_step(step["id"], status="skipped", progress_pct=100.0)
+
+        finalize_job(job_id, "completed")
+        print(f"✅ Job #{job_id} concluído!", flush=True)
+    except JobInterrupted as intr:
+        finalize_job(job_id, intr.reason)
+        print(f"⏸️  Job #{job_id} interrompido ({intr.reason}) com checkpoint salvo.", flush=True)
+    except Exception as exc:
+        print(f"❌ Erro no job #{job_id}: {exc}", flush=True)
+        # Mark currently running step as failed
+        for s in job["steps"]:
+            if s["status"] == "running":
+                update_step(s["id"], status="failed", error_message=str(exc))
+        finalize_job(job_id, "failed", error_message=str(exc))
+
+
+# ── Legacy one-shot directory scan helper ────────────────────────────────────
+
+def enqueue_existing_videos() -> int:
+    inbox_subdir = get_setting("inbox_subdir", "_inbox")
+    scan_root = os.path.join(VIDEOS_PATH, SCAN_SUBDIR) if SCAN_SUBDIR else VIDEOS_PATH
+    count = 0
+    for dirpath, dirnames, filenames in os.walk(scan_root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != inbox_subdir]
+        for f in sorted(filenames):
+            if Path(f).suffix.lower() not in VIDEO_EXTS:
+                continue
+            full = os.path.join(dirpath, f)
+            if get_video_by_path(full):
+                continue
+            rel = os.path.relpath(full, VIDEOS_PATH)
+            folder = str(Path(rel).parent)
+            vid = upsert_video(
+                raw_path=full,
+                play_path=full,
+                folder=folder,
+                name=Path(full).stem,
+                duration=get_video_duration(full),
+                size_bytes=os.path.getsize(full),
+            )
+            create_job(
+                video_id=vid["id"],
+                created_by=None,
+                options={
+                    "primary_lang": get_setting("default_language", "pt-BR"),
+                    "extra_langs": [],
+                    "generate_subtitles": True,
+                    "generate_scenes": True,
+                    "timebox_interval": int(get_setting("default_timebox_interval", "10")),
+                    "resolutions": [],
+                },
+                priority=5,
+            )
+            count += 1
+    return count
+
+
+# ── Main loop ────────────────────────────────────────────────────────────────
 
 def main():
+    parser = argparse.ArgumentParser(description="VidFind persistent pipeline worker")
+    parser.add_argument("--scan-once", action="store_true", help="Enfileira vídeos ainda não catalogados em VIDEOS_PATH e processa a fila uma vez")
+    args = parser.parse_args()
+
+    init_db()
+    worker_id = f"{socket.gethostname()}-{os.getpid()}"
+
     wait_for_service(f"{MEILI_URL}/health", "Meilisearch")
-    wait_for_service(f"{WHISPER_URL}/", "Whisper")
-    wait_for_service(f"{OLLAMA_URL}/api/tags", "Ollama")
+    wait_for_service(f"{WHISPER_URL}/", "Whisper", retries=5, delay=2)
+    wait_for_service(f"{OLLAMA_URL}/api/tags", "Ollama", retries=5, delay=2)
 
-    client       = meilisearch.Client(MEILI_URL, MEILI_KEY)
-    index        = setup_index(client)
-    visual_index = setup_visual_index(client)
+    client = meilisearch.Client(MEILI_URL, MEILI_KEY)
+    sub_index, vis_index = setup_indexes(client)
 
-    scan_root = os.path.join(VIDEOS_PATH, SCAN_SUBDIR) if SCAN_SUBDIR else VIDEOS_PATH
-    video_files = walk_videos(scan_root)
-    print(f"\n🎬 {len(video_files)} vídeos encontrados em '{scan_root}'\n")
+    recovered = recover_stale_jobs(stale_seconds=90)
+    if recovered:
+        print(f"🔄 {recovered} job(s) recuperado(s) após reinício/queda de energia.", flush=True)
 
-    skipped = 0
-    processed = 0
-    failed = 0
+    if args.scan_once:
+        added = enqueue_existing_videos()
+        print(f"📂 Scan inicial: {added} vídeo(s) enfileirado(s).", flush=True)
 
-    for video_path in tqdm(video_files, desc="Processando"):
-        rel_path = os.path.relpath(video_path, VIDEOS_PATH)
-        folder   = str(Path(rel_path).parent)
-        name     = Path(video_path).stem
+    print(f"🚀 Worker '{worker_id}' pronto e aguardando jobs na fila...", flush=True)
+    last_recovery_check = time.monotonic()
 
-        srt_dest = os.path.join(SRT_PATH, Path(rel_path).with_suffix(".srt"))
+    while True:
+        now = time.monotonic()
+        if now - last_recovery_check >= 30:
+            recover_stale_jobs(stale_seconds=90)
+            last_recovery_check = now
 
-        subtitle_done = os.path.exists(srt_dest) and already_indexed(index, video_path)
-        visual_done   = already_indexed(visual_index, video_path)
+        try:
+            max_conc = int(get_setting("max_concurrent_jobs", os.environ.get("MAX_CONCURRENT_JOBS", "1")))
+        except ValueError:
+            max_conc = 1
 
-        if subtitle_done and visual_done:
-            skipped += 1
-            continue
-
-        tqdm.write(f"\n📼 {rel_path}")
-
-        # ── Legendas ──────────────────────────────────────────────────────────
-        if not subtitle_done:
-            if not os.path.exists(srt_dest):
-                srt_text = transcribe(video_path)
-                if not srt_text or not srt_text.strip():
-                    tqdm.write(f"   ⚠️  Sem fala detectada.")
-                    failed += 1
-                else:
-                    os.makedirs(os.path.dirname(srt_dest), exist_ok=True)
-                    with open(srt_dest, "w", encoding="utf-8") as f:
-                        f.write(srt_text)
-                    tqdm.write(f"   💾 SRT salvo.")
-            else:
-                with open(srt_dest, "r", encoding="utf-8") as f:
-                    srt_text = f.read()
-
-            if os.path.exists(srt_dest):
-                segments = parse_srt(open(srt_dest).read())
-                if segments:
-                    docs = []
-                    for i, seg in enumerate(segments):
-                        doc_id = f"{file_id(video_path)}_{i}"
-                        docs.append({
-                            "id":         doc_id,
-                            "video_path": video_path,
-                            "video_name": name,
-                            "folder":     folder,
-                            "srt_path":   srt_dest,
-                            "start":      seg["start"],
-                            "end":        seg["end"],
-                            "timestamp":  format_timestamp(seg["start"]),
-                            "text":       seg["text"],
-                        })
-                    index.add_documents(docs)
-                    tqdm.write(f"   ✅ {len(docs)} segmentos de legenda indexados.")
-                    processed += 1
-
-        # ── Cenas visuais ─────────────────────────────────────────────────────
-        if not visual_done:
-            tqdm.write(f"   🎞️  Analisando cenas (intervalo {TIMEBOX_INTERVAL}s)…")
-            n_scenes = process_visual(video_path, visual_index, rel_path, folder, name)
-            if n_scenes > 0:
-                tqdm.write(f"   🖼️  {n_scenes} cenas indexadas.")
-            else:
-                tqdm.write(f"   ⚠️  Nenhuma cena descrita.")
-
-    print(f"\n{'─'*50}")
-    print(f"✅ Processados : {processed}")
-    print(f"⏭️  Pulados     : {skipped} (já indexados)")
-    print(f"❌ Falhos      : {failed} (sem fala detectada)")
-    print(f"{'─'*50}")
-    print("🏁 Indexação concluída!")
+        job = claim_next_job(worker_id, max_concurrent=max(1, max_conc))
+        if job:
+            execute_job(job, sub_index, vis_index, worker_id)
+        else:
+            if args.scan_once:
+                print("🏁 Fila vazia (--scan-once concluído).", flush=True)
+                break
+            time.sleep(POLL_SECONDS)
 
 
 if __name__ == "__main__":

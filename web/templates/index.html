@@ -362,6 +362,8 @@
       <span class="brand-sub" data-i18n="brand.sub">MEDIA INDEX</span>
     </div>
     <div class="nav-right">
+      <a class="btn btn-primary" href="/upload" data-i18n="nav.upload">+ Enviar Vídeo</a>
+      <a class="btn btn-secondary" href="/admin" data-i18n="nav.admin">Fila &amp; Admin</a>
       <button class="stats-btn" id="stats-btn"></button>
       <div class="theme-wrap">
         <button class="btn btn-secondary" id="lang-btn">
@@ -377,6 +379,7 @@
         </button>
         <div class="theme-pop hidden" id="theme-pop"></div>
       </div>
+      <button class="btn btn-secondary" id="logout-btn" data-i18n="nav.logout">Sair</button>
     </div>
   </div>
 
@@ -890,11 +893,18 @@
         const i = allVideos.indexOf(v);
         const vp = encodeURIComponent(v.video_path);
         const g2 = v.folder && v.folder !== "." ? escHtml(dispFolder(v.folder)) : "(raiz)";
+        const jobBadge = (v.job_status && v.job_status !== "completed")
+          ? `<div style="margin-top:6px;font-size:11px;color:var(--color-accent);display:flex;align-items:center;gap:6px">
+               <span>● ${escHtml(v.job_status.toUpperCase())} (${Math.round(v.job_progress || 0)}%)</span>
+               ${v.job_step ? `<span style="color:var(--color-neutral-500)">${escHtml(v.job_step)}</span>` : ""}
+             </div>`
+          : "";
         html += `
           <div class="card vcard" data-video-idx="${i}">
             <div class="vpath">${icon("folder")}${g2}</div>
             <div class="card-title" title="${escHtml(v.video_name)}">${escHtml(v.video_name)}</div>
             <div class="card-meta">${icon("clock")}${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</div>
+            ${jobBadge}
             <div class="vcard-actions">
               <button class="btn btn-primary" data-action="play" data-src="v" data-idx="${i}">${icon("play")}${t("btn.play")}</button>
               <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>
@@ -1176,6 +1186,15 @@
     else if (e.key === "2") setTab("cenas");
     else if (e.key === "3") setTab("videos");
   });
+
+  // ── Logout ──────────────────────────────────────────────────────────────────
+  const logoutBtn = document.getElementById("logout-btn");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    });
+  }
 
   // ── Init ────────────────────────────────────────────────────────────────────
   VFI18N.applyStatic();

@@ -350,10 +350,27 @@
       </div>
     </div>
 
+    <div id="job-banner" class="hidden" style="padding:10px 32px;border-bottom:1px solid var(--border2);background:var(--surface);display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+      <div style="flex:1;min-width:220px">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:5px">
+          <span id="job-banner-text" style="font-weight:500"></span>
+          <span id="job-banner-pct" style="color:var(--accent);font-weight:600"></span>
+        </div>
+        <div style="height:6px;background:var(--bg);border-radius:999px;overflow:hidden;border:1px solid var(--border)">
+          <div id="job-banner-bar" style="height:100%;background:var(--accent);width:0%;transition:width .25s"></div>
+        </div>
+      </div>
+      <div id="job-banner-actions" style="display:flex;gap:6px;align-items:center"></div>
+    </div>
+
     <nav class="detail-tab-bar">
       <button class="detail-tab active" data-pane="subtitles">≡ <span data-i18n="video.tabSubtitle">Legenda</span></button>
       <button class="detail-tab" data-pane="scenes">⬡ <span data-i18n="video.tabScenes">Cenas</span></button>
       <button class="detail-tab" data-pane="metadata">◫ <span data-i18n="video.tabMetadata">Metadados</span></button>
+      <div id="content-lang-wrap" class="hidden" style="margin-left:auto;align-self:center;display:flex;align-items:center;gap:6px">
+        <span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em" data-i18n="video.contentLang">Idioma</span>
+        <select id="content-lang-select" style="background:var(--surface);color:var(--text);border:1px solid var(--border2);border-radius:4px;padding:3px 8px;font-size:12px"></select>
+      </div>
     </nav>
 
     <div class="detail-pane" id="pane-subtitles">
@@ -757,8 +774,110 @@
     document.getElementById("detail-name").textContent = parts[parts.length - 1] || videoPath;
   });
 
+  // ── Content language switcher & live pipeline progress ───────────────────
+  let selectedContentLang = "";
+  let jobPollTimer = null;
+
+  function langParam() {
+    return selectedContentLang ? `&lang=${encodeURIComponent(selectedContentLang)}` : "";
+  }
+
+  function refreshDownloadLinks() {
+    const lp = langParam();
+    document.getElementById("btn-dl-srt").href = `/api/subtitle?video_path=${vp}${lp}`;
+    document.getElementById("btn-dl-txt").href = `/api/transcript/txt?video_path=${vp}${lp}`;
+    document.getElementById("btn-dl-scenes").href = `/api/scenes/txt?video_path=${vp}${lp}`;
+  }
+
+  function loadContentLanguages() {
+    fetch(`/api/video/languages?video_path=${vp}`)
+      .then(r => r.json())
+      .then(data => {
+        const all = Array.from(new Set([...(data.subtitles || []), ...(data.scenes || [])]));
+        const wrap = document.getElementById("content-lang-wrap");
+        const sel = document.getElementById("content-lang-select");
+        if (all.length > 1) {
+          sel.innerHTML = all.map(l => `<option value="${escHtml(l)}">${escHtml(l)}</option>`).join("");
+          selectedContentLang = all[0];
+          sel.value = selectedContentLang;
+          wrap.classList.remove("hidden");
+          refreshDownloadLinks();
+        }
+      })
+      .catch(() => {});
+  }
+
+  document.getElementById("content-lang-select").addEventListener("change", (e) => {
+    selectedContentLang = e.target.value;
+    refreshDownloadLinks();
+    fetch(`/api/transcript?video_path=${vp}${langParam()}`)
+      .then(r => r.json())
+      .then(data => {
+        const pane = document.getElementById("pane-subtitles");
+        if (!data.segments || !data.segments.length) {
+          pane.innerHTML = `<div class="state-msg"><p>${t("video.noSubtitle")}</p></div>`;
+          return;
+        }
+        pane.innerHTML = data.segments.map(seg =>
+          `<div class="sub-row" data-start="${seg.start}"><span class="sub-ts">${escHtml(seg.timestamp)}</span><span class="sub-text">${escHtml(seg.text)}</span></div>`
+        ).join("");
+      });
+    fetch(`/api/scenes?video_path=${vp}${langParam()}`)
+      .then(r => r.json())
+      .then(data => {
+        const pane = document.getElementById("pane-scenes");
+        if (!data.segments || !data.segments.length) {
+          pane.innerHTML = `<div class="state-msg"><p>${t("video.noScenes")}</p></div>`;
+          return;
+        }
+        pane.innerHTML = data.segments.map(seg =>
+          `<div class="scene-row" data-start="${seg.start}"><span class="scene-ts">${escHtml(seg.timestamp)}</span><span class="scene-desc">${escHtml(seg.description)}</span></div>`
+        ).join("");
+      });
+  });
+
+  async function pollVideoJob() {
+    try {
+      const data = await fetch(`/api/video/job?video_path=${vp}`).then(r => r.json());
+      const j = data.job;
+      const banner = document.getElementById("job-banner");
+      if (!j || j.status === "completed") {
+        banner.classList.add("hidden");
+        if (jobPollTimer) { clearInterval(jobPollTimer); jobPollTimer = null; }
+        return;
+      }
+      banner.classList.remove("hidden");
+      const label = j.current_step ? `${j.status.toUpperCase()} · ${j.current_step}` : j.status.toUpperCase();
+      document.getElementById("job-banner-text").textContent = `Pipeline #${j.id}: ${label}`;
+      document.getElementById("job-banner-pct").textContent = `${Math.round(j.progress_pct || 0)}%`;
+      document.getElementById("job-banner-bar").style.width = `${j.progress_pct || 0}%`;
+
+      const act = document.getElementById("job-banner-actions");
+      const btns = [];
+      if (["queued", "running"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'pause')">Pausar</button>`);
+      if (j.status === "paused") btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'resume')">Retomar</button>`);
+      if (["failed", "canceled"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'retry')">Reprocessar</button>`);
+      if (["queued", "running", "paused"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'cancel')">Cancelar</button>`);
+      btns.push(`<a class="action-btn" href="/admin">Fila</a>`);
+      act.innerHTML = btns.join("");
+
+      if (!jobPollTimer && ["queued", "running", "canceling"].includes(j.status)) {
+        jobPollTimer = setInterval(pollVideoJob, 3000);
+      }
+    } catch (e) {}
+  }
+
+  window.ctrlJob = async function(id, action) {
+    await fetch(`/api/jobs/${id}/${action}`, { method: "POST" });
+    pollVideoJob();
+  };
+
   // ── Init ──────────────────────────────────────────────────────────────────
-  if (videoPath) loadSubtitles();
+  if (videoPath) {
+    loadSubtitles();
+    loadContentLanguages();
+    pollVideoJob();
+  }
 </script>
 </body>
 </html>

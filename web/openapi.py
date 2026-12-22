@@ -1,0 +1,172 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""OpenAPI 3.1 specification for VidFind API (designed for AI agents & integrations)."""
+
+
+def build_openapi_spec(server_url: str = "") -> dict:
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "VidFind API",
+            "version": "3.0.0",
+            "description": (
+                "API REST do VidFind para busca de falas e cenas em vídeos locais, "
+                "upload resumível, importação via Samba e acompanhamento da pipeline de indexação. "
+                "Autentique via cookie de sessão ou header `Authorization: Bearer vf_<token>`."
+            ),
+        },
+        "servers": [{"url": server_url or "/"}],
+        "components": {
+            "securitySchemes": {
+                "BearerAuth": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "bearerFormat": "VidFind API Key (vf_...)",
+                }
+            }
+        },
+        "security": [{"BearerAuth": []}],
+        "paths": {
+            "/api/auth/me": {
+                "get": {
+                    "summary": "Retorna o usuário autenticado e suas permissões",
+                    "responses": {"200": {"description": "Dados do usuário atual"}},
+                }
+            },
+            "/api/search": {
+                "get": {
+                    "summary": "Busca full-text nas falas (legendas) dos vídeos",
+                    "parameters": [
+                        {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
+                        {"name": "folder", "in": "query", "schema": {"type": "string"}},
+                        {"name": "lang", "in": "query", "schema": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                    ],
+                    "responses": {"200": {"description": "Lista de segmentos com timestamp e trecho destacado"}},
+                }
+            },
+            "/api/search/scenes": {
+                "get": {
+                    "summary": "Busca full-text nas descrições visuais de cenas",
+                    "parameters": [
+                        {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
+                        {"name": "folder", "in": "query", "schema": {"type": "string"}},
+                        {"name": "lang", "in": "query", "schema": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                    ],
+                    "responses": {"200": {"description": "Lista de cenas com timestamp e descrição"}},
+                }
+            },
+            "/api/videos": {
+                "get": {
+                    "summary": "Lista todos os vídeos do acervo (incluindo em processamento)",
+                    "responses": {"200": {"description": "Lista de vídeos com status do job mais recente"}},
+                }
+            },
+            "/api/transcript": {
+                "get": {
+                    "summary": "Retorna todos os segmentos de legenda de um vídeo",
+                    "parameters": [
+                        {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
+                        {"name": "lang", "in": "query", "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "Segmentos ordenados por tempo"}},
+                }
+            },
+            "/api/scenes": {
+                "get": {
+                    "summary": "Retorna todas as descrições de cena de um vídeo",
+                    "parameters": [
+                        {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
+                        {"name": "lang", "in": "query", "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "Cenas ordenadas por tempo"}},
+                }
+            },
+            "/api/metadata": {
+                "get": {
+                    "summary": "Retorna metadados técnicos (ffprobe) do vídeo",
+                    "parameters": [
+                        {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "Resolução, codec, duração, fps, áudio"}},
+                }
+            },
+            "/api/jobs": {
+                "get": {
+                    "summary": "Lista a fila de jobs da pipeline de indexação",
+                    "parameters": [
+                        {"name": "status", "in": "query", "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "Lista de jobs com etapas e progresso"}},
+                },
+                "post": {
+                    "summary": "Cria um novo job de processamento para um vídeo",
+                    "responses": {"201": {"description": "Job criado"}},
+                },
+            },
+            "/api/jobs/{job_id}": {
+                "get": {
+                    "summary": "Retorna o status detalhado e etapas de um job",
+                    "parameters": [
+                        {"name": "job_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {"200": {"description": "Detalhe do job"}},
+                }
+            },
+            "/api/jobs/{job_id}/pause": {
+                "post": {
+                    "summary": "Pausa um job em execução ou na fila preservando checkpoints",
+                    "parameters": [
+                        {"name": "job_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {"200": {"description": "Job pausado"}},
+                }
+            },
+            "/api/jobs/{job_id}/resume": {
+                "post": {
+                    "summary": "Retoma um job pausado exatamente de onde parou",
+                    "parameters": [
+                        {"name": "job_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {"200": {"description": "Job retomado"}},
+                }
+            },
+            "/api/jobs/{job_id}/cancel": {
+                "post": {
+                    "summary": "Cancela um job mantendo o vídeo no acervo",
+                    "parameters": [
+                        {"name": "job_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {"200": {"description": "Job cancelado"}},
+                }
+            },
+            "/api/jobs/{job_id}/retry": {
+                "post": {
+                    "summary": "Reenfileira etapas falhas ou canceladas de um job",
+                    "parameters": [
+                        {"name": "job_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {"200": {"description": "Job reenfileirado"}},
+                }
+            },
+            "/api/inbox": {
+                "get": {
+                    "summary": "Lista arquivos disponíveis na pasta de entrada Samba (_inbox)",
+                    "responses": {"200": {"description": "Arquivos detectados com status de estabilidade"}},
+                }
+            },
+            "/api/inbox/import": {
+                "post": {
+                    "summary": "Move arquivos selecionados de _inbox para RAW/ e cria jobs na fila",
+                    "responses": {"201": {"description": "Jobs criados para os arquivos importados"}},
+                }
+            },
+            "/api/system": {
+                "get": {
+                    "summary": "Estatísticas globais do sistema (pastas, vídeos, legendas, cenas, disco)",
+                    "responses": {"200": {"description": "Métricas do sistema"}},
+                }
+            },
+        },
+    }

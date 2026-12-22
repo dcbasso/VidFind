@@ -2,13 +2,73 @@
 # Copyright (c) 2025 Dante Basso. MIT License.
 
 import os
+import sys
+import re
 import json
+import math
+import time
+import uuid
+import shutil
 import subprocess
 from pathlib import Path
+
+# Allow importing shared/ both in repo layout and in Docker (/app/shared)
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 import requests
-from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, Response, abort
+from flask import (
+    Flask,
+    render_template,
+    request,
+    jsonify,
+    send_file,
+    send_from_directory,
+    Response,
+    abort,
+    session,
+    redirect,
+    url_for,
+)
+
+from shared.db import (
+    SUPPORTED_LANGUAGES,
+    LANG_LABELS,
+    init_db,
+    ensure_default_admin,
+    has_any_user,
+    authenticate_user,
+    create_user,
+    list_users,
+    update_user,
+    create_api_key,
+    list_api_keys,
+    revoke_api_key,
+    get_all_settings,
+    get_setting,
+    set_setting,
+    upsert_video,
+    get_video_by_id,
+    get_video_by_path,
+    list_catalog_videos,
+    create_job,
+    get_job_detail,
+    list_jobs,
+    get_latest_job_for_video_path,
+    control_job,
+    create_upload,
+    get_upload,
+    mark_upload_chunk,
+    complete_upload_record,
+)
+from auth import load_current_user, login_required, scope_required, admin_required
+from openapi import build_openapi_spec
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 MEILI_URL   = os.environ.get("MEILI_URL", "http://meilisearch:7700")
 MEILI_KEY   = os.environ.get("MEILI_KEY", "changeme123")
@@ -17,11 +77,20 @@ SRT_PATH    = os.environ.get("SRT_PATH", "/srt")
 INDEX_NAME   = "videos"
 SCENES_INDEX = "video_scenes"
 
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
+DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB
+
 HEADERS = {
     "Authorization": f"Bearer {MEILI_KEY}",
     "Content-Type": "application/json",
 }
 
+# Initialize SQLite schema and bootstrap admin if configured via env
+init_db()
+ensure_default_admin()
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _meili_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
@@ -35,21 +104,142 @@ def _safe_resolve(base: str, user_path: str) -> Path:
     return full_p
 
 
-def _fetch_segments(video_path: str):
+def _sanitize_rel_folder(folder: str) -> str:
+    parts = [p.strip() for p in re.split(r"[\\/]+", (folder or "").strip()) if p.strip()]
+    clean = []
+    for p in parts:
+        if p in (".", "..") or p.startswith("."):
+            continue
+        safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", p).strip()
+        if safe:
+            clean.append(safe)
+    return "/".join(clean)
+
+
+def _sanitize_filename(filename: str) -> str:
+    name = Path(filename or "video.mp4").name
+    safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", name).strip()
+    if not safe or safe.startswith("."):
+        safe = f"video_{uuid.uuid4().hex[:8]}.mp4"
+    return safe
+
+
+def _probe_video(video_file: Path) -> dict | None:
+    try:
+        proc = subprocess.run(
+            [
+                "ffprobe", "-v", "quiet", "-print_format", "json",
+                "-show_format", "-show_streams", str(video_file),
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return None
+        probe = json.loads(proc.stdout)
+    except Exception:
+        return None
+
+    fmt = probe.get("format", {})
+    streams = probe.get("streams", [])
+    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+
+    def _fps(stream):
+        raw = stream.get("avg_frame_rate") or stream.get("r_frame_rate")
+        if not raw or raw == "0/0":
+            return None
+        num, _, den = raw.partition("/")
+        try:
+            return round(float(num) / float(den), 2) if den and float(den) else float(num)
+        except (ValueError, ZeroDivisionError):
+            return None
+
+    result = {
+        "file_name":   video_file.name,
+        "size":        video_file.stat().st_size if video_file.exists() else None,
+        "duration":    float(fmt.get("duration")) if fmt.get("duration") else None,
+        "bit_rate":    int(fmt.get("bit_rate")) if fmt.get("bit_rate") else None,
+        "format_name": fmt.get("format_long_name"),
+        "video": None,
+        "audio": None,
+    }
+    if video_stream:
+        result["video"] = {
+            "codec":    video_stream.get("codec_long_name") or video_stream.get("codec_name"),
+            "width":    video_stream.get("width"),
+            "height":   video_stream.get("height"),
+            "fps":      _fps(video_stream),
+            "bit_rate": int(video_stream["bit_rate"]) if video_stream.get("bit_rate") else None,
+            "pix_fmt":  video_stream.get("pix_fmt"),
+        }
+    if audio_stream:
+        result["audio"] = {
+            "codec":       audio_stream.get("codec_long_name") or audio_stream.get("codec_name"),
+            "sample_rate": audio_stream.get("sample_rate"),
+            "channels":    audio_stream.get("channels"),
+            "bit_rate":    int(audio_stream["bit_rate"]) if audio_stream.get("bit_rate") else None,
+        }
+    return result
+
+
+def _available_downscales(height: int | None) -> list[str]:
+    """Return allowed conversion targets (never upscale; always allow 720p web proxy)."""
+    if not height:
+        return ["1080p", "720p"]
+    opts = []
+    if height >= 2160:
+        opts.append("4k")
+    if height >= 1080:
+        opts.append("1080p")
+    opts.append("720p")
+    return opts
+
+
+def _ensure_proxy_resolution(resolutions: list[str], height: int | None) -> list[str]:
+    """Guarantee at least one web-friendly proxy (720p or 1080p)."""
+    allowed = _available_downscales(height)
+    selected = [r for r in resolutions if r in allowed]
+    if not any(r in ("720p", "1080p") for r in selected):
+        default_proxy = get_setting("default_proxy_resolution", "720p")
+        if default_proxy in allowed:
+            selected.append(default_proxy)
+        else:
+            selected.append("720p")
+    return selected
+
+
+def _fetch_segments(video_path: str, lang: str | None = None):
+    flt = f'video_path = "{_meili_escape(video_path)}"'
+    if lang:
+        flt += f' AND lang = "{_meili_escape(lang)}"'
     body = {
         "q": "",
         "limit": 10000,
-        "filter": f'video_path = "{_meili_escape(video_path)}"',
+        "filter": flt,
         "sort": ["start:asc"],
-        "attributesToRetrieve": ["start", "end", "timestamp", "text", "srt_path"],
+        "attributesToRetrieve": ["start", "end", "timestamp", "text", "srt_path", "lang"],
     }
-    r = requests.post(
-        f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-        headers=HEADERS,
-        json=body,
-        timeout=30,
-    )
-    return r.json().get("hits", [])
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
+            headers=HEADERS,
+            json=body,
+            timeout=30,
+        )
+        hits = r.json().get("hits", [])
+        if hits or not lang:
+            return hits
+        # Fallback for legacy documents without lang field
+        body["filter"] = f'video_path = "{_meili_escape(video_path)}"'
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
+            headers=HEADERS,
+            json=body,
+            timeout=30,
+        )
+        return r.json().get("hits", [])
+    except Exception:
+        return []
 
 
 def _to_srt_time(seconds):
@@ -110,21 +300,16 @@ def _stream_file(filepath, mime):
     return resp
 
 
-# ── Existing routes ──────────────────────────────────────────────────────────
+# ── Public routes (assets, branding config, health, login) ───────────────────
 
 @app.route("/assets/<path:filename>")
 def serve_assets(filename):
     return send_from_directory(os.path.join(app.root_path, "assets"), filename)
 
 
-@app.route("/")
-def index():
-    return render_template("index.html")
-
-
-@app.route("/video")
-def video_page():
-    return render_template("video.html")
+@app.route("/api/health")
+def health():
+    return jsonify({"status": "ok", "version": "3.0.0"})
 
 
 @app.route("/api/config")
@@ -132,15 +317,213 @@ def app_config():
     config_path = Path(__file__).parent / "config.json"
     try:
         with open(config_path) as f:
-            return jsonify(json.load(f))
+            cfg = json.load(f)
     except Exception:
-        return jsonify({"logo_url": None, "title": None, "theme": "dark"})
+        cfg = {"logo_url": None, "title": "VidFind", "theme": "nocturne"}
+    cfg["languages"] = [{"id": l, "label": LANG_LABELS[l]} for l in SUPPORTED_LANGUAGES]
+    return jsonify(cfg)
 
+
+@app.route("/login")
+def login_page():
+    if load_current_user():
+        return redirect(url_for("index"))
+    return render_template("login.html")
+
+
+@app.route("/api/auth/status")
+def auth_status():
+    user = load_current_user()
+    return jsonify({
+        "authenticated": bool(user),
+        "needs_setup": not has_any_user(),
+        "user": user,
+    })
+
+
+@app.route("/api/auth/setup", methods=["POST"])
+def auth_setup():
+    """First-run initial admin creation (only allowed when zero users exist)."""
+    if has_any_user():
+        return jsonify({"error": "already_initialized"}), 400
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip()
+    name = (data.get("name") or "Administrador").strip()
+    password = data.get("password") or ""
+    if not email or "@" not in email or len(password) < 6:
+        return jsonify({"error": "invalid_input", "detail": "Email válido e senha com mínimo 6 caracteres."}), 400
+    user = create_user(email=email, name=name, password=password, role="admin")
+    session["user_id"] = user["id"]
+    return jsonify({"user": user}), 201
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def auth_login():
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip()
+    password = data.get("password") or ""
+    user = authenticate_user(email, password)
+    if not user:
+        return jsonify({"error": "invalid_credentials"}), 401
+    session["user_id"] = user["id"]
+    return jsonify({"user": user})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def auth_logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/me")
+@login_required
+def auth_me():
+    return jsonify({"user": load_current_user()})
+
+
+@app.route("/api/openapi.json")
+@login_required
+def openapi_spec():
+    return jsonify(build_openapi_spec(request.host_url.rstrip("/")))
+
+
+# ── Authenticated UI pages ───────────────────────────────────────────────────
+
+@app.route("/")
+@login_required
+def index():
+    return render_template("index.html")
+
+
+@app.route("/video")
+@login_required
+def video_page():
+    return render_template("video.html")
+
+
+@app.route("/upload")
+@login_required
+def upload_page():
+    return render_template("upload.html")
+
+
+@app.route("/admin")
+@login_required
+def admin_page():
+    return render_template("admin.html")
+
+
+# ── Users & API Keys & Settings ──────────────────────────────────────────────
+
+@app.route("/api/users", methods=["GET", "POST"])
+@admin_required
+def users_collection():
+    if request.method == "GET":
+        return jsonify({"users": list_users()})
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip()
+    name = (data.get("name") or "").strip() or email.split("@")[0]
+    password = data.get("password") or ""
+    role = data.get("role", "editor")
+    if not email or "@" not in email or len(password) < 6 or role not in ("admin", "editor"):
+        return jsonify({"error": "invalid_input"}), 400
+    try:
+        user = create_user(email=email, name=name, password=password, role=role)
+    except Exception as e:
+        return jsonify({"error": "email_exists", "detail": str(e)}), 409
+    return jsonify({"user": user}), 201
+
+
+@app.route("/api/users/<int:user_id>", methods=["PATCH"])
+@admin_required
+def users_update(user_id: int):
+    data = request.get_json(silent=True) or {}
+    me = load_current_user()
+    if user_id == me["id"] and data.get("active") is False:
+        return jsonify({"error": "cannot_deactivate_self"}), 400
+    try:
+        user = update_user(
+            user_id,
+            name=data.get("name"),
+            role=data.get("role"),
+            active=data.get("active"),
+            password=data.get("password") or None,
+        )
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if not user:
+        abort(404)
+    return jsonify({"user": user})
+
+
+@app.route("/api/keys", methods=["GET", "POST"])
+@login_required
+def api_keys_collection():
+    me = load_current_user()
+    if request.method == "GET":
+        uid = None if me["role"] == "admin" else me["id"]
+        return jsonify({"keys": list_api_keys(user_id=uid)})
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "name_required"}), 400
+    requested_scopes = [s.strip() for s in str(data.get("scopes", "read")).split(",") if s.strip()]
+    allowed_scopes = {"read", "write", "admin"} if me["role"] == "admin" else {"read", "write"}
+    scopes = [s for s in requested_scopes if s in allowed_scopes] or ["read"]
+    expires_days = data.get("expires_days")
+    created = create_api_key(
+        user_id=me["id"],
+        name=name,
+        scopes=",".join(scopes),
+        expires_days=expires_days,
+    )
+    return jsonify({"api_key": created}), 201
+
+
+@app.route("/api/keys/<int:key_id>", methods=["DELETE"])
+@login_required
+def api_keys_revoke(key_id: int):
+    me = load_current_user()
+    uid = None if me["role"] == "admin" else me["id"]
+    ok = revoke_api_key(key_id, user_id=uid)
+    if not ok:
+        abort(404)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/settings", methods=["GET", "PATCH"])
+@login_required
+def settings_endpoint():
+    if request.method == "GET":
+        return jsonify({"settings": get_all_settings()})
+    me = load_current_user()
+    if me["role"] != "admin":
+        return jsonify({"error": "admin_required"}), 403
+    data = request.get_json(silent=True) or {}
+    if "default_timebox_interval" in data:
+        val = max(2, min(10, int(data["default_timebox_interval"])))
+        set_setting("default_timebox_interval", str(val))
+    if "default_language" in data and data["default_language"] in SUPPORTED_LANGUAGES:
+        set_setting("default_language", data["default_language"])
+    if "max_concurrent_jobs" in data:
+        val = max(1, min(16, int(data["max_concurrent_jobs"])))
+        set_setting("max_concurrent_jobs", str(val))
+    if "default_proxy_resolution" in data and data["default_proxy_resolution"] in ("720p", "1080p"):
+        set_setting("default_proxy_resolution", data["default_proxy_resolution"])
+    if "inbox_subdir" in data:
+        clean = _sanitize_rel_folder(str(data["inbox_subdir"])) or "_inbox"
+        set_setting("inbox_subdir", clean)
+    return jsonify({"settings": get_all_settings()})
+
+
+# ── Search & Discovery (with multi-lang support) ─────────────────────────────
 
 @app.route("/api/search")
+@login_required
 def search():
     q      = request.args.get("q", "").strip()
     folder = request.args.get("folder", "").strip()
+    lang   = request.args.get("lang", "").strip()
     limit  = int(request.args.get("limit", 50))
 
     if not q:
@@ -154,8 +537,13 @@ def search():
         "highlightPostTag": "</mark>",
     }
 
+    filters = []
     if folder:
-        body["filter"] = f'folder = "{_meili_escape(folder)}"'
+        filters.append(f'folder = "{_meili_escape(folder)}"')
+    if lang:
+        filters.append(f'lang = "{_meili_escape(lang)}"')
+    if filters:
+        body["filter"] = " AND ".join(filters)
 
     r = requests.post(
         f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
@@ -171,6 +559,7 @@ def search():
             "video_name": h.get("video_name"),
             "video_path": h.get("video_path"),
             "folder":     h.get("folder"),
+            "lang":       h.get("lang", "pt-BR"),
             "timestamp":  h.get("timestamp"),
             "start":      h.get("start"),
             "text":       h.get("_formatted", {}).get("text", h.get("text")),
@@ -179,106 +568,12 @@ def search():
     return jsonify({"hits": hits, "total": data.get("estimatedTotalHits", len(hits))})
 
 
-@app.route("/api/folders")
-def folders():
-    r = requests.post(
-        f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-        headers=HEADERS,
-        json={"q": "", "limit": 1000, "attributesToRetrieve": ["folder"]},
-        timeout=10,
-    )
-    data = r.json()
-    folders_set = sorted({h["folder"] for h in data.get("hits", []) if h.get("folder")})
-    return jsonify(folders_set)
-
-
-@app.route("/api/stats")
-def stats():
-    r_sub = requests.get(f"{MEILI_URL}/indexes/{INDEX_NAME}/stats", headers=HEADERS, timeout=5)
-    r_vis = requests.get(f"{MEILI_URL}/indexes/{SCENES_INDEX}/stats", headers=HEADERS, timeout=5)
-    sub = r_sub.json() if r_sub.ok else {}
-    vis = r_vis.json() if r_vis.ok else {}
-    return jsonify({
-        **sub,
-        "sceneDocuments": vis.get("numberOfDocuments", 0),
-    })
-
-
-@app.route("/api/system")
-def system_info():
-    """System-wide index stats for the "Dados do sistema" dialog.
-
-    Every field is best-effort: any part that fails resolves to null so the
-    dialog can still render what is available without breaking the page.
-    """
-    captions = scenes = None
-    last_indexed = None
-    try:
-        r = requests.get(f"{MEILI_URL}/indexes/{INDEX_NAME}/stats", headers=HEADERS, timeout=5)
-        if r.ok:
-            captions = r.json().get("numberOfDocuments")
-    except Exception:
-        pass
-    try:
-        r = requests.get(f"{MEILI_URL}/indexes/{SCENES_INDEX}/stats", headers=HEADERS, timeout=5)
-        if r.ok:
-            scenes = r.json().get("numberOfDocuments")
-    except Exception:
-        pass
-
-    # Unique videos + folders, derived from the videos index in a single query.
-    videos = folders = None
-    try:
-        r = requests.post(
-            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-            headers=HEADERS,
-            json={"q": "", "limit": 10000, "attributesToRetrieve": ["video_path", "folder"]},
-            timeout=30,
-        )
-        hits = r.json().get("hits", [])
-        videos = len({h.get("video_path") for h in hits if h.get("video_path")})
-        folders = len({h.get("folder") for h in hits if h.get("folder")})
-    except Exception:
-        pass
-
-    # Last indexed: most recent updatedAt reported by Meilisearch.
-    try:
-        r = requests.get(f"{MEILI_URL}/indexes/{INDEX_NAME}", headers=HEADERS, timeout=5)
-        if r.ok:
-            last_indexed = r.json().get("updatedAt")
-    except Exception:
-        pass
-
-    # Disk usage: total size of the video files under VIDEOS_PATH.
-    disk_bytes = None
-    try:
-        base = Path(VIDEOS_PATH)
-        if base.exists():
-            total = 0
-            for p in base.rglob("*"):
-                if p.is_file() and p.suffix.lower() in (".mp4", ".mov"):
-                    try:
-                        total += p.stat().st_size
-                    except Exception:
-                        pass
-            disk_bytes = total
-    except Exception:
-        pass
-
-    return jsonify({
-        "folders": folders,
-        "videos": videos,
-        "captions": captions,
-        "scenes": scenes,
-        "last_indexed": last_indexed,
-        "disk_bytes": disk_bytes,
-    })
-
-
 @app.route("/api/search/scenes")
+@login_required
 def search_scenes():
     q      = request.args.get("q", "").strip()
     folder = request.args.get("folder", "").strip()
+    lang   = request.args.get("lang", "").strip()
     limit  = int(request.args.get("limit", 50))
 
     if not q:
@@ -292,8 +587,13 @@ def search_scenes():
         "highlightPostTag": "</mark>",
     }
 
+    filters = []
     if folder:
-        body["filter"] = f'folder = "{_meili_escape(folder)}"'
+        filters.append(f'folder = "{_meili_escape(folder)}"')
+    if lang:
+        filters.append(f'lang = "{_meili_escape(lang)}"')
+    if filters:
+        body["filter"] = " AND ".join(filters)
 
     r = requests.post(
         f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
@@ -309,6 +609,7 @@ def search_scenes():
             "video_name":  h.get("video_name"),
             "video_path":  h.get("video_path"),
             "folder":      h.get("folder"),
+            "lang":        h.get("lang", "pt-BR"),
             "timestamp":   h.get("timestamp"),
             "start":       h.get("start"),
             "description": h.get("_formatted", {}).get("description", h.get("description")),
@@ -317,62 +618,253 @@ def search_scenes():
     return jsonify({"hits": hits, "total": data.get("estimatedTotalHits", len(hits))})
 
 
-# ── New routes ────────────────────────────────────────────────────────────────
+@app.route("/api/folders")
+@login_required
+def folders():
+    folders_set = set()
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
+            headers=HEADERS,
+            json={"q": "", "limit": 1000, "attributesToRetrieve": ["folder"]},
+            timeout=10,
+        )
+        for h in r.json().get("hits", []):
+            if h.get("folder"):
+                folders_set.add(h["folder"])
+    except Exception:
+        pass
+    for v in list_catalog_videos():
+        if v.get("folder"):
+            folders_set.add(v["folder"])
+    return jsonify(sorted(folders_set))
+
+
+@app.route("/api/stats")
+@login_required
+def stats():
+    sub, vis = {}, {}
+    try:
+        r_sub = requests.get(f"{MEILI_URL}/indexes/{INDEX_NAME}/stats", headers=HEADERS, timeout=5)
+        if r_sub.ok:
+            sub = r_sub.json()
+    except Exception:
+        pass
+    try:
+        r_vis = requests.get(f"{MEILI_URL}/indexes/{SCENES_INDEX}/stats", headers=HEADERS, timeout=5)
+        if r_vis.ok:
+            vis = r_vis.json()
+    except Exception:
+        pass
+    return jsonify({
+        **sub,
+        "sceneDocuments": vis.get("numberOfDocuments", 0),
+    })
+
+
+@app.route("/api/system")
+@login_required
+def system_info():
+    """System-wide index stats for the 'Dados do sistema' dialog."""
+    captions = scenes = None
+    last_indexed = None
+    try:
+        r = requests.get(f"{MEILI_URL}/indexes/{INDEX_NAME}/stats", headers=HEADERS, timeout=5)
+        if r.ok:
+            captions = r.json().get("numberOfDocuments")
+    except Exception:
+        pass
+    try:
+        r = requests.get(f"{MEILI_URL}/indexes/{SCENES_INDEX}/stats", headers=HEADERS, timeout=5)
+        if r.ok:
+            scenes = r.json().get("numberOfDocuments")
+    except Exception:
+        pass
+
+    videos_set, folders_set = set(), set()
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
+            headers=HEADERS,
+            json={"q": "", "limit": 10000, "attributesToRetrieve": ["video_path", "folder"]},
+            timeout=30,
+        )
+        for h in r.json().get("hits", []):
+            if h.get("video_path"):
+                videos_set.add(h["video_path"])
+            if h.get("folder"):
+                folders_set.add(h["folder"])
+    except Exception:
+        pass
+    for v in list_catalog_videos():
+        videos_set.add(v["play_path"])
+        if v.get("folder"):
+            folders_set.add(v["folder"])
+
+    try:
+        r = requests.get(f"{MEILI_URL}/indexes/{INDEX_NAME}", headers=HEADERS, timeout=5)
+        if r.ok:
+            last_indexed = r.json().get("updatedAt")
+    except Exception:
+        pass
+
+    disk_bytes = None
+    try:
+        base = Path(VIDEOS_PATH)
+        if base.exists():
+            total = 0
+            for p in base.rglob("*"):
+                if p.is_file() and p.suffix.lower() in VIDEO_EXTS:
+                    try:
+                        total += p.stat().st_size
+                    except Exception:
+                        pass
+            disk_bytes = total
+    except Exception:
+        pass
+
+    return jsonify({
+        "folders": len(folders_set),
+        "videos": len(videos_set),
+        "captions": captions,
+        "scenes": scenes,
+        "last_indexed": last_indexed,
+        "disk_bytes": disk_bytes,
+    })
+
 
 @app.route("/api/videos")
+@login_required
 def videos():
-    """List all unique indexed videos with segment counts."""
-    r = requests.post(
-        f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-        headers=HEADERS,
-        json={
-            "q": "",
-            "limit": 10000,
-            "attributesToRetrieve": ["video_path", "video_name", "folder"],
-        },
-        timeout=30,
-    )
-    data = r.json()
+    """List all unique videos merging SQLite catalog (including processing ones) + Meilisearch."""
     seen = {}
-    for h in data.get("hits", []):
-        vp = h.get("video_path")
-        if not vp:
-            continue
-        if vp not in seen:
-            seen[vp] = {
-                "video_path":    vp,
-                "video_name":    h.get("video_name"),
-                "folder":        h.get("folder"),
-                "segment_count": 0,
-            }
-        seen[vp]["segment_count"] += 1
+
+    # 1. Start with SQLite catalog so newly uploaded/processing videos appear immediately
+    for v in list_catalog_videos():
+        vp = v["play_path"]
+        seen[vp] = {
+            "video_id":      v["id"],
+            "video_path":    vp,
+            "raw_path":      v["raw_path"],
+            "video_name":    v["name"],
+            "folder":        v["folder"],
+            "primary_lang":  v["primary_lang"],
+            "segment_count": 0,
+            "job_id":        v.get("latest_job_id"),
+            "job_status":    v.get("job_status"),
+            "job_progress":  v.get("job_progress"),
+            "job_step":      v.get("job_current_step"),
+        }
+
+    # 2. Merge Meilisearch segment counts (and legacy videos not yet in SQLite)
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
+            headers=HEADERS,
+            json={
+                "q": "",
+                "limit": 10000,
+                "attributesToRetrieve": ["video_path", "video_name", "folder"],
+            },
+            timeout=30,
+        )
+        for h in r.json().get("hits", []):
+            vp = h.get("video_path")
+            if not vp:
+                continue
+            if vp not in seen:
+                seen[vp] = {
+                    "video_id":      None,
+                    "video_path":    vp,
+                    "raw_path":      None,
+                    "video_name":    h.get("video_name"),
+                    "folder":        h.get("folder"),
+                    "primary_lang":  "pt-BR",
+                    "segment_count": 0,
+                    "job_id":        None,
+                    "job_status":    "completed",
+                    "job_progress":  100.0,
+                    "job_step":      None,
+                }
+            seen[vp]["segment_count"] += 1
+    except Exception:
+        pass
+
     result = sorted(seen.values(), key=lambda x: (x.get("folder") or "", x.get("video_name") or ""))
     return jsonify(result)
 
 
-@app.route("/api/transcript")
-def transcript():
-    """All segments of a video ordered by start time."""
+@app.route("/api/video/languages")
+@login_required
+def video_languages():
+    """Return available subtitle and scene languages for a given video."""
     video_path = request.args.get("video_path", "").strip()
     if not video_path:
         return jsonify({"error": "video_path required"}), 400
-    segments = _fetch_segments(video_path)
+    sub_langs, scene_langs = set(), set()
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
+            headers=HEADERS,
+            json={
+                "q": "",
+                "limit": 1000,
+                "filter": f'video_path = "{_meili_escape(video_path)}"',
+                "attributesToRetrieve": ["lang"],
+            },
+            timeout=10,
+        )
+        for h in r.json().get("hits", []):
+            sub_langs.add(h.get("lang") or "pt-BR")
+    except Exception:
+        pass
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
+            headers=HEADERS,
+            json={
+                "q": "",
+                "limit": 1000,
+                "filter": f'video_path = "{_meili_escape(video_path)}"',
+                "attributesToRetrieve": ["lang"],
+            },
+            timeout=10,
+        )
+        for h in r.json().get("hits", []):
+            scene_langs.add(h.get("lang") or "pt-BR")
+    except Exception:
+        pass
+    return jsonify({
+        "subtitles": sorted(sub_langs),
+        "scenes": sorted(scene_langs),
+    })
+
+
+@app.route("/api/transcript")
+@login_required
+def transcript():
+    video_path = request.args.get("video_path", "").strip()
+    lang = request.args.get("lang", "").strip() or None
+    if not video_path:
+        return jsonify({"error": "video_path required"}), 400
+    segments = _fetch_segments(video_path, lang=lang)
     return jsonify({"segments": segments, "total": len(segments)})
 
 
 @app.route("/api/subtitle")
+@login_required
 def subtitle():
-    """Download the SRT file for a video."""
     video_path = request.args.get("video_path", "").strip()
+    lang = request.args.get("lang", "").strip() or None
     if not video_path:
         abort(400)
-    segments = _fetch_segments(video_path)
+    segments = _fetch_segments(video_path, lang=lang)
     if not segments:
         abort(404)
 
     video_name = Path(video_path).stem
+    suffix = f".{lang}" if lang else ""
 
-    # Try to serve the actual SRT file from the mounted volume
     srt_rel = segments[0].get("srt_path", "")
     if srt_rel and SRT_PATH:
         try:
@@ -381,43 +873,44 @@ def subtitle():
                 return send_file(
                     str(srt_file),
                     as_attachment=True,
-                    download_name=f"{video_name}.srt",
+                    download_name=f"{video_name}{suffix}.srt",
                     mimetype="text/plain; charset=utf-8",
                 )
         except Exception:
             pass
 
-    # Fallback: reconstruct SRT from Meilisearch data
     content = _build_srt(segments)
     return Response(
         content,
         mimetype="text/plain; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{video_name}.srt"'},
+        headers={"Content-Disposition": f'attachment; filename="{video_name}{suffix}.srt"'},
     )
 
 
 @app.route("/api/transcript/txt")
+@login_required
 def transcript_txt():
-    """Download plain text transcript (spoken lines only, no timestamps)."""
     video_path = request.args.get("video_path", "").strip()
+    lang = request.args.get("lang", "").strip() or None
     if not video_path:
         abort(400)
-    segments = _fetch_segments(video_path)
+    segments = _fetch_segments(video_path, lang=lang)
     if not segments:
         abort(404)
 
     video_name = Path(video_path).stem
+    suffix = f"_{lang}" if lang else ""
     txt = "\n".join(seg.get("text", "") for seg in segments if seg.get("text", "").strip())
     return Response(
         txt,
         mimetype="text/plain; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{video_name}.txt"'},
+        headers={"Content-Disposition": f'attachment; filename="{video_name}{suffix}.txt"'},
     )
 
 
 @app.route("/api/video")
+@login_required
 def video():
-    """Stream a video file with byte-range support (for HTML5 player seeking)."""
     path = request.args.get("path", "").strip()
     if not path:
         abort(400)
@@ -439,7 +932,6 @@ def video():
 
 
 def _resolution_tokens():
-    """Ordered list of resolution folder/suffix tokens (config-driven)."""
     config_path = Path(__file__).parent / "config.json"
     try:
         with open(config_path) as f:
@@ -448,23 +940,19 @@ def _resolution_tokens():
             return [str(t) for t in toks]
     except Exception:
         pass
-    return ["4k", "1080p", "720p"]
+    return ["4k", "1080p", "720p", "RAW"]
 
 
 def _resolution_label(token: str) -> str:
-    """Best-effort display label from a token: 4k -> 4K, 1080p -> 1080p."""
     return token.upper() if token.lower().endswith("k") else token
 
 
 def _find_raw_variant(folder: Path, clip_id: str):
-    """RAW files don't share the `_<token>` suffix convention — they keep
-    only the camera clip id (e.g. C0219.MP4 for .../C0219_169_1080p.mp4).
-    Match by stem, case-insensitively, since camera output is often .MP4."""
     try:
         if not folder.is_dir():
             return None
         for f in folder.iterdir():
-            if f.is_file() and f.stem.lower() == clip_id.lower():
+            if f.is_file() and (f.stem.lower() == clip_id.lower() or f.stem.lower().startswith(clip_id.lower() + "_")):
                 return f
     except Exception:
         pass
@@ -472,12 +960,6 @@ def _find_raw_variant(folder: Path, clip_id: str):
 
 
 def _resolution_variants(video_path: str):
-    """Given an indexed video path, return the resolution variants that
-    actually exist on disk. Convention (pasta + sufixo espelhado):
-    the resolution is BOTH the first path segment under VIDEOS_PATH and a
-    `_<token>` suffix in the filename — except RAW, matched by clip id
-    (see _find_raw_variant). Returns [] on any failure so the caller can
-    fall back to the single original download."""
     try:
         base = Path(VIDEOS_PATH).resolve()
         orig = _safe_resolve(VIDEOS_PATH, video_path)
@@ -486,11 +968,11 @@ def _resolution_variants(video_path: str):
         return []
     parts = rel.parts
     if len(parts) < 2:
-        return []  # no resolution folder to swap
+        return []
     tokens = _resolution_tokens()
     cur = parts[0]
     if cur not in tokens:
-        return []  # first segment isn't a known resolution → don't guess
+        return []
     stem, suffix = orig.stem, orig.suffix
     cur_sfx = f"_{cur}"
     base_stem = stem[: -len(cur_sfx)] if stem.endswith(cur_sfx) else stem
@@ -499,11 +981,15 @@ def _resolution_variants(video_path: str):
     for tok in tokens:
         folder = base.joinpath(tok, *parts[1:-1])
         if tok == "RAW":
-            cand = _find_raw_variant(folder, clip_id)
+            cand = _find_raw_variant(folder, base_stem) or _find_raw_variant(folder, clip_id)
         else:
-            name = f"{base_stem}_{tok}{suffix}" if stem.endswith(cur_sfx) else orig.name
-            candidate = folder / name
-            cand = candidate if candidate.is_file() else None
+            cand = None
+            for ext_try in (".mp4", suffix):
+                name = f"{base_stem}_{tok}{ext_try}"
+                candidate = folder / name
+                if candidate.is_file():
+                    cand = candidate
+                    break
         if cand is None:
             continue
         try:
@@ -519,10 +1005,8 @@ def _resolution_variants(video_path: str):
 
 
 @app.route("/api/resolutions")
+@login_required
 def resolutions():
-    """List downloadable resolution variants for an indexed video.
-    Only variants present on disk are returned; empty list means 'just use
-    the original path' (frontend keeps a single plain download button)."""
     video_path = request.args.get("video_path", "").strip()
     if not video_path:
         abort(400)
@@ -530,38 +1014,58 @@ def resolutions():
 
 
 @app.route("/api/scenes")
+@login_required
 def scenes_api():
-    """All scenes of a video ordered by start time."""
     video_path = request.args.get("video_path", "").strip()
+    lang = request.args.get("lang", "").strip() or None
     if not video_path:
         return jsonify({"error": "video_path required"}), 400
+    flt = f'video_path = "{_meili_escape(video_path)}"'
+    if lang:
+        flt += f' AND lang = "{_meili_escape(lang)}"'
     body = {
         "q": "",
         "limit": 10000,
-        "filter": f'video_path = "{_meili_escape(video_path)}"',
+        "filter": flt,
         "sort": ["start:asc"],
-        "attributesToRetrieve": ["start", "end", "timestamp", "description"],
+        "attributesToRetrieve": ["start", "end", "timestamp", "description", "lang"],
     }
-    r = requests.post(
-        f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
-        headers=HEADERS,
-        json=body,
-        timeout=30,
-    )
-    segments = r.json().get("hits", [])
+    try:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
+            headers=HEADERS,
+            json=body,
+            timeout=30,
+        )
+        segments = r.json().get("hits", [])
+        if not segments and lang:
+            body["filter"] = f'video_path = "{_meili_escape(video_path)}"'
+            r = requests.post(
+                f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
+                headers=HEADERS,
+                json=body,
+                timeout=30,
+            )
+            segments = r.json().get("hits", [])
+    except Exception:
+        segments = []
     return jsonify({"segments": segments, "total": len(segments)})
 
 
 @app.route("/api/scenes/txt")
+@login_required
 def scenes_txt():
-    """Download scene descriptions as plain text with timestamps."""
     video_path = request.args.get("video_path", "").strip()
+    lang = request.args.get("lang", "").strip() or None
     if not video_path:
         abort(400)
+    flt = f'video_path = "{_meili_escape(video_path)}"'
+    if lang:
+        flt += f' AND lang = "{_meili_escape(lang)}"'
     body = {
         "q": "",
         "limit": 10000,
-        "filter": f'video_path = "{_meili_escape(video_path)}"',
+        "filter": flt,
         "sort": ["start:asc"],
         "attributesToRetrieve": ["timestamp", "description"],
     }
@@ -575,6 +1079,7 @@ def scenes_txt():
     if not segments:
         abort(404)
     video_name = Path(video_path).stem
+    suffix = f"_{lang}" if lang else ""
     lines = [
         f"[{seg.get('timestamp', '')}] {seg.get('description', '')}"
         for seg in segments
@@ -583,13 +1088,13 @@ def scenes_txt():
     return Response(
         "\n".join(lines),
         mimetype="text/plain; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{video_name}_cenas.txt"'},
+        headers={"Content-Disposition": f'attachment; filename="{video_name}{suffix}_cenas.txt"'},
     )
 
 
 @app.route("/api/metadata")
+@login_required
 def metadata():
-    """Technical metadata (codec, resolution, duration, etc) via ffprobe."""
     video_path = request.args.get("video_path", "").strip()
     if not video_path:
         abort(400)
@@ -599,60 +1104,392 @@ def metadata():
         abort(403)
     if not video_file.exists():
         abort(404)
-
-    try:
-        proc = subprocess.run(
-            [
-                "ffprobe", "-v", "quiet", "-print_format", "json",
-                "-show_format", "-show_streams", str(video_file),
-            ],
-            capture_output=True, text=True, timeout=30,
-        )
-        probe = json.loads(proc.stdout)
-    except Exception:
+    probe = _probe_video(video_file)
+    if not probe:
         return jsonify({"error": "ffprobe_failed"}), 500
+    return jsonify(probe)
 
-    fmt = probe.get("format", {})
-    streams = probe.get("streams", [])
-    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
-    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
 
-    def _fps(stream):
-        raw = stream.get("avg_frame_rate") or stream.get("r_frame_rate")
-        if not raw or raw == "0/0":
-            return None
-        num, _, den = raw.partition("/")
+# ── Chunked Resumable Uploads ────────────────────────────────────────────────
+
+@app.route("/api/uploads/init", methods=["POST"])
+@scope_required("write")
+def upload_init():
+    me = load_current_user()
+    data = request.get_json(silent=True) or {}
+    filename = _sanitize_filename(data.get("filename", ""))
+    ext = Path(filename).suffix.lower()
+    if ext not in VIDEO_EXTS:
+        return jsonify({"error": "unsupported_format", "allowed": sorted(VIDEO_EXTS)}), 400
+    total_size = int(data.get("total_size") or 0)
+    if total_size <= 0:
+        return jsonify({"error": "invalid_size"}), 400
+
+    chunk_size = int(data.get("chunk_size") or DEFAULT_CHUNK_SIZE)
+    chunk_size = max(256 * 1024, min(64 * 1024 * 1024, chunk_size))
+    total_chunks = max(1, math.ceil(total_size / chunk_size))
+    target_folder = _sanitize_rel_folder(data.get("folder", ""))
+
+    upload_id = uuid.uuid4().hex
+    tmp_dir = Path(VIDEOS_PATH) / ".uploads"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = str(tmp_dir / f"{upload_id}.part")
+    # Pre-create empty file
+    with open(temp_path, "wb"):
+        pass
+
+    rec = create_upload(
+        upload_id=upload_id,
+        user_id=me["id"],
+        filename=filename,
+        target_folder=target_folder,
+        total_size=total_size,
+        chunk_size=chunk_size,
+        total_chunks=total_chunks,
+        temp_path=temp_path,
+    )
+    return jsonify({"upload": rec}), 201
+
+
+@app.route("/api/uploads/<upload_id>", methods=["GET"])
+@scope_required("write")
+def upload_status(upload_id: str):
+    rec = get_upload(upload_id)
+    if not rec:
+        abort(404)
+    return jsonify({"upload": rec})
+
+
+@app.route("/api/uploads/<upload_id>/chunk", methods=["PATCH", "PUT"])
+@scope_required("write")
+def upload_chunk(upload_id: str):
+    rec = get_upload(upload_id)
+    if not rec or rec["status"] != "uploading":
+        abort(404)
+    try:
+        chunk_index = int(request.args.get("index", "-1"))
+    except ValueError:
+        return jsonify({"error": "invalid_chunk_index"}), 400
+    if chunk_index < 0 or chunk_index >= rec["total_chunks"]:
+        return jsonify({"error": "chunk_out_of_range"}), 400
+
+    offset = chunk_index * rec["chunk_size"]
+    temp_path = Path(rec["temp_path"])
+    temp_path.parent.mkdir(parents=True, exist_ok=True)
+    mode = "r+b" if temp_path.exists() else "wb"
+    with open(temp_path, mode) as f:
+        f.seek(offset)
+        while True:
+            buf = request.stream.read(65536)
+            if not buf:
+                break
+            f.write(buf)
+
+    updated = mark_upload_chunk(upload_id, chunk_index)
+    return jsonify({
+        "upload_id": upload_id,
+        "chunk_index": chunk_index,
+        "received_count": len(updated["received_chunks"]),
+        "total_chunks": updated["total_chunks"],
+    })
+
+
+@app.route("/api/uploads/<upload_id>/complete", methods=["POST"])
+@scope_required("write")
+def upload_complete(upload_id: str):
+    me = load_current_user()
+    rec = get_upload(upload_id)
+    if not rec:
+        abort(404)
+    if rec["status"] == "completed" and rec.get("raw_path"):
+        video = get_video_by_path(rec["raw_path"])
+        probe = rec.get("probe")
+        h = (probe.get("video") or {}).get("height") if probe else None
+        return jsonify({
+            "video": video,
+            "probe": probe,
+            "available_resolutions": _available_downscales(h),
+        })
+
+    if len(rec["received_chunks"]) < rec["total_chunks"]:
+        return jsonify({
+            "error": "incomplete_upload",
+            "received": len(rec["received_chunks"]),
+            "expected": rec["total_chunks"],
+        }), 400
+
+    dest_dir = Path(VIDEOS_PATH) / "RAW"
+    if rec["target_folder"]:
+        dest_dir = dest_dir / rec["target_folder"]
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    dest_file = dest_dir / rec["filename"]
+    if dest_file.exists():
+        dest_file = dest_dir / f"{dest_file.stem}_{uuid.uuid4().hex[:6]}{dest_file.suffix}"
+
+    shutil.move(rec["temp_path"], str(dest_file))
+
+    probe = _probe_video(dest_file)
+    vinfo = (probe.get("video") or {}) if probe else {}
+    height = vinfo.get("height")
+
+    folder_display = f"RAW/{rec['target_folder']}" if rec["target_folder"] else "RAW"
+    video = upsert_video(
+        raw_path=str(dest_file),
+        play_path=str(dest_file),
+        folder=folder_display,
+        name=dest_file.stem,
+        duration=probe.get("duration") if probe else None,
+        width=vinfo.get("width"),
+        height=height,
+        fps=vinfo.get("fps"),
+        size_bytes=dest_file.stat().st_size,
+        primary_lang=get_setting("default_language", "pt-BR"),
+        created_by=me["id"],
+    )
+    complete_upload_record(upload_id, str(dest_file), probe)
+
+    return jsonify({
+        "video": video,
+        "probe": probe,
+        "available_resolutions": _available_downscales(height),
+        "default_proxy": get_setting("default_proxy_resolution", "720p"),
+    })
+
+
+# ── Samba Inbox Ingestion (_inbox) ───────────────────────────────────────────
+
+@app.route("/api/inbox", methods=["GET"])
+@login_required
+def inbox_list():
+    inbox_subdir = get_setting("inbox_subdir", "_inbox")
+    inbox_root = Path(VIDEOS_PATH) / inbox_subdir
+    inbox_root.mkdir(parents=True, exist_ok=True)
+
+    now_ts = time.time()
+    files = []
+    for dirpath, dirnames, filenames in os.walk(inbox_root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for fname in sorted(filenames):
+            p = Path(dirpath) / fname
+            if p.suffix.lower() not in VIDEO_EXTS:
+                continue
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            rel = str(p.relative_to(inbox_root))
+            age = now_ts - st.st_mtime
+            files.append({
+                "rel_path": rel,
+                "name": fname,
+                "subfolder": str(p.relative_to(inbox_root).parent).replace(".", ""),
+                "size": st.st_size,
+                "mtime": st.st_mtime,
+                "status": "copying" if age < 5 else "ready",
+            })
+
+    return jsonify({
+        "inbox_path": str(inbox_root),
+        "inbox_subdir": inbox_subdir,
+        "files": files,
+    })
+
+
+@app.route("/api/inbox/import", methods=["POST"])
+@scope_required("write")
+def inbox_import():
+    me = load_current_user()
+    data = request.get_json(silent=True) or {}
+    rel_paths = data.get("files") or []
+    if not isinstance(rel_paths, list) or not rel_paths:
+        return jsonify({"error": "files_required"}), 400
+
+    inbox_subdir = get_setting("inbox_subdir", "_inbox")
+    inbox_root = (Path(VIDEOS_PATH) / inbox_subdir).resolve()
+    target_folder = _sanitize_rel_folder(data.get("folder", ""))
+
+    primary_lang = data.get("primary_lang") or get_setting("default_language", "pt-BR")
+    if primary_lang not in SUPPORTED_LANGUAGES:
+        primary_lang = "pt-BR"
+    extra_langs = [l for l in (data.get("extra_langs") or []) if l in SUPPORTED_LANGUAGES and l != primary_lang]
+    interval = max(2, min(10, int(data.get("timebox_interval") or get_setting("default_timebox_interval", "10"))))
+    priority = max(1, min(10, int(data.get("priority") or 5)))
+    req_resolutions = data.get("resolutions") or []
+    gen_subs = bool(data.get("generate_subtitles", True))
+    gen_scenes = bool(data.get("generate_scenes", True))
+
+    created_jobs = []
+    errors = []
+
+    for rel in rel_paths:
         try:
-            return round(float(num) / float(den), 2) if den and float(den) else float(num)
-        except (ValueError, ZeroDivisionError):
-            return None
+            src = _safe_resolve(str(inbox_root), str(inbox_root / rel))
+            if not src.is_file():
+                errors.append({"file": rel, "error": "not_found"})
+                continue
+            sub_parent = _sanitize_rel_folder(str(Path(rel).parent)) if not target_folder else target_folder
+            dest_dir = Path(VIDEOS_PATH) / "RAW"
+            if sub_parent:
+                dest_dir = dest_dir / sub_parent
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest_file = dest_dir / _sanitize_filename(src.name)
+            if dest_file.exists():
+                dest_file = dest_dir / f"{dest_file.stem}_{uuid.uuid4().hex[:6]}{dest_file.suffix}"
+            shutil.move(str(src), str(dest_file))
 
-    result = {
-        "file_name":  video_file.name,
-        "size":       video_file.stat().st_size,
-        "duration":   float(fmt.get("duration")) if fmt.get("duration") else None,
-        "bit_rate":   int(fmt.get("bit_rate")) if fmt.get("bit_rate") else None,
-        "format_name": fmt.get("format_long_name"),
-        "video": None,
-        "audio": None,
+            probe = _probe_video(dest_file)
+            vinfo = (probe.get("video") or {}) if probe else {}
+            height = vinfo.get("height")
+            final_res = _ensure_proxy_resolution(req_resolutions, height)
+
+            folder_display = f"RAW/{sub_parent}" if sub_parent else "RAW"
+            video = upsert_video(
+                raw_path=str(dest_file),
+                play_path=str(dest_file),
+                folder=folder_display,
+                name=dest_file.stem,
+                duration=probe.get("duration") if probe else None,
+                width=vinfo.get("width"),
+                height=height,
+                fps=vinfo.get("fps"),
+                size_bytes=dest_file.stat().st_size,
+                primary_lang=primary_lang,
+                created_by=me["id"],
+            )
+            options = {
+                "primary_lang": primary_lang,
+                "extra_langs": extra_langs,
+                "generate_subtitles": gen_subs,
+                "generate_scenes": gen_scenes,
+                "timebox_interval": interval,
+                "resolutions": final_res,
+            }
+            job = create_job(
+                video_id=video["id"],
+                created_by=me["id"],
+                options=options,
+                priority=priority,
+            )
+            created_jobs.append(job)
+        except Exception as e:
+            errors.append({"file": rel, "error": str(e)})
+
+    return jsonify({"jobs": created_jobs, "errors": errors}), 201
+
+
+# ── Jobs & Pipeline Control ──────────────────────────────────────────────────
+
+@app.route("/api/jobs", methods=["GET", "POST"])
+@login_required
+def jobs_collection():
+    if request.method == "GET":
+        status = request.args.get("status", "").strip() or None
+        limit = int(request.args.get("limit", 100))
+        return jsonify({"jobs": list_jobs(status=status, limit=limit)})
+
+    me = load_current_user()
+    if "write" not in (me.get("scopes") or []) and "admin" not in (me.get("scopes") or []):
+        return jsonify({"error": "insufficient_scope"}), 403
+
+    data = request.get_json(silent=True) or {}
+    video = None
+    if data.get("video_id"):
+        video = get_video_by_id(int(data["video_id"]))
+    elif data.get("video_path"):
+        video = get_video_by_path(data["video_path"])
+    if not video:
+        return jsonify({"error": "video_not_found"}), 404
+
+    primary_lang = data.get("primary_lang") or get_setting("default_language", "pt-BR")
+    if primary_lang not in SUPPORTED_LANGUAGES:
+        primary_lang = "pt-BR"
+    extra_langs = [l for l in (data.get("extra_langs") or []) if l in SUPPORTED_LANGUAGES and l != primary_lang]
+    interval = max(2, min(10, int(data.get("timebox_interval") or get_setting("default_timebox_interval", "10"))))
+    priority = max(1, min(10, int(data.get("priority") or 5)))
+    req_resolutions = data.get("resolutions") or []
+    enforce_proxy = bool(data.get("enforce_proxy", True))
+    final_res = (
+        _ensure_proxy_resolution(req_resolutions, video.get("height"))
+        if enforce_proxy
+        else [r for r in req_resolutions if r in _available_downscales(video.get("height"))]
+    )
+
+    options = {
+        "primary_lang": primary_lang,
+        "extra_langs": extra_langs,
+        "generate_subtitles": bool(data.get("generate_subtitles", True)),
+        "generate_scenes": bool(data.get("generate_scenes", True)),
+        "timebox_interval": interval,
+        "resolutions": final_res,
     }
-    if video_stream:
-        result["video"] = {
-            "codec":    video_stream.get("codec_long_name") or video_stream.get("codec_name"),
-            "width":    video_stream.get("width"),
-            "height":   video_stream.get("height"),
-            "fps":      _fps(video_stream),
-            "bit_rate": int(video_stream["bit_rate"]) if video_stream.get("bit_rate") else None,
-            "pix_fmt":  video_stream.get("pix_fmt"),
-        }
-    if audio_stream:
-        result["audio"] = {
-            "codec":       audio_stream.get("codec_long_name") or audio_stream.get("codec_name"),
-            "sample_rate": audio_stream.get("sample_rate"),
-            "channels":    audio_stream.get("channels"),
-            "bit_rate":    int(audio_stream["bit_rate"]) if audio_stream.get("bit_rate") else None,
-        }
-    return jsonify(result)
+    job = create_job(
+        video_id=video["id"],
+        created_by=me["id"],
+        options=options,
+        priority=priority,
+    )
+    return jsonify({"job": job}), 201
+
+
+@app.route("/api/jobs/<int:job_id>", methods=["GET"])
+@login_required
+def job_detail(job_id: int):
+    job = get_job_detail(job_id)
+    if not job:
+        abort(404)
+    return jsonify({"job": job})
+
+
+@app.route("/api/video/job", methods=["GET"])
+@login_required
+def video_latest_job():
+    video_path = request.args.get("video_path", "").strip()
+    if not video_path:
+        return jsonify({"job": None})
+    return jsonify({"job": get_latest_job_for_video_path(video_path)})
+
+
+def _control_job_endpoint(job_id: int, action: str):
+    me = load_current_user()
+    job = get_job_detail(job_id)
+    if not job:
+        abort(404)
+    if me["role"] != "admin" and job.get("created_by") not in (None, me["id"]):
+        return jsonify({"error": "forbidden"}), 403
+    data = request.get_json(silent=True) or {}
+    updated = control_job(job_id, action, priority=data.get("priority"))
+    return jsonify({"job": updated})
+
+
+@app.route("/api/jobs/<int:job_id>/pause", methods=["POST"])
+@scope_required("write")
+def job_pause(job_id: int):
+    return _control_job_endpoint(job_id, "pause")
+
+
+@app.route("/api/jobs/<int:job_id>/resume", methods=["POST"])
+@scope_required("write")
+def job_resume(job_id: int):
+    return _control_job_endpoint(job_id, "resume")
+
+
+@app.route("/api/jobs/<int:job_id>/cancel", methods=["POST"])
+@scope_required("write")
+def job_cancel(job_id: int):
+    return _control_job_endpoint(job_id, "cancel")
+
+
+@app.route("/api/jobs/<int:job_id>/retry", methods=["POST"])
+@scope_required("write")
+def job_retry(job_id: int):
+    return _control_job_endpoint(job_id, "retry")
+
+
+@app.route("/api/jobs/<int:job_id>/priority", methods=["POST"])
+@admin_required
+def job_priority(job_id: int):
+    return _control_job_endpoint(job_id, "priority")
 
 
 if __name__ == "__main__":

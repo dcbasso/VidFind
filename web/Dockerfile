@@ -7,11 +7,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 
 RUN pip install --no-cache-dir flask requests
 
-COPY app.py .
-COPY config.json .
-COPY templates/ templates/
-COPY static/ static/
-COPY assets/ assets/
+COPY shared/ shared/
+COPY web/app.py .
+COPY web/auth.py .
+COPY web/openapi.py .
+COPY web/config.json .
+COPY web/templates/ templates/
+COPY web/static/ static/
+COPY web/assets/ assets/
 
 EXPOSE 8080
 CMD ["python", "app.py"]
