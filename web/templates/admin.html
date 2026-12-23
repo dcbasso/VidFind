@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="nocturne">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VidFind — Administração e Fila</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/i18n.js"></script>
+  <style>
+    .job-card {
+      border: 1px solid var(--color-divider); border-radius: var(--radius-md);
+      padding: 14px; background: var(--color-bg); margin-bottom: 12px;
+    }
+    .step-list { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .step-item {
+      display: grid; grid-template-columns: 1fr 120px 60px; gap: 10px; align-items: center;
+      font-size: 12px; color: var(--color-neutral-300);
+    }
+    .code-box {
+      background: var(--color-bg); border: 1px solid var(--color-divider);
+      border-radius: var(--radius-sm); padding: 10px 12px; font-family: monospace;
+      font-size: 12px; overflow-x: auto; word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand">
+      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
+      <span id="brand-title">VidFind</span>
+    </a>
+    <div class="topbar-right">
+      <span id="user-pill" class="badge"></span>
+      <a href="/" class="btn">← Acervo</a>
+      <a href="/upload" class="btn btn-primary">+ Enviar Vídeo</a>
+      <button class="btn" id="logout-btn">Sair</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="page-title">Painel de Pipeline &amp; Administração</div>
+    <p class="muted" style="margin-bottom:16px">Acompanhe a execução em tempo real, importe arquivos da pasta Samba e gerencie acessos e API Keys para agentes de IA.</p>
+
+    <div id="global-msg" class="alert hidden"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="queue">Fila de Processamento</button>
+      <button class="tab-btn" data-tab="inbox">Importar (Samba)</button>
+      <button class="tab-btn" data-tab="keys">API Keys (Agentes IA)</button>
+      <button class="tab-btn admin-only hidden" data-tab="users">Usuários</button>
+      <button class="tab-btn admin-only hidden" data-tab="settings">Configurações Globais</button>
+    </div>
+
+    <!-- TAB: Queue -->
+    <div id="pane-queue" class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:14px">
+        <div class="section-title" style="margin:0">Jobs da Pipeline (atualização automática a cada 3s)</div>
+        <div class="row">
+          <select class="select" id="queue-filter" style="width:auto">
+            <option value="">Todos os status</option>
+            <option value="running">Em execução</option>
+            <option value="queued">Na fila</option>
+            <option value="paused">Pausados</option>
+            <option value="completed">Concluídos</option>
+            <option value="failed">Com erro</option>
+            <option value="canceled">Cancelados</option>
+          </select>
+          <button class="btn" onclick="loadJobs()">Atualizar</button>
+        </div>
+      </div>
+      <div id="jobs-container" class="muted">Carregando fila…</div>
+    </div>
+
+    <!-- TAB: Samba Inbox -->
+    <div id="pane-inbox" class="card hidden">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <div>
+          <div class="section-title" style="margin:0">Pasta de Entrada Samba (_inbox)</div>
+          <div class="muted" id="inbox-path-label"></div>
+        </div>
+        <button class="btn" onclick="loadInbox()">Reescanear Pasta</button>
+      </div>
+      <div id="inbox-list" style="margin-bottom:16px"></div>
+
+      <div class="section-title">Opções para os arquivos selecionados</div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="inbox-folder">Pasta destino (opcional; vazio preserva subpasta do _inbox)</label>
+          <input class="input" id="inbox-folder" placeholder="ex: Eventos/2026">
+        </div>
+        <div class="field">
+          <label for="inbox-primary-lang">Idioma principal</label>
+          <select class="select" id="inbox-primary-lang">
+            <option value="pt-BR">Português (Brasil)</option>
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Idiomas adicionais</label>
+          <div class="chip-group" id="inbox-extra-langs">
+            <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
+            <label class="chip"><input type="checkbox" value="en"> English</label>
+            <label class="chip"><input type="checkbox" value="es"> Español</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>Resoluções (downscale)</label>
+          <div class="chip-group" id="inbox-resolutions">
+            <label class="chip"><input type="checkbox" value="720p" checked> 720p</label>
+            <label class="chip"><input type="checkbox" value="1080p"> 1080p</label>
+            <label class="chip"><input type="checkbox" value="4k"> 4K</label>
+          </div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Intervalo de cenas: <span id="inbox-interval-val">10s</span></label>
+          <input type="range" id="inbox-interval" min="2" max="10" step="1" value="10" style="accent-color:var(--color-accent)">
+        </div>
+        <div class="field">
+          <label for="inbox-priority">Prioridade</label>
+          <select class="select" id="inbox-priority">
+            <option value="1">Baixa</option>
+            <option value="5" selected>Normal</option>
+            <option value="10">Alta</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <label class="chip"><input type="checkbox" id="inbox-subs" checked> Legendas</label>
+        <label class="chip"><input type="checkbox" id="inbox-scenes" checked> Cenas</label>
+        <button class="btn btn-primary" id="inbox-import-btn" onclick="importInboxSelected()">Importar Selecionados para a Fila</button>
+      </div>
+    </div>
+
+    <!-- TAB: API Keys -->
+    <div id="pane-keys" class="card hidden">
+      <div class="section-title">Chaves de API (Claude / MCP / Automações)</div>
+      <p class="muted" style="margin-bottom:14px">
+        Envie o header <code>Authorization: Bearer vf_...</code> em qualquer rota <code>/api/*</code>.
+        Especificação OpenAPI 3.1 disponível em <a href="/api/openapi.json" target="_blank" style="color:var(--color-accent);text-decoration:underline">/api/openapi.json</a>.
+      </p>
+
+      <div id="new-key-reveal" class="alert alert-ok hidden">
+        <strong>Copie sua nova chave agora (ela não será exibida novamente):</strong>
+        <div class="code-box" id="new-key-value" style="margin-top:8px"></div>
+      </div>
+
+      <form id="create-key-form" class="row" style="margin-bottom:16px;align-items:flex-end">
+        <div class="field" style="flex:1;min-width:180px;margin:0">
+          <label for="key-name">Nome da chave</label>
+          <input class="input" id="key-name" required placeholder="ex: Claude Desktop MCP">
+        </div>
+        <div class="field" style="width:180px;margin:0">
+          <label for="key-scopes">Permissões</label>
+          <select class="select" id="key-scopes">
+            <option value="read">Somente leitura (read)</option>
+            <option value="read,write">Leitura + Escrita (read,write)</option>
+            <option value="read,write,admin" class="admin-only hidden">Admin completo</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" type="submit">Gerar API Key</button>
+      </form>
+
+      <table class="table">
+        <thead><tr><th>Nome</th><th>Prefixo</th><th>Escopos</th><th>Último uso</th><th>Status</th><th></th></tr></thead>
+        <tbody id="keys-tbody"></tbody>
+      </table>
+    </div>
+
+    <!-- TAB: Users (Admin only) -->
+    <div id="pane-users" class="card hidden">
+      <div class="section-title">Gerenciar Usuários</div>
+      <form id="create-user-form" class="grid-2" style="margin-bottom:18px">
+        <div class="field"><label>Nome</label><input class="input" id="u-name" required></div>
+        <div class="field"><label>E-mail</label><input class="input" id="u-email" type="email" required></div>
+        <div class="field"><label>Senha (mín. 6 caracteres)</label><input class="input" id="u-pass" type="password" required minlength="6"></div>
+        <div class="field">
+          <label>Perfil</label>
+          <select class="select" id="u-role">
+            <option value="editor">Editor</option>
+            <option value="admin">Administrador</option>
+          </select>
+        </div>
+        <div><button class="btn btn-primary" type="submit">Criar Usuário</button></div>
+      </form>
+      <table class="table">
+        <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Ações</th></tr></thead>
+        <tbody id="users-tbody"></tbody>
+      </table>
+    </div>
+
+    <!-- TAB: Settings (Admin only) -->
+    <div id="pane-settings" class="card hidden">
+      <div class="section-title">Configurações Globais</div>
+      <form id="settings-form" style="max-width:520px">
+        <div class="field">
+          <label>Intervalo padrão de cenas: <span id="set-interval-val">10s</span></label>
+          <input type="range" id="set-interval" min="2" max="10" step="1" value="10" style="accent-color:var(--color-accent)">
+        </div>
+        <div class="field">
+          <label for="set-lang">Idioma padrão dos vídeos</label>
+          <select class="select" id="set-lang">
+            <option value="pt-BR">Português (Brasil)</option>
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="set-proxy">Proxy web padrão</label>
+          <select class="select" id="set-proxy">
+            <option value="720p">720p</option>
+            <option value="1080p">1080p</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="set-inbox">Subpasta de entrada Samba</label>
+          <input class="input" id="set-inbox" value="_inbox">
+        </div>
+        <div class="field">
+          <label for="set-conc">Concorrência máxima do worker (preparado para múltiplas GPUs)</label>
+          <input class="input" id="set-conc" type="number" min="1" max="16" value="1">
+        </div>
+        <button class="btn btn-primary" type="submit">Salvar Configurações</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const savedTheme = localStorage.getItem("vf-theme");
+    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+
+    let me = null;
+    let activeTab = "queue";
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      const u = ["B","KB","MB","GB","TB"];
+      let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+      return `${b.toFixed(i >= 2 ? 2 : 0)} ${u[i]}`;
+    }
+    function flash(msg, isErr) {
+      const el = document.getElementById("global-msg");
+      el.textContent = msg;
+      el.className = "alert " + (isErr ? "alert-err" : "alert-ok");
+      setTimeout(() => el.classList.add("hidden"), 5000);
+    }
+
+    async function init() {
+      const [cfg, meRes] = await Promise.all([
+        fetch("/api/config").then(r => r.json()).catch(() => ({})),
+        fetch("/api/auth/me").then(r => r.json()),
+      ]);
+      if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
+      if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
+      if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
+
+      me = meRes.user;
+      document.getElementById("user-pill").textContent = `${me.name} · ${me.role}`;
+      if (me.role === "admin") {
+        document.querySelectorAll(".admin-only").forEach(el => el.classList.remove("hidden"));
+      }
+
+      loadJobs();
+      setInterval(() => { if (activeTab === "queue") loadJobs(); }, 3000);
+    }
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
+        ["queue", "inbox", "keys", "users", "settings"].forEach(t => {
+          document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
+        });
+        if (activeTab === "queue") loadJobs();
+        if (activeTab === "inbox") loadInbox();
+        if (activeTab === "keys") loadKeys();
+        if (activeTab === "users") loadUsers();
+        if (activeTab === "settings") loadSettings();
+      });
+    });
+
+    // Queue
+    document.getElementById("queue-filter").addEventListener("change", loadJobs);
+    async function loadJobs() {
+      const st = document.getElementById("queue-filter").value;
+      const url = "/api/jobs" + (st ? `?status=${encodeURIComponent(st)}` : "");
+      const data = await fetch(url).then(r => r.json());
+      const box = document.getElementById("jobs-container");
+      if (!data.jobs || !data.jobs.length) {
+        box.innerHTML = `<div class="muted">Nenhum job encontrado.</div>`;
+        return;
+      }
+      box.innerHTML = data.jobs.map(j => {
+        const badgeCls = "badge badge-" + j.status;
+        const canPause = ["queued", "running"].includes(j.status);
+        const canResume = j.status === "paused";
+        const canCancel = ["queued", "running", "paused"].includes(j.status);
+        const canRetry = ["failed", "canceled"].includes(j.status);
+        const prioLabel = j.priority >= 8 ? "Alta" : j.priority <= 2 ? "Baixa" : "Normal";
+        const stepsHtml = (j.steps || []).map(s => {
+          const ckpt = s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
+          return `<div class="step-item">
+            <span>${esc(s.label)}${ckpt}</span>
+            <div class="progress-track"><div class="progress-fill" style="width:${s.progress_pct || 0}%"></div></div>
+            <span class="muted" style="text-align:right">${Math.round(s.progress_pct || 0)}%</span>
+          </div>`;
+        }).join("");
+        return `<div class="job-card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <div class="row">
+              <strong>#${j.id} · <a href="/video?path=${encodeURIComponent(j.play_path)}" style="color:var(--color-accent)">${esc(j.video_name)}</a></strong>
+              <span class="${badgeCls}">${esc(j.status)}</span>
+              <span class="badge">Prioridade: ${prioLabel}</span>
+            </div>
+            <div class="row">
+              ${canPause ? `<button class="btn btn-sm" onclick="jobAction(${j.id},'pause')">Pausar</button>` : ""}
+              ${canResume ? `<button class="btn btn-sm btn-primary" onclick="jobAction(${j.id},'resume')">Retomar</button>` : ""}
+              ${canRetry ? `<button class="btn btn-sm btn-primary" onclick="jobAction(${j.id},'retry')">Reprocessar</button>` : ""}
+              ${canCancel ? `<button class="btn btn-sm btn-danger" onclick="jobAction(${j.id},'cancel')">Cancelar</button>` : ""}
+              ${me && me.role === "admin" && ["queued","paused"].includes(j.status) ? `
+                <select class="select" style="width:auto;padding:3px 6px;font-size:11px" onchange="setJobPrio(${j.id}, this.value)">
+                  <option value="1" ${j.priority<=2?'selected':''}>Baixa</option>
+                  <option value="5" ${j.priority>2&&j.priority<8?'selected':''}>Normal</option>
+                  <option value="10" ${j.priority>=8?'selected':''}>Alta</option>
+                </select>` : ""}
+            </div>
+          </div>
+          <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:5px">
+            <span class="muted">${esc(j.current_step || (j.status === "completed" ? "Concluído" : "Aguardando"))}</span>
+            <strong>${Math.round(j.progress_pct || 0)}%</strong>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${j.progress_pct || 0}%"></div></div>
+          ${j.error_message ? `<div class="alert alert-err" style="margin-top:8px;margin-bottom:0">${esc(j.error_message)}</div>` : ""}
+          <div class="step-list">${stepsHtml}</div>
+        </div>`;
+      }).join("");
+    }
+
+    async function jobAction(id, action) {
+      const r = await fetch(`/api/jobs/${id}/${action}`, { method: "POST" });
+      if (!r.ok) flash("Erro ao atualizar job.", true);
+      loadJobs();
+    }
+    async function setJobPrio(id, priority) {
+      await fetch(`/api/jobs/${id}/priority`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priority: parseInt(priority, 10) }),
+      });
+      loadJobs();
+    }
+
+    // Samba Inbox
+    document.getElementById("inbox-interval").addEventListener("input", (e) => {
+      document.getElementById("inbox-interval-val").textContent = e.target.value + "s";
+    });
+    async function loadInbox() {
+      const data = await fetch("/api/inbox").then(r => r.json());
+      document.getElementById("inbox-path-label").textContent = `Caminho no container: ${data.inbox_path}`;
+      const list = document.getElementById("inbox-list");
+      if (!data.files || !data.files.length) {
+        list.innerHTML = `<div class="muted">Nenhum vídeo aguardando em <code>${esc(data.inbox_subdir)}</code>. Copie arquivos via Samba para esta pasta e clique em Reescanear.</div>`;
+        return;
+      }
+      list.innerHTML = `<table class="table">
+        <thead><tr><th></th><th>Arquivo</th><th>Subpasta</th><th>Tamanho</th><th>Status</th></tr></thead>
+        <tbody>${data.files.map(f => `
+          <tr>
+            <td><input type="checkbox" class="inbox-cb" value="${esc(f.rel_path)}" ${f.status === "ready" ? "" : "disabled"}></td>
+            <td>${esc(f.name)}</td>
+            <td class="muted">${esc(f.subfolder || "(raiz)")}</td>
+            <td>${fmtBytes(f.size)}</td>
+            <td><span class="badge ${f.status === "ready" ? "badge-completed" : "badge-paused"}">${f.status === "ready" ? "Pronto" : "Copiando…"}</span></td>
+          </tr>`).join("")}
+        </tbody></table>`;
+    }
+
+    async function importInboxSelected() {
+      const files = [...document.querySelectorAll(".inbox-cb:checked")].map(el => el.value);
+      if (!files.length) { flash("Selecione ao menos um arquivo pronto.", true); return; }
+      const primary_lang = document.getElementById("inbox-primary-lang").value;
+      const extra_langs = [...document.querySelectorAll("#inbox-extra-langs input:checked")].map(el => el.value).filter(l => l !== primary_lang);
+      const resolutions = [...document.querySelectorAll("#inbox-resolutions input:checked")].map(el => el.value);
+
+      const r = await fetch("/api/inbox/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          files,
+          folder: document.getElementById("inbox-folder").value.trim(),
+          primary_lang,
+          extra_langs,
+          resolutions,
+          timebox_interval: parseInt(document.getElementById("inbox-interval").value, 10),
+          priority: parseInt(document.getElementById("inbox-priority").value, 10),
+          generate_subtitles: document.getElementById("inbox-subs").checked,
+          generate_scenes: document.getElementById("inbox-scenes").checked,
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok) { flash("Erro ao importar: " + (data.error || ""), true); return; }
+      flash(`${data.jobs.length} vídeo(s) movido(s) para RAW/ e enfileirado(s)!`, false);
+      loadInbox();
+    }
+
+    // API Keys
+    async function loadKeys() {
+      const data = await fetch("/api/keys").then(r => r.json());
+      const tb = document.getElementById("keys-tbody");
+      tb.innerHTML = (data.keys || []).map(k => `
+        <tr>
+          <td>${esc(k.name)}</td>
+          <td><code>${esc(k.key_prefix)}…</code></td>
+          <td>${esc(k.scopes)}</td>
+          <td class="muted">${esc(k.last_used_at || "Nunca")}</td>
+          <td><span class="badge ${k.revoked_at ? "badge-canceled" : "badge-completed"}">${k.revoked_at ? "Revogada" : "Ativa"}</span></td>
+          <td>${!k.revoked_at ? `<button class="btn btn-sm btn-danger" onclick="revokeKey(${k.id})">Revogar</button>` : ""}</td>
+        </tr>`).join("") || `<tr><td colspan="6" class="muted">Nenhuma API Key criada.</td></tr>`;
+    }
+
+    document.getElementById("create-key-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await fetch("/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("key-name").value.trim(),
+          scopes: document.getElementById("key-scopes").value,
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok) { flash("Erro ao criar chave.", true); return; }
+      document.getElementById("key-name").value = "";
+      document.getElementById("new-key-value").textContent = data.api_key.key;
+      document.getElementById("new-key-reveal").classList.remove("hidden");
+      loadKeys();
+    });
+
+    async function revokeKey(id) {
+      await fetch(`/api/keys/${id}`, { method: "DELETE" });
+      loadKeys();
+    }
+
+    // Users (Admin)
+    async function loadUsers() {
+      const data = await fetch("/api/users").then(r => r.json());
+      const tb = document.getElementById("users-tbody");
+      tb.innerHTML = (data.users || []).map(u => `
+        <tr>
+          <td>${esc(u.name)}</td>
+          <td>${esc(u.email)}</td>
+          <td><span class="badge">${esc(u.role)}</span></td>
+          <td><span class="badge ${u.active ? "badge-completed" : "badge-canceled"}">${u.active ? "Ativo" : "Inativo"}</span></td>
+          <td>
+            ${u.id !== me.id ? `<button class="btn btn-sm" onclick="toggleUser(${u.id}, ${!u.active})">${u.active ? "Desativar" : "Ativar"}</button>` : "<span class='muted'>Você</span>"}
+          </td>
+        </tr>`).join("");
+    }
+
+    document.getElementById("create-user-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: document.getElementById("u-name").value.trim(),
+          email: document.getElementById("u-email").value.trim(),
+          password: document.getElementById("u-pass").value,
+          role: document.getElementById("u-role").value,
+        }),
+      });
+      if (!r.ok) { flash("Erro ao criar usuário (e-mail duplicado ou senha curta).", true); return; }
+      e.target.reset();
+      flash("Usuário criado com sucesso!", false);
+      loadUsers();
+    });
+
+    async function toggleUser(id, active) {
+      await fetch(`/api/users/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active }),
+      });
+      loadUsers();
+    }
+
+    // Settings (Admin)
+    document.getElementById("set-interval").addEventListener("input", (e) => {
+      document.getElementById("set-interval-val").textContent = e.target.value + "s";
+    });
+    async function loadSettings() {
+      const data = await fetch("/api/settings").then(r => r.json());
+      const s = data.settings || {};
+      document.getElementById("set-interval").value = s.default_timebox_interval || 10;
+      document.getElementById("set-interval-val").textContent = (s.default_timebox_interval || 10) + "s";
+      document.getElementById("set-lang").value = s.default_language || "pt-BR";
+      document.getElementById("set-proxy").value = s.default_proxy_resolution || "720p";
+      document.getElementById("set-inbox").value = s.inbox_subdir || "_inbox";
+      document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
+    }
+
+    document.getElementById("settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          default_timebox_interval: parseInt(document.getElementById("set-interval").value, 10),
+          default_language: document.getElementById("set-lang").value,
+          default_proxy_resolution: document.getElementById("set-proxy").value,
+          inbox_subdir: document.getElementById("set-inbox").value.trim(),
+          max_concurrent_jobs: parseInt(document.getElementById("set-conc").value, 10),
+        }),
+      });
+      if (r.ok) flash("Configurações salvas!", false);
+      else flash("Erro ao salvar configurações.", true);
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    });
+
+    init();
+  </script>
+</body>
+</html>

@@ -104,6 +104,13 @@ docker compose logs -f indexer
 docker compose up indexer
 ```
 
+## Perfis de hardware (CPU × GPU)
+
+- `docker-compose.yml` é a base (CPU); `docker-compose.gpu.yml` é o overlay NVIDIA (reserva GPU para `whisper-worker` e `ollama`, imagem `latest-gpu`, `ASR_QUANTIZATION`).
+- Modelos por perfil ficam em `presets/*.env` (`cpu`, `nvidia-8gb`, `-12gb`, `-16gb`, `-24gb`), anexados ao `.env`; o preset NVIDIA define `COMPOSE_FILE` para ativar o overlay. Valores anexados depois sobrescrevem os anteriores.
+- Não criar um compose por tamanho de VRAM: o que varia é só a escolha de modelos (env). Guia completo em `docs/GPU.md`.
+- Validado: `nvidia-12gb` numa RTX 3060 12GB (Whisper `medium` float16 ≈ 2,1 GB). Os demais presets são estimativas.
+
 ## Modelo Whisper em uso
 
 `small` (ASR_ENGINE: faster_whisper) — ~1 GB RAM, qualidade ótima. Hardware alvo: J1800 sem GPU (lento — considere rodar overnight para acervos grandes).
@@ -114,4 +121,16 @@ docker compose up indexer
 - **Idioma fixo**: transcrição sempre em `language=pt` (português). Se o acervo mudar de idioma, ajustar a URL no `transcribe()`.
 - **Formatos suportados**: `.mp4`, `.MP4`, `.mov`, `.MOV` — definidos em `VIDEO_EXTS`.
 - **Timeout ffmpeg**: 5 minutos por vídeo. Timeout Whisper: 30 minutos por arquivo.
-- **Índice Meilisearch**: `videos` — atributos pesquisáveis: `text`, `video_name`, `folder`; filtráveis: `video_path`, `folder`; ordenáveis: `start`.
+- **Índice Meilisearch**: `videos` — atributos pesquisáveis: `text`, `video_name`, `folder`; filtráveis: `video_path`, `folder`, `lang`; ordenáveis: `start`.
+
+## Evolução v3.0 (Upload, Pipeline Persistente, Auth e API para Agentes IA)
+
+- **Banco compartilhado (`shared/db.py`)**: SQLite em modo WAL (`/data/vidfind.db`, volume `db_data`), compartilhado entre `web` e `indexer`.
+- **Autenticação obrigatória (`web/auth.py`)**: email + senha com perfis `admin` e `editor` (bootstrap via `ADMIN_EMAIL`/`ADMIN_PASSWORD` ou tela de setup inicial em `/login`).
+- **API Keys + OpenAPI (`web/openapi.py`)**: qualquer `/api/*` aceita `Authorization: Bearer vf_<token>` (escopos `read`, `write`, `admin`) e expõe especificação em `GET /api/openapi.json` para Claude/MCP/agentes de IA.
+- **Upload resumível em chunks (`/upload`)**: `POST /api/uploads/init` → `PATCH /api/uploads/<id>/chunk` → `POST /api/uploads/<id>/complete` salva em `RAW/`, detecta resolução via `ffprobe` e libera apenas downscales (garantindo proxy web `720p`/`1080p`).
+- **Ingestão Samba (`_inbox`)**: `/api/inbox` lista vídeos copiados via Samba (com verificação de estabilidade) e `/api/inbox/import` move para `RAW/` e enfileira.
+- **Worker persistente (`indexer/indexer.py`)**: roda contínuo (`restart: unless-stopped`), respeita `max_concurrent_jobs` (padrão `1`, claim atômico pronto para paralelismo), recupera jobs após queda de energia (`heartbeat_at`), e suporta **pause / resume / cancel / retry** preservando checkpoints por etapa/frame.
+- **Multi-idioma**: idioma principal (`pt-BR`, `en`, `es`) + idiomas adicionais traduzidos via Ollama (`OLLAMA_TRANSLATE_MODEL`), com slider de intervalo de cenas de `2s` a `10s`.
+- **Novas páginas**: `/login` (`login.html`), `/upload` (`upload.html`) e `/admin` (`admin.html`), além de banner de progresso ao vivo e seletor de idioma de conteúdo em `/video` (`video.html`).
+

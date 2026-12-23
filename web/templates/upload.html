@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="nocturne">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VidFind — Upload de Vídeo</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/i18n.js"></script>
+  <style>
+    .dropzone {
+      border: 2px dashed var(--color-divider); border-radius: var(--radius-lg);
+      padding: 36px 20px; text-align: center; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .dropzone.dragover {
+      border-color: var(--color-accent);
+      background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+    }
+    .slider-row { display: flex; align-items: center; gap: 12px; }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--color-accent); }
+    .slider-val { min-width: 44px; font-weight: 600; color: var(--color-accent); }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand">
+      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
+      <span id="brand-title">VidFind</span>
+    </a>
+    <div class="topbar-right">
+      <a href="/" class="btn">← Acervo</a>
+      <a href="/admin" class="btn">Fila &amp; Admin</a>
+      <button class="btn" id="logout-btn">Sair</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="page-title">Enviar Vídeo para o Acervo</div>
+    <p class="muted" style="margin-bottom:18px">
+      Upload em blocos (resumível para arquivos de vários GB). O arquivo original é preservado em <strong>RAW/</strong> e a pipeline gera automaticamente o proxy web + indexação selecionada.
+    </p>
+
+    <div id="msg-box" class="alert hidden"></div>
+
+    <!-- Step 1: Select file & folder + resumable upload -->
+    <div class="card" id="step-upload">
+      <div class="section-title">1. Arquivo e Pasta de Destino</div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="folder-input">Pasta no acervo (opcional)</label>
+          <input class="input" id="folder-input" list="folders-list" placeholder="ex: Campanha2026/Entrevistas">
+          <datalist id="folders-list"></datalist>
+        </div>
+        <div class="field">
+          <label>Arquivo selecionado</label>
+          <div id="file-summary" class="muted" style="padding:8px 0">Nenhum arquivo selecionado</div>
+        </div>
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        <div style="font-size:15px;font-weight:500;margin-bottom:6px">Arraste o vídeo aqui ou clique para escolher</div>
+        <div class="muted">Formatos aceitos: .mp4, .mov, .mkv, .mxf</div>
+        <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,video/*" class="hidden">
+      </div>
+
+      <div id="upload-progress-wrap" class="hidden" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <span id="upload-status-text" style="font-size:13px;font-weight:500">Enviando…</span>
+          <span id="upload-pct-text" class="muted">0%</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="upload-bar" style="width:0%"></div></div>
+      </div>
+
+      <div class="row" style="margin-top:16px">
+        <button class="btn btn-primary" id="start-upload-btn" disabled>Enviar Arquivo</button>
+        <button class="btn hidden" id="resume-upload-btn">Retomar Upload</button>
+      </div>
+    </div>
+
+    <!-- Step 2: Indexing & Conversion Options (revealed after ffprobe) -->
+    <div class="card hidden" id="step-options">
+      <div class="section-title">2. Opções de Conversão e Indexação</div>
+      <div id="probe-summary" class="alert" style="background:var(--color-bg)"></div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="primary-lang">Idioma principal do vídeo</label>
+          <select class="select" id="primary-lang">
+            <option value="pt-BR">Português (Brasil)</option>
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Idiomas adicionais (tradução automática)</label>
+          <div class="chip-group" id="extra-langs-group">
+            <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
+            <label class="chip"><input type="checkbox" value="en"> English</label>
+            <label class="chip"><input type="checkbox" value="es"> Español</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>Resoluções de conversão (downscale do RAW)</label>
+          <div class="chip-group" id="resolutions-group"></div>
+          <div class="muted" style="margin-top:4px;font-size:12px">
+            Pelo menos uma versão web (720p ou 1080p) será gerada para streaming fluido. O arquivo RAW permanece intacto.
+          </div>
+        </div>
+        <div class="field">
+          <label for="priority-select">Prioridade na fila</label>
+          <select class="select" id="priority-select">
+            <option value="1">Baixa</option>
+            <option value="5" selected>Normal</option>
+            <option value="10">Alta</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>Etapas de indexação</label>
+          <div class="chip-group">
+            <label class="chip"><input type="checkbox" id="opt-subs" checked> Gerar Legendas (Whisper)</label>
+            <label class="chip"><input type="checkbox" id="opt-scenes" checked> Descrever Cenas (Ollama)</label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="interval-slider">Intervalo de análise de cenas (2s a 10s)</label>
+          <div class="slider-row">
+            <input type="range" id="interval-slider" min="2" max="10" step="1" value="10">
+            <span class="slider-val" id="interval-val">10s</span>
+          </div>
+          <div class="muted" id="frames-estimate" style="font-size:12px"></div>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <button class="btn btn-primary" id="start-job-btn">Iniciar Pipeline de Indexação</button>
+      </div>
+    </div>
+
+    <!-- Step 3: Done / links -->
+    <div class="card hidden" id="step-done">
+      <div class="section-title">3. Vídeo Adicionado ao Acervo</div>
+      <p style="margin-bottom:14px">O vídeo já está disponível no acervo e entrou na fila de processamento.</p>
+      <div class="row">
+        <a class="btn btn-primary" id="open-video-link" href="/">Abrir Página do Vídeo</a>
+        <a class="btn" href="/admin">Acompanhar na Fila Admin</a>
+        <button class="btn" onclick="window.location.reload()">Enviar Outro Vídeo</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const savedTheme = localStorage.getItem("vf-theme");
+    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+
+    let selectedFile = null;
+    let currentUpload = null;
+    let uploadedVideo = null;
+    let globalSettings = {};
+
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      const u = ["B", "KB", "MB", "GB", "TB"];
+      let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+      return `${b.toFixed(i >= 2 ? 2 : 0)} ${u[i]}`;
+    }
+
+    function showMsg(text, isErr) {
+      const box = document.getElementById("msg-box");
+      box.textContent = text;
+      box.className = "alert " + (isErr ? "alert-err" : "alert-ok");
+    }
+
+    async function init() {
+      const [cfg, settingsRes, folders] = await Promise.all([
+        fetch("/api/config").then(r => r.json()).catch(() => ({})),
+        fetch("/api/settings").then(r => r.json()).catch(() => ({ settings: {} })),
+        fetch("/api/folders").then(r => r.json()).catch(() => []),
+      ]);
+      if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
+      if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
+      if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
+
+      globalSettings = settingsRes.settings || {};
+      const defInterval = Math.max(2, Math.min(10, parseInt(globalSettings.default_timebox_interval || "10", 10)));
+      document.getElementById("interval-slider").value = defInterval;
+      document.getElementById("interval-val").textContent = defInterval + "s";
+      if (globalSettings.default_language) {
+        document.getElementById("primary-lang").value = globalSettings.default_language;
+      }
+      syncExtraLangs();
+
+      const dl = document.getElementById("folders-list");
+      folders.forEach(f => {
+        const clean = f.replace(/^(RAW|4k|1080p|720p)\/?/, "");
+        if (clean) {
+          const opt = document.createElement("option");
+          opt.value = clean;
+          dl.appendChild(opt);
+        }
+      });
+    }
+
+    function syncExtraLangs() {
+      const primary = document.getElementById("primary-lang").value;
+      document.querySelectorAll("#extra-langs-group input").forEach(cb => {
+        const isPrimary = cb.value === primary;
+        cb.disabled = isPrimary;
+        if (isPrimary) cb.checked = false;
+        cb.parentElement.classList.toggle("disabled", isPrimary);
+      });
+    }
+
+    function updateFrameEstimate() {
+      const sec = parseInt(document.getElementById("interval-slider").value, 10);
+      document.getElementById("interval-val").textContent = sec + "s";
+      const el = document.getElementById("frames-estimate");
+      if (uploadedVideo && uploadedVideo.duration) {
+        const frames = Math.max(1, Math.ceil(uploadedVideo.duration / sec));
+        el.textContent = `Estimativa: ~${frames} frames analisados pelo Ollama (duração ${Math.round(uploadedVideo.duration)}s).`;
+      } else {
+        el.textContent = "";
+      }
+    }
+
+    document.getElementById("primary-lang").addEventListener("change", syncExtraLangs);
+    document.getElementById("interval-slider").addEventListener("input", updateFrameEstimate);
+
+    // Dropzone
+    const dz = document.getElementById("dropzone");
+    const fi = document.getElementById("file-input");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault(); dz.classList.remove("dragover");
+      if (e.dataTransfer.files.length) selectFile(e.dataTransfer.files[0]);
+    });
+    fi.addEventListener("change", () => { if (fi.files.length) selectFile(fi.files[0]); });
+
+    function selectFile(file) {
+      selectedFile = file;
+      currentUpload = null;
+      document.getElementById("file-summary").textContent = `${file.name} (${fmtBytes(file.size)})`;
+      document.getElementById("start-upload-btn").disabled = false;
+      document.getElementById("resume-upload-btn").classList.add("hidden");
+    }
+
+    async function runChunkedUpload(resumeExisting) {
+      if (!selectedFile) return;
+      const startBtn = document.getElementById("start-upload-btn");
+      const resumeBtn = document.getElementById("resume-upload-btn");
+      startBtn.disabled = true;
+      resumeBtn.classList.add("hidden");
+      document.getElementById("upload-progress-wrap").classList.remove("hidden");
+      document.getElementById("msg-box").classList.add("hidden");
+
+      try {
+        if (!resumeExisting || !currentUpload) {
+          const r = await fetch("/api/uploads/init", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              filename: selectedFile.name,
+              total_size: selectedFile.size,
+              folder: document.getElementById("folder-input").value.trim(),
+            }),
+          });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error || "Falha ao iniciar upload");
+          currentUpload = data.upload;
+        } else {
+          const st = await fetch(`/api/uploads/${currentUpload.id}`).then(r => r.json());
+          currentUpload = st.upload;
+        }
+
+        const received = new Set(currentUpload.received_chunks || []);
+        const chunkSize = currentUpload.chunk_size;
+        const totalChunks = currentUpload.total_chunks;
+        const t0 = Date.now();
+        let sentBytes = received.size * chunkSize;
+
+        for (let idx = 0; idx < totalChunks; idx++) {
+          if (received.has(idx)) continue;
+          const start = idx * chunkSize;
+          const end = Math.min(selectedFile.size, start + chunkSize);
+          const blob = selectedFile.slice(start, end);
+
+          const res = await fetch(`/api/uploads/${currentUpload.id}/chunk?index=${idx}`, {
+            method: "PATCH",
+            body: blob,
+          });
+          if (!res.ok) throw new Error(`Falha ao enviar bloco ${idx + 1}/${totalChunks}`);
+          sentBytes += (end - start);
+          const pct = Math.min(100, (sentBytes / selectedFile.size) * 100);
+          const elapsed = Math.max(0.1, (Date.now() - t0) / 1000);
+          const speed = sentBytes / elapsed;
+          document.getElementById("upload-bar").style.width = pct.toFixed(1) + "%";
+          document.getElementById("upload-pct-text").textContent = `${pct.toFixed(1)}% · ${fmtBytes(speed)}/s`;
+          document.getElementById("upload-status-text").textContent = `Bloco ${idx + 1} de ${totalChunks} (${fmtBytes(sentBytes)} / ${fmtBytes(selectedFile.size)})`;
+        }
+
+        document.getElementById("upload-status-text").textContent = "Finalizando e analisando resolução (ffprobe)…";
+        const comp = await fetch(`/api/uploads/${currentUpload.id}/complete`, { method: "POST" });
+        const compData = await comp.json();
+        if (!comp.ok) throw new Error(compData.error || "Falha ao finalizar upload");
+
+        uploadedVideo = compData.video;
+        renderOptionsStep(compData);
+      } catch (err) {
+        showMsg("Erro no upload: " + err.message + ". Você pode clicar em Retomar Upload.", true);
+        resumeBtn.classList.remove("hidden");
+        startBtn.disabled = false;
+      }
+    }
+
+    function renderOptionsStep(data) {
+      const v = data.video;
+      const probe = data.probe || {};
+      const vinfo = probe.video || {};
+      const resLabel = vinfo.width && vinfo.height ? `${vinfo.width}×${vinfo.height}` : "Resolução desconhecida";
+      const durLabel = v.duration ? `${Math.round(v.duration)}s` : "—";
+      document.getElementById("probe-summary").innerHTML =
+        `<strong>${v.name}</strong> salvo em <code>RAW/</code> · ${resLabel} · Duração: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
+
+      const group = document.getElementById("resolutions-group");
+      group.innerHTML = "";
+      const avail = data.available_resolutions || ["720p"];
+      const defProxy = data.default_proxy || "720p";
+      avail.forEach(tok => {
+        const lbl = document.createElement("label");
+        lbl.className = "chip";
+        const checked = tok === defProxy || (tok === "720p" && !avail.includes(defProxy));
+        lbl.innerHTML = `<input type="checkbox" value="${tok}" ${checked ? "checked" : ""}> ${tok.toUpperCase()}`;
+        group.appendChild(lbl);
+      });
+
+      document.getElementById("step-options").classList.remove("hidden");
+      updateFrameEstimate();
+    }
+
+    document.getElementById("start-upload-btn").addEventListener("click", () => runChunkedUpload(false));
+    document.getElementById("resume-upload-btn").addEventListener("click", () => runChunkedUpload(true));
+
+    document.getElementById("start-job-btn").addEventListener("click", async () => {
+      if (!uploadedVideo) return;
+      const btn = document.getElementById("start-job-btn");
+      btn.disabled = true;
+
+      const resolutions = [...document.querySelectorAll("#resolutions-group input:checked")].map(el => el.value);
+      const extra_langs = [...document.querySelectorAll("#extra-langs-group input:checked")].map(el => el.value);
+
+      const payload = {
+        video_id: uploadedVideo.id,
+        primary_lang: document.getElementById("primary-lang").value,
+        extra_langs,
+        resolutions,
+        generate_subtitles: document.getElementById("opt-subs").checked,
+        generate_scenes: document.getElementById("opt-scenes").checked,
+        timebox_interval: parseInt(document.getElementById("interval-slider").value, 10),
+        priority: parseInt(document.getElementById("priority-select").value, 10),
+      };
+
+      try {
+        const r = await fetch("/api/jobs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Falha ao criar job");
+
+        document.getElementById("open-video-link").href = `/video?path=${encodeURIComponent(uploadedVideo.play_path)}`;
+        document.getElementById("step-options").classList.add("hidden");
+        document.getElementById("step-done").classList.remove("hidden");
+        showMsg(`Job #${data.job.id} criado com sucesso!`, false);
+      } catch (err) {
+        showMsg("Erro ao iniciar pipeline: " + err.message, true);
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      await fetch("/api/auth/logout", { method: "POST" });
+      window.location.href = "/login";
+    });
+
+    init();
+  </script>
+</body>
+</html>

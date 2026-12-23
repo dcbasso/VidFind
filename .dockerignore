@@ -1,0 +1,13 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.env
+meili_data
+srt_data
+ollama_data
+db_data
+servidor
+redesign
+assets

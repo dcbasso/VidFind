@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y ffmpeg && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir requests meilisearch tqdm
 
-COPY indexer.py .
+COPY shared/ shared/
+COPY indexer/indexer.py .
 
 CMD ["python", "indexer.py"]

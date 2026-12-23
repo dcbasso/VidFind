@@ -25,6 +25,9 @@
       "nav.captions": "Legendas",
       "nav.scenes": "Cenas",
       "nav.videos": "Vídeos",
+      "nav.upload": "+ Enviar Vídeo",
+      "nav.admin": "Fila & Admin",
+      "nav.logout": "Sair",
 
       "shortcuts.title": "ATALHOS",
       "shortcuts.search": "Buscar",
@@ -124,6 +127,7 @@
       "video.metaSampleRate": "Taxa de amostragem",
       "video.metaChannels": "Canais",
       "video.footer": "Detalhe do Vídeo",
+      "video.contentLang": "Idioma",
     },
     en: {
       "brand.sub": "MEDIA INDEX",
@@ -132,6 +136,9 @@
       "nav.captions": "Subtitles",
       "nav.scenes": "Scenes",
       "nav.videos": "Videos",
+      "nav.upload": "+ Upload Video",
+      "nav.admin": "Queue & Admin",
+      "nav.logout": "Sign out",
 
       "shortcuts.title": "SHORTCUTS",
       "shortcuts.search": "Search",
@@ -231,6 +238,7 @@
       "video.metaSampleRate": "Sample rate",
       "video.metaChannels": "Channels",
       "video.footer": "Video detail",
+      "video.contentLang": "Language",
     },
   };
 

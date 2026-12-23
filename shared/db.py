@@ -1,0 +1,1233 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""
+Camada de persistência SQLite (WAL) compartilhada entre `web` e `indexer`.
+Gerencia usuários, API keys, configurações globais, uploads em chunks,
+catálogo de vídeos e fila de jobs/etapas com checkpoints e recuperação pós-queda.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+DB_PATH_DEFAULT = "/data/vidfind.db"
+
+SUPPORTED_LANGUAGES = ("pt-BR", "en", "es")
+WHISPER_LANG_MAP = {
+    "pt-BR": "pt",
+    "pt": "pt",
+    "en": "en",
+    "es": "es",
+}
+LANG_LABELS = {
+    "pt-BR": "Português (Brasil)",
+    "en": "English",
+    "es": "Español",
+}
+
+DEFAULT_SETTINGS = {
+    "default_timebox_interval": "10",
+    "default_language": "pt-BR",
+    "max_concurrent_jobs": "1",
+    "inbox_subdir": "_inbox",
+    "default_proxy_resolution": "720p",
+}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def get_db_path(db_path: str | None = None) -> str:
+    return db_path or os.environ.get("DB_PATH", DB_PATH_DEFAULT)
+
+
+def get_db(db_path: str | None = None) -> sqlite3.Connection:
+    path = get_db_path(db_path)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=10000;")
+    return conn
+
+
+# ── Password & API Key hashing (stdlib only) ──────────────────────────────────
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    iterations = 260000
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return f"pbkdf2:sha256:{iterations}${salt.hex()}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        meta, salt_hex, hash_hex = stored_hash.split("$")
+        _, algo, iter_s = meta.split(":")
+        dk = hashlib.pbkdf2_hmac(
+            algo,
+            password.encode("utf-8"),
+            bytes.fromhex(salt_hex),
+            int(iter_s),
+        )
+        return hmac.compare_digest(dk.hex(), hash_hex)
+    except Exception:
+        return False
+
+
+def generate_api_key() -> tuple[str, str, str]:
+    """Return (raw_key, key_prefix, key_hash)."""
+    raw = "vf_" + secrets.token_urlsafe(32)
+    prefix = raw[:10]
+    key_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return raw, prefix, key_hash
+
+
+def hash_api_key(raw_key: str) -> str:
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+# ── Schema initialization ─────────────────────────────────────────────────────
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('admin', 'editor')),
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    key_prefix TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    scopes TEXT NOT NULL DEFAULT 'read',
+    last_used_at TEXT,
+    expires_at TEXT,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS uploads (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    filename TEXT NOT NULL,
+    target_folder TEXT NOT NULL DEFAULT '',
+    total_size INTEGER NOT NULL,
+    chunk_size INTEGER NOT NULL,
+    total_chunks INTEGER NOT NULL,
+    received_chunks_json TEXT NOT NULL DEFAULT '[]',
+    temp_path TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'uploading',
+    raw_path TEXT,
+    probe_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    raw_path TEXT NOT NULL UNIQUE,
+    play_path TEXT NOT NULL,
+    folder TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    duration REAL,
+    width INTEGER,
+    height INTEGER,
+    fps REAL,
+    size_bytes INTEGER,
+    primary_lang TEXT NOT NULL DEFAULT 'pt-BR',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK(status IN ('queued','running','paused','canceling','canceled','completed','failed')),
+    priority INTEGER NOT NULL DEFAULT 5,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    worker_id TEXT,
+    heartbeat_at TEXT,
+    progress_pct REAL NOT NULL DEFAULT 0.0,
+    current_step TEXT,
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS job_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    step_order INTEGER NOT NULL,
+    step_type TEXT NOT NULL,
+    label TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending','running','paused','completed','failed','skipped','canceled')),
+    progress_pct REAL NOT NULL DEFAULT 0.0,
+    checkpoint_json TEXT NOT NULL DEFAULT '{}',
+    error_message TEXT,
+    started_at TEXT,
+    finished_at TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_jobs_status_prio ON jobs(status, priority DESC, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_jobs_video_id ON jobs(video_id);
+CREATE INDEX IF NOT EXISTS idx_job_steps_job_id ON job_steps(job_id, step_order ASC);
+CREATE INDEX IF NOT EXISTS idx_videos_play_path ON videos(play_path);
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+"""
+
+
+def init_db(db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.executescript(SCHEMA_SQL)
+        now = utc_now()
+        for key, val in DEFAULT_SETTINGS.items():
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+                (key, val, now),
+            )
+    finally:
+        conn.close()
+
+
+# ── Users & API Keys ──────────────────────────────────────────────────────────
+
+def ensure_default_admin(
+    email: str | None = None,
+    password: str | None = None,
+    name: str = "Administrador",
+    db_path: str | None = None,
+) -> dict | None:
+    """Create initial admin account if no users exist yet."""
+    email = (email or os.environ.get("ADMIN_EMAIL", "")).strip()
+    password = password or os.environ.get("ADMIN_PASSWORD", "")
+    if not email or not password:
+        return None
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
+        if row["cnt"] > 0:
+            return None
+        now = utc_now()
+        cur = conn.execute(
+            """
+            INSERT INTO users (email, name, password_hash, role, active, created_at)
+            VALUES (?, ?, ?, 'admin', 1, ?)
+            """,
+            (email.lower(), name, hash_password(password), now),
+        )
+        return {
+            "id": cur.lastrowid,
+            "email": email.lower(),
+            "name": name,
+            "role": "admin",
+        }
+    finally:
+        conn.close()
+
+
+def has_any_user(db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
+        return row["cnt"] > 0
+    finally:
+        conn.close()
+
+
+def create_user(
+    email: str,
+    name: str,
+    password: str,
+    role: str = "editor",
+    db_path: str | None = None,
+) -> dict:
+    if role not in ("admin", "editor"):
+        raise ValueError("role must be 'admin' or 'editor'")
+    conn = get_db(db_path)
+    try:
+        now = utc_now()
+        cur = conn.execute(
+            """
+            INSERT INTO users (email, name, password_hash, role, active, created_at)
+            VALUES (?, ?, ?, ?, 1, ?)
+            """,
+            (email.strip().lower(), name.strip(), hash_password(password), role, now),
+        )
+        return get_user_by_id(cur.lastrowid, db_path=db_path)
+    finally:
+        conn.close()
+
+
+def authenticate_user(email: str, password: str, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM users WHERE email = ? AND active = 1",
+            (email.strip().lower(),),
+        ).fetchone()
+        if not row or not verify_password(password, row["password_hash"]):
+            return None
+        return _user_dict(row)
+    finally:
+        conn.close()
+
+
+def get_user_by_id(user_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return _user_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_users(db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM users ORDER BY created_at ASC").fetchall()
+        return [_user_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def update_user(
+    user_id: int,
+    *,
+    name: str | None = None,
+    role: str | None = None,
+    active: bool | None = None,
+    password: str | None = None,
+    db_path: str | None = None,
+) -> dict | None:
+    fields, params = [], []
+    if name is not None:
+        fields.append("name = ?")
+        params.append(name.strip())
+    if role is not None:
+        if role not in ("admin", "editor"):
+            raise ValueError("invalid role")
+        fields.append("role = ?")
+        params.append(role)
+    if active is not None:
+        fields.append("active = ?")
+        params.append(1 if active else 0)
+    if password:
+        fields.append("password_hash = ?")
+        params.append(hash_password(password))
+    if not fields:
+        return get_user_by_id(user_id, db_path=db_path)
+    params.append(user_id)
+    conn = get_db(db_path)
+    try:
+        conn.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = ?", params)
+        return get_user_by_id(user_id, db_path=db_path)
+    finally:
+        conn.close()
+
+
+def _user_dict(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "email": row["email"],
+        "name": row["name"],
+        "role": row["role"],
+        "active": bool(row["active"]),
+        "created_at": row["created_at"],
+    }
+
+
+def create_api_key(
+    user_id: int,
+    name: str,
+    scopes: str = "read",
+    expires_days: int | None = None,
+    db_path: str | None = None,
+) -> dict:
+    raw, prefix, key_hash = generate_api_key()
+    now = utc_now()
+    expires_at = None
+    if expires_days and int(expires_days) > 0:
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(days=int(expires_days))
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO api_keys (user_id, name, key_prefix, key_hash, scopes, expires_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, name.strip(), prefix, key_hash, scopes, expires_at, now),
+        )
+        return {
+            "id": cur.lastrowid,
+            "name": name.strip(),
+            "key": raw,
+            "key_prefix": prefix,
+            "scopes": scopes,
+            "expires_at": expires_at,
+            "created_at": now,
+        }
+    finally:
+        conn.close()
+
+
+def authenticate_api_key(raw_key: str, db_path: str | None = None) -> dict | None:
+    if not raw_key:
+        return None
+    key_hash = hash_api_key(raw_key.strip())
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            """
+            SELECT k.id AS key_id, k.scopes, k.expires_at, k.revoked_at,
+                   u.id, u.email, u.name, u.role, u.active, u.created_at
+            FROM api_keys k
+            JOIN users u ON u.id = k.user_id
+            WHERE k.key_hash = ?
+            """,
+            (key_hash,),
+        ).fetchone()
+        if not row or row["revoked_at"] or not row["active"]:
+            return None
+        if row["expires_at"] and row["expires_at"] < utc_now():
+            return None
+        conn.execute(
+            "UPDATE api_keys SET last_used_at = ? WHERE id = ?",
+            (utc_now(), row["key_id"]),
+        )
+        user = _user_dict(row)
+        user["auth_type"] = "api_key"
+        user["api_key_id"] = row["key_id"]
+        user["scopes"] = [s.strip() for s in row["scopes"].split(",") if s.strip()]
+        return user
+    finally:
+        conn.close()
+
+
+def list_api_keys(user_id: int | None = None, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        if user_id is not None:
+            rows = conn.execute(
+                """
+                SELECT k.*, u.email AS user_email, u.name AS user_name
+                FROM api_keys k JOIN users u ON u.id = k.user_id
+                WHERE k.user_id = ?
+                ORDER BY k.created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT k.*, u.email AS user_email, u.name AS user_name
+                FROM api_keys k JOIN users u ON u.id = k.user_id
+                ORDER BY k.created_at DESC
+                """
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "user_id": r["user_id"],
+                "user_email": r["user_email"],
+                "user_name": r["user_name"],
+                "name": r["name"],
+                "key_prefix": r["key_prefix"],
+                "scopes": r["scopes"],
+                "last_used_at": r["last_used_at"],
+                "expires_at": r["expires_at"],
+                "revoked_at": r["revoked_at"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def revoke_api_key(key_id: int, user_id: int | None = None, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        now = utc_now()
+        if user_id is not None:
+            cur = conn.execute(
+                "UPDATE api_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+                (now, key_id, user_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+                (now, key_id),
+            )
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+# ── Settings ──────────────────────────────────────────────────────────────────
+
+def get_all_settings(db_path: str | None = None) -> dict[str, str]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT key, value FROM settings").fetchall()
+        out = dict(DEFAULT_SETTINGS)
+        for r in rows:
+            out[r["key"]] = r["value"]
+        return out
+    finally:
+        conn.close()
+
+
+def get_setting(key: str, default: str = "", db_path: str | None = None) -> str:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        if row:
+            return row["value"]
+        return DEFAULT_SETTINGS.get(key, default)
+    finally:
+        conn.close()
+
+
+def set_setting(key: str, value: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (key, str(value), utc_now()),
+        )
+    finally:
+        conn.close()
+
+
+# ── Videos catalog ────────────────────────────────────────────────────────────
+
+def upsert_video(
+    *,
+    raw_path: str,
+    play_path: str | None = None,
+    folder: str = "",
+    name: str,
+    duration: float | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    fps: float | None = None,
+    size_bytes: int | None = None,
+    primary_lang: str = "pt-BR",
+    created_by: int | None = None,
+    db_path: str | None = None,
+) -> dict:
+    now = utc_now()
+    play_path = play_path or raw_path
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO videos (
+                raw_path, play_path, folder, name, duration, width, height, fps,
+                size_bytes, primary_lang, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(raw_path) DO UPDATE SET
+                play_path = COALESCE(excluded.play_path, videos.play_path),
+                folder = excluded.folder,
+                name = excluded.name,
+                duration = COALESCE(excluded.duration, videos.duration),
+                width = COALESCE(excluded.width, videos.width),
+                height = COALESCE(excluded.height, videos.height),
+                fps = COALESCE(excluded.fps, videos.fps),
+                size_bytes = COALESCE(excluded.size_bytes, videos.size_bytes),
+                primary_lang = COALESCE(excluded.primary_lang, videos.primary_lang),
+                updated_at = excluded.updated_at
+            """,
+            (
+                raw_path, play_path, folder, name, duration, width, height, fps,
+                size_bytes, primary_lang, created_by, now, now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM videos WHERE raw_path = ?", (raw_path,)).fetchone()
+        return dict(row)
+    finally:
+        conn.close()
+
+
+def update_video_play_path(video_id: int, play_path: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            "UPDATE videos SET play_path = ?, updated_at = ? WHERE id = ?",
+            (play_path, utc_now(), video_id),
+        )
+    finally:
+        conn.close()
+
+
+def get_video_by_id(video_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_video_by_path(path: str, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM videos WHERE play_path = ? OR raw_path = ? LIMIT 1",
+            (path, path),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_catalog_videos(db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT v.*,
+                   j.id AS latest_job_id,
+                   j.status AS job_status,
+                   j.progress_pct AS job_progress,
+                   j.current_step AS job_current_step
+            FROM videos v
+            LEFT JOIN jobs j ON j.id = (
+                SELECT j2.id FROM jobs j2 WHERE j2.video_id = v.id ORDER BY j2.id DESC LIMIT 1
+            )
+            ORDER BY v.folder ASC, v.name ASC
+            """
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+# ── Jobs & Steps ──────────────────────────────────────────────────────────────
+
+def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
+    """Build ordered (step_type, label) pairs from job options."""
+    steps: list[tuple[str, str]] = []
+    primary_lang = options.get("primary_lang", "pt-BR")
+    extra_langs = [
+        l for l in options.get("extra_langs", [])
+        if l in SUPPORTED_LANGUAGES and l != primary_lang
+    ]
+
+    # 1. Transcoding steps (resolutions to generate from RAW)
+    resolutions = options.get("resolutions") or []
+    # Keep deterministic order: proxy first (720p or 1080p) so playback is ready quickly
+    order_pref = ["720p", "1080p", "4k"]
+    ordered_res = [r for r in order_pref if r in resolutions] + [
+        r for r in resolutions if r not in order_pref and r != "RAW"
+    ]
+    for res in ordered_res:
+        steps.append((f"transcode:{res}", f"Convertendo vídeo ({res})"))
+
+    # 2. Subtitles (Whisper) + translations
+    if options.get("generate_subtitles", True):
+        steps.append((f"subtitle:{primary_lang}", f"Gerando legenda ({primary_lang})"))
+        for lang in extra_langs:
+            steps.append((f"translate_sub:{lang}", f"Traduzindo legenda ({lang})"))
+
+    # 3. Scenes (Ollama / LLaVA) + translations
+    if options.get("generate_scenes", True):
+        steps.append((f"scenes:{primary_lang}", f"Descrevendo cenas ({primary_lang})"))
+        for lang in extra_langs:
+            steps.append((f"translate_scenes:{lang}", f"Traduzindo cenas ({lang})"))
+
+    return steps
+
+
+def create_job(
+    *,
+    video_id: int,
+    created_by: int | None,
+    options: dict[str, Any],
+    priority: int = 5,
+    db_path: str | None = None,
+) -> dict:
+    now = utc_now()
+    steps = build_steps_for_options(options)
+    initial_status = "queued" if steps else "completed"
+    initial_progress = 0.0 if steps else 100.0
+
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute(
+            """
+            INSERT INTO jobs (
+                video_id, created_by, status, priority, options_json,
+                progress_pct, current_step, created_at, updated_at, finished_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                video_id,
+                created_by,
+                initial_status,
+                int(priority),
+                json.dumps(options, ensure_ascii=False),
+                initial_progress,
+                steps[0][1] if steps else None,
+                now,
+                now,
+                now if not steps else None,
+            ),
+        )
+        job_id = cur.lastrowid
+        for idx, (step_type, label) in enumerate(steps):
+            conn.execute(
+                """
+                INSERT INTO job_steps (
+                    job_id, step_order, step_type, label, status,
+                    progress_pct, checkpoint_json, updated_at
+                ) VALUES (?, ?, ?, ?, 'pending', 0.0, '{}', ?)
+                """,
+                (job_id, idx, step_type, label, now),
+            )
+        conn.execute("COMMIT")
+        return get_job_detail(job_id, db_path=db_path)
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def get_job_detail(job_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            """
+            SELECT j.*, v.name AS video_name, v.folder AS video_folder,
+                   v.raw_path, v.play_path, v.duration, v.width, v.height,
+                   u.email AS created_by_email, u.name AS created_by_name
+            FROM jobs j
+            JOIN videos v ON v.id = j.video_id
+            LEFT JOIN users u ON u.id = j.created_by
+            WHERE j.id = ?
+            """,
+            (job_id,),
+        ).fetchone()
+        if not row:
+            return None
+        steps = conn.execute(
+            "SELECT * FROM job_steps WHERE job_id = ? ORDER BY step_order ASC",
+            (job_id,),
+        ).fetchall()
+        d = dict(row)
+        d["options"] = json.loads(d.pop("options_json") or "{}")
+        d["steps"] = [
+            {
+                **dict(s),
+                "checkpoint": json.loads(s["checkpoint_json"] or "{}"),
+            }
+            for s in steps
+        ]
+        for s in d["steps"]:
+            s.pop("checkpoint_json", None)
+        return d
+    finally:
+        conn.close()
+
+
+def list_jobs(
+    *,
+    status: str | None = None,
+    video_id: int | None = None,
+    limit: int = 100,
+    db_path: str | None = None,
+) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        clauses, params = [], []
+        if status:
+            clauses.append("j.status = ?")
+            params.append(status)
+        if video_id is not None:
+            clauses.append("j.video_id = ?")
+            params.append(video_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        rows = conn.execute(
+            f"""
+            SELECT j.*, v.name AS video_name, v.folder AS video_folder,
+                   v.raw_path, v.play_path, v.duration,
+                   u.email AS created_by_email, u.name AS created_by_name
+            FROM jobs j
+            JOIN videos v ON v.id = j.video_id
+            LEFT JOIN users u ON u.id = j.created_by
+            {where}
+            ORDER BY
+                CASE j.status
+                    WHEN 'running' THEN 0
+                    WHEN 'queued' THEN 1
+                    WHEN 'paused' THEN 2
+                    WHEN 'canceling' THEN 3
+                    WHEN 'failed' THEN 4
+                    ELSE 5
+                END,
+                j.priority DESC,
+                j.created_at DESC
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
+
+        job_ids = [r["id"] for r in rows]
+        steps_by_job: dict[int, list[dict]] = {jid: [] for jid in job_ids}
+        if job_ids:
+            placeholders = ",".join("?" for _ in job_ids)
+            srows = conn.execute(
+                f"SELECT * FROM job_steps WHERE job_id IN ({placeholders}) ORDER BY step_order ASC",
+                job_ids,
+            ).fetchall()
+            for s in srows:
+                sd = dict(s)
+                sd["checkpoint"] = json.loads(sd.pop("checkpoint_json") or "{}")
+                steps_by_job[s["job_id"]].append(sd)
+
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["options"] = json.loads(d.pop("options_json") or "{}")
+            d["steps"] = steps_by_job.get(d["id"], [])
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def get_latest_job_for_video_path(video_path: str, db_path: str | None = None) -> dict | None:
+    video = get_video_by_path(video_path, db_path=db_path)
+    if not video:
+        return None
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT id FROM jobs WHERE video_id = ? ORDER BY id DESC LIMIT 1",
+            (video["id"],),
+        ).fetchone()
+    finally:
+        conn.close()
+    return get_job_detail(row["id"], db_path=db_path) if row else None
+
+
+# ── Worker queue operations (atomic + crash recovery) ─────────────────────────
+
+def recover_stale_jobs(stale_seconds: int = 90, db_path: str | None = None) -> int:
+    """Re-queue jobs stuck in 'running' after a crash or power loss.
+    Preserves step checkpoints so work resumes where it stopped."""
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        stale = conn.execute(
+            """
+            SELECT id FROM jobs
+            WHERE status = 'running' AND (heartbeat_at IS NULL OR heartbeat_at < ?)
+            """,
+            (cutoff,),
+        ).fetchall()
+        for r in stale:
+            jid = r["id"]
+            conn.execute(
+                """
+                UPDATE job_steps SET status = 'pending', updated_at = ?
+                WHERE job_id = ? AND status = 'running'
+                """,
+                (now, jid),
+            )
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = 'queued', worker_id = NULL, heartbeat_at = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (now, jid),
+            )
+        conn.execute("COMMIT")
+        return len(stale)
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def claim_next_job(worker_id: str, max_concurrent: int = 1, db_path: str | None = None) -> dict | None:
+    """Atomically claim the highest-priority queued job if capacity allows."""
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        running = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM jobs WHERE status = 'running'"
+        ).fetchone()["cnt"]
+        if running >= max_concurrent:
+            conn.execute("COMMIT")
+            return None
+        candidate = conn.execute(
+            """
+            SELECT id FROM jobs
+            WHERE status = 'queued'
+            ORDER BY priority DESC, created_at ASC
+            LIMIT 1
+            """
+        ).fetchone()
+        if not candidate:
+            conn.execute("COMMIT")
+            return None
+        jid = candidate["id"]
+        conn.execute(
+            """
+            UPDATE jobs
+            SET status = 'running',
+                worker_id = ?,
+                heartbeat_at = ?,
+                started_at = COALESCE(started_at, ?),
+                error_message = NULL,
+                updated_at = ?
+            WHERE id = ? AND status = 'queued'
+            """,
+            (worker_id, now, now, now, jid),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+    return get_job_detail(jid, db_path=db_path)
+
+
+def update_heartbeat(job_id: int, worker_id: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            "UPDATE jobs SET heartbeat_at = ?, updated_at = ? WHERE id = ? AND worker_id = ?",
+            (utc_now(), utc_now(), job_id, worker_id),
+        )
+    finally:
+        conn.close()
+
+
+def get_job_status(job_id: int, db_path: str | None = None) -> str | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        return row["status"] if row else None
+    finally:
+        conn.close()
+
+
+def update_step(
+    step_id: int,
+    *,
+    status: str | None = None,
+    progress_pct: float | None = None,
+    checkpoint: dict | None = None,
+    error_message: str | None = None,
+    db_path: str | None = None,
+) -> None:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT job_id, label, started_at FROM job_steps WHERE id = ?", (step_id,)).fetchone()
+        if not row:
+            conn.execute("COMMIT")
+            return
+        fields = ["updated_at = ?"]
+        params: list[Any] = [now]
+        if status is not None:
+            fields.append("status = ?")
+            params.append(status)
+            if status == "running" and not row["started_at"]:
+                fields.append("started_at = ?")
+                params.append(now)
+            if status in ("completed", "failed", "skipped", "canceled"):
+                fields.append("finished_at = ?")
+                params.append(now)
+        if progress_pct is not None:
+            fields.append("progress_pct = ?")
+            params.append(round(max(0.0, min(100.0, float(progress_pct))), 2))
+        if checkpoint is not None:
+            fields.append("checkpoint_json = ?")
+            params.append(json.dumps(checkpoint, ensure_ascii=False))
+        if error_message is not None:
+            fields.append("error_message = ?")
+            params.append(error_message)
+        params.append(step_id)
+        conn.execute(f"UPDATE job_steps SET {', '.join(fields)} WHERE id = ?", params)
+
+        # Recompute overall job progress
+        job_id = row["job_id"]
+        all_steps = conn.execute(
+            "SELECT status, progress_pct, label FROM job_steps WHERE job_id = ? ORDER BY step_order ASC",
+            (job_id,),
+        ).fetchall()
+        active_steps = [s for s in all_steps if s["status"] != "skipped"]
+        overall = (
+            sum(s["progress_pct"] for s in active_steps) / len(active_steps)
+            if active_steps
+            else 100.0
+        )
+        running_step = next((s["label"] for s in all_steps if s["status"] == "running"), None)
+        if not running_step:
+            running_step = next((s["label"] for s in all_steps if s["status"] in ("pending", "paused")), None)
+        conn.execute(
+            "UPDATE jobs SET progress_pct = ?, current_step = ?, heartbeat_at = ?, updated_at = ? WHERE id = ?",
+            (round(overall, 2), running_step, now, now, job_id),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def finalize_job(
+    job_id: int,
+    status: str,
+    error_message: str | None = None,
+    db_path: str | None = None,
+) -> None:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if status == "canceled":
+            conn.execute(
+                """
+                UPDATE job_steps SET status = 'canceled', updated_at = ?
+                WHERE job_id = ? AND status IN ('pending', 'running', 'paused')
+                """,
+                (now, job_id),
+            )
+        elif status == "paused":
+            conn.execute(
+                """
+                UPDATE job_steps SET status = 'paused', updated_at = ?
+                WHERE job_id = ? AND status = 'running'
+                """,
+                (now, job_id),
+            )
+        finished_at = now if status in ("completed", "failed", "canceled") else None
+        progress = 100.0 if status == "completed" else None
+        if progress is not None:
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = ?, error_message = ?, worker_id = NULL,
+                    progress_pct = 100.0, current_step = NULL,
+                    finished_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (status, error_message, finished_at, now, job_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE jobs
+                SET status = ?, error_message = ?, worker_id = NULL,
+                    finished_at = COALESCE(?, finished_at), updated_at = ?
+                WHERE id = ?
+                """,
+                (status, error_message, finished_at, now, job_id),
+            )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def control_job(job_id: int, action: str, priority: int | None = None, db_path: str | None = None) -> dict | None:
+    """User actions: pause, resume, cancel, retry, priority."""
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row:
+            conn.execute("COMMIT")
+            return None
+        cur_status = row["status"]
+
+        if action == "pause" and cur_status in ("queued", "running"):
+            conn.execute("UPDATE jobs SET status = 'paused', updated_at = ? WHERE id = ?", (now, job_id))
+        elif action == "resume" and cur_status == "paused":
+            conn.execute(
+                "UPDATE job_steps SET status = 'pending', updated_at = ? WHERE job_id = ? AND status = 'paused'",
+                (now, job_id),
+            )
+            conn.execute(
+                "UPDATE jobs SET status = 'queued', worker_id = NULL, updated_at = ? WHERE id = ?",
+                (now, job_id),
+            )
+        elif action == "cancel" and cur_status in ("queued", "running", "paused"):
+            if cur_status == "running":
+                conn.execute("UPDATE jobs SET status = 'canceling', updated_at = ? WHERE id = ?", (now, job_id))
+            else:
+                conn.execute(
+                    "UPDATE job_steps SET status = 'canceled', updated_at = ? WHERE job_id = ? AND status IN ('pending', 'paused')",
+                    (now, job_id),
+                )
+                conn.execute(
+                    "UPDATE jobs SET status = 'canceled', worker_id = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
+                    (now, now, job_id),
+                )
+        elif action == "retry" and cur_status in ("failed", "canceled"):
+            conn.execute(
+                "UPDATE job_steps SET status = 'pending', error_message = NULL, updated_at = ? WHERE job_id = ? AND status IN ('failed', 'canceled')",
+                (now, job_id),
+            )
+            conn.execute(
+                "UPDATE jobs SET status = 'queued', error_message = NULL, finished_at = NULL, worker_id = NULL, updated_at = ? WHERE id = ?",
+                (now, job_id),
+            )
+        elif action == "priority" and priority is not None:
+            p = max(1, min(10, int(priority)))
+            conn.execute("UPDATE jobs SET priority = ?, updated_at = ? WHERE id = ?", (p, now, job_id))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+    return get_job_detail(job_id, db_path=db_path)
+
+
+# ── Chunked Uploads ───────────────────────────────────────────────────────────
+
+def create_upload(
+    *,
+    upload_id: str,
+    user_id: int | None,
+    filename: str,
+    target_folder: str,
+    total_size: int,
+    chunk_size: int,
+    total_chunks: int,
+    temp_path: str,
+    db_path: str | None = None,
+) -> dict:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO uploads (
+                id, user_id, filename, target_folder, total_size, chunk_size,
+                total_chunks, received_chunks_json, temp_path, status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, 'uploading', ?, ?)
+            """,
+            (
+                upload_id, user_id, filename, target_folder, int(total_size),
+                int(chunk_size), int(total_chunks), temp_path, now, now,
+            ),
+        )
+        return get_upload(upload_id, db_path=db_path)
+    finally:
+        conn.close()
+
+
+def get_upload(upload_id: str, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM uploads WHERE id = ?", (upload_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["received_chunks"] = json.loads(d.pop("received_chunks_json") or "[]")
+        d["probe"] = json.loads(d.pop("probe_json")) if d.get("probe_json") else None
+        return d
+    finally:
+        conn.close()
+
+
+def mark_upload_chunk(upload_id: str, chunk_index: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT received_chunks_json FROM uploads WHERE id = ?", (upload_id,)).fetchone()
+        if not row:
+            conn.execute("COMMIT")
+            return None
+        chunks = set(json.loads(row["received_chunks_json"] or "[]"))
+        chunks.add(int(chunk_index))
+        conn.execute(
+            "UPDATE uploads SET received_chunks_json = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(sorted(chunks)), utc_now(), upload_id),
+        )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+    return get_upload(upload_id, db_path=db_path)
+
+
+def complete_upload_record(
+    upload_id: str,
+    raw_path: str,
+    probe: dict | None = None,
+    db_path: str | None = None,
+) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            """
+            UPDATE uploads
+            SET status = 'completed', raw_path = ?, probe_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (raw_path, json.dumps(probe) if probe else None, utc_now(), upload_id),
+        )
+    finally:
+        conn.close()
+    return get_upload(upload_id, db_path=db_path)
