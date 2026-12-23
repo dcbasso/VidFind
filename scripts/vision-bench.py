@@ -12,6 +12,12 @@ P_STRICT = ("Descreva em português do Brasil apenas o que é claramente visíve
             "se algo for incerto, omita. Seja conciso (1-2 frases).")
 VARIANTS = [("atual", P_CUR, None), ("restrito_t0.1", P_STRICT, 0.1)]
 model, out = sys.argv[1], sys.argv[2]
+# Opcional: 3o argumento "caminho:seg,caminho:seg" substitui FRAMES; BENCH_ONLY_STRICT=1 roda so o prompt de producao
+if len(sys.argv) > 3:
+    FRAMES = [(f.rsplit(":", 1)[0], int(f.rsplit(":", 1)[1])) for f in sys.argv[3].split(",")]
+import os
+if os.environ.get("BENCH_ONLY_STRICT"):
+    VARIANTS = VARIANTS[1:]
 with open(out, "a") as fo:
     for path, sec in FRAMES:
         jpg = f"/tmp/bench_{path.split('/')[-1]}_{sec}.jpg"

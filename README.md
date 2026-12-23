@@ -275,7 +275,7 @@ Set `OLLAMA_MODEL` in `.env` (temperature via `OLLAMA_VISION_TEMPERATURE`, defau
 |-----------------------|-----------------|--------|-------|
 | `qwen2.5vl:7b`        | **default** ✅  | ~6 GB  | best in our test: accurate setting, little invention, ~1–2.5 s/frame (RTX 3060) |
 | `minicpm-v`           | alternative     | ~5.5 GB| gets the setting right, but weaker Portuguese and invented details |
-| `qwen2.5vl:3b`        | candidate       | ~3 GB  | for 8 GB GPUs / CPU — not tested yet |
+| `qwen2.5vl:3b`        | alternative     | ~3 GB  | for 8 GB GPUs: fast, but misses details and invents furniture/materials |
 | `llava:7b` / `llava:13b` | not recommended | 5–9 GB | `llava:13b` hallucinated objects (office, bookshelf) in every test frame |
 | `llama3.2-vision:11b` | untested        | ~8 GB  | does not load on Ollama 0.40.x (`mllama` architecture) |
 

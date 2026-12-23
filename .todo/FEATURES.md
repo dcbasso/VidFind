@@ -59,14 +59,16 @@
       12/16/24 GB; o de 8 GB segue `llava:7b`, sem teste). Cenas da VM reprocessadas: 64 pt-BR + 64 en,
       128/128 com vetores, nenhuma menção a escritório/estante/livros/café._
 - [ ] Testar `llama3.2-vision:11b` quando o Ollama voltar a suportar a arquitetura `mllama` (falha na 0.40.25).
-- [ ] Avaliar um modelo de visão para o preset `nvidia-8gb` (ex.: `qwen2.5vl:3b`).
-- [ ] **Quando houver mais vídeos na VM** (usuário vai subir um acervo maior e variado):
-      repetir a comparação de visão (`qwen2.5vl:7b`, `qwen2.5vl:3b`, `minicpm-v`) com cenas
-      externas, produtos e texto na tela; recalibrar `SEMANTIC_MIN_SCORE`; comparar `bge-m3` ×
-      `paraphrase-multilingual`. Script: `scripts/vision-bench.py` (ajustar FRAMES).
-- [ ] Recalibrar `SEMANTIC_MIN_SCORE` (hoje 0,65) com acervo maior e mais variado.
-      _Pendente (2026-12-23): a VM só tem 2 vídeos de teste (e recortes deles); sem acervo variado a calibração não é confiável._
-- [ ] Reavaliar `bge-m3` × `paraphrase-multilingual` nesse acervo maior.
+- [x] 2ª comparação de visão com mais vídeos (10 frames de 8 entrevistas novas):
+      _`qwen2.5vl:7b` 10/10 e detalhado; `minicpm-v` correto porém vago; `qwen2.5vl:3b` omite os óculos
+      e inventa "recepção", "cadeira/calça de couro". Mantido `qwen2.5vl:7b` como padrão._
+- [x] Preset `nvidia-8gb` passa a usar `qwen2.5vl:3b` (no lugar do `llava:7b`); ressalva: inventa detalhes.
+- [x] Calibração de `SEMANTIC_MIN_SCORE` e `bge-m3` × `paraphrase-multilingual` (18 vídeos, 554 falas, 374 cenas):
+      _`paraphrase-multilingual`: relevantes 0,75–0,92, distratores (futebol, bolo, pneu…) até 0,62 nas cenas
+      e até 0,71 nas falas → 0,65 deixa passar ruído nas falas; **0,72** corta todos os distratores.
+      `bge-m3`: top resultados das falas um pouco melhores, mas separa pior (distratores 0,68–0,76) — mantido o atual._
+- [x] Padrão de `SEMANTIC_MIN_SCORE` sobe de 0,65 para 0,72.
+- [ ] Repetir tudo com acervo variado (cenas externas, produtos, texto na tela): hoje são todas entrevistas no mesmo local.
 
 ### Limpeza na VM `llms-env`
 - [x] Alinhar `/DOCKER/STACKS/vidfind` ao git (`git fetch && git checkout -f <branch>`) — hoje

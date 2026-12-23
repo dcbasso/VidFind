@@ -99,7 +99,18 @@ Trocar o modelo faz o Meilisearch **revetorizar** todo o acervo (dimensões muda
 Teste em 2026-12-23 (RTX 3060, 1 vídeo, 61 documentos): o `bge-m3` não superou o
 `paraphrase-multilingual` e separou pior relevante × ruído (acertos ~0,73,
 ruído ~0,69 — nenhum corte funciona). Com 0,6 ele devolve quase o acervo inteiro.
-Vale reavaliar com um acervo maior e mais variado. (Ainda pendente em 2026-12-23: a VM de testes só tem 2 vídeos.)
+Reteste em 2026-12-23 com 18 vídeos (554 falas, 374 cenas), consultas relevantes × distratoras
+(futebol, bolo, pneu, avião), só semântica:
+
+| embedder | relevantes (falas / cenas) | distratores (falas / cenas) |
+|---|---|---|
+| `paraphrase-multilingual` | 0,75–0,86 / 0,85–0,92 | até 0,71 / até 0,62 |
+| `bge-m3` | 0,74–0,79 / 0,85–0,89 | até 0,73 / até 0,76 |
+
+O `bge-m3` acerta um pouco melhor o topo das falas, mas não há corte que separe relevante de ruído;
+segue o `paraphrase-multilingual`. Com ele, 0,65 ainda deixa passar ruído nas falas e **0,72** corta
+todos os distratores sem perder os relevantes (adotado como padrão).
+Ressalva: todo o acervo de teste são entrevistas no mesmo local.
 
 Calibração do `paraphrase-multilingual` (mesmo teste, nº de resultados na busca geral):
 
@@ -110,7 +121,7 @@ Calibração do `paraphrase-multilingual` (mesmo teste, nº de resultados na bus
 | "construção de casas" | 21 | **4** | 0 |
 | "atendimento ao consumidor" | 31 | **16** | 8 |
 
-0,65 zera o ruído e mantém os acertos; 0,70 já perde consultas válidas.
+0,65 zera o ruído e mantém os acertos; 0,70 já perde consultas válidas. _(Teste antigo, com 1 vídeo; substituído pelo reteste acima, que adotou 0,72.)_
 
 ## Desempenho (CPU / J1800)
 

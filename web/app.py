@@ -521,9 +521,9 @@ def settings_endpoint():
 SEARCH_MODES = {"hybrid": 0.5, "semantic": 1.0, "keyword": None}
 EMBEDDER_NAME = "default"
 try:
-    SEMANTIC_MIN_SCORE = float(os.environ.get("SEMANTIC_MIN_SCORE", "0.65"))
+    SEMANTIC_MIN_SCORE = float(os.environ.get("SEMANTIC_MIN_SCORE", "0.72"))
 except ValueError:
-    SEMANTIC_MIN_SCORE = 0.65
+    SEMANTIC_MIN_SCORE = 0.72
 
 
 SEMANTIC_MIN_QUERY_CHARS = 4

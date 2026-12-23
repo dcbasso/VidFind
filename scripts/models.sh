@@ -133,7 +133,7 @@ cmd_status() {
   echo "Modelos em uso (.env):"
   local score; score="$(env_get SEMANTIC_MIN_SCORE)"
   printf '  %-10s %s\n' vision "$(vision_model)" translate "$(translate_model)" \
-    embed "$(embed_model)" score "${score:-0.65 (padrão)}"
+    embed "$(embed_model)" score "${score:-0.72 (padrão)}"
   echo "Perfil: COMPOSE_FILE=$(env_get COMPOSE_FILE || true)"
   echo "Fila: $(active_jobs) job(s) ativo(s)"
   echo "Instalados no Ollama:"

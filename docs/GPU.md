@@ -19,7 +19,7 @@ The preset sets `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml`, so a p
 | Preset | Whisper | Scenes (Ollama) | Translation | Scene interval | Status |
 |---|---|---|---|---|---|
 | `cpu.env` | `small` | `moondream` | `qwen2.5:3b` | 10s | — |
-| `nvidia-8gb.env` | `medium` int8 | `llava:7b` | `qwen2.5:3b` | 5s | estimated |
+| `nvidia-8gb.env` | `medium` int8 | `qwen2.5vl:3b` | `qwen2.5:3b` | 5s | estimated |
 | `nvidia-12gb.env` | `medium` float16 | `qwen2.5vl:7b` | `qwen2.5:7b` | 5s | **validated** (RTX 3060 12GB) |
 | `nvidia-16gb.env` | `large-v3` int8 | `qwen2.5vl:7b` | `qwen2.5:7b` | 3s | estimated |
 | `nvidia-24gb.env` | `large-v3` float16 | `qwen2.5vl:7b` | `qwen2.5:7b` (both loaded) | 2s | estimated |
@@ -122,10 +122,21 @@ Ground truth: an interview in a kitchen (pendant lamps, wooden cabinets, black m
 | `llava:13b` | 0/12 ("office / meeting room") | bookshelf, books, window with curtains; 1 refusal | 5–14 s | good |
 | `llama3.2-vision:11b` | — | — | — | fails to load (`mllama`) |
 
+Second round (same day, 10 new frames from 8 more interviews, restrictive prompt only).
+Ground truth checked by eye: a woman seated in a kitchen with a dark green marble island,
+lit wooden base and wicker pendant lamps.
+
+| Model | Description quality | Invented | Time/frame |
+|---|---|---|---|
+| `qwen2.5vl:7b` | 10/10: hair, glasses, clothes, green marble | almost nothing | ~2.5 s |
+| `minicpm-v` | 10/10 setting, but vaguer (no hair colour, one-line answers) | little; mixes English ("counter") | ~1.8 s |
+| `qwen2.5vl:3b` | setting right, misses glasses in every frame | "reception area", "leather chair", "leather pants", wrong marble colours | ~1.8 s |
+
 Recommendation: **`qwen2.5vl:7b`** as default (12/16/24 GB presets). Alternatives: `minicpm-v`
-(lower VRAM, weaker text); `qwen2.5vl:3b` is the candidate for the 8 GB preset (to be tested).
-Caveat: only 2 videos of the same location were available — re-run `scripts/vision-bench.py` with a more varied library
-(outdoor scenes, products, on-screen text). Changing the model requires reprocessing scenes.
+(slightly lower VRAM, weaker text); `qwen2.5vl:3b` is usable for the 8 GB preset when VRAM is the limit,
+but expect invented details. Caveat: all videos so far are interviews in the same location — re-run
+`scripts/vision-bench.py` (frames can be passed as `path:sec,...`) with outdoor scenes, products and
+on-screen text. Changing the model requires reprocessing scenes.
 
 ## Troubleshooting
 

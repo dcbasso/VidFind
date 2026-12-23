@@ -5,9 +5,9 @@
 # Atualize após cada comparação (metodologia em docs/GPU.md e docs/SEMANTIC-SEARCH.md).
 vision	qwen2.5vl:7b	~6 GB	recomendado	melhor na comparação de 2026-12-23 (12/12 ambiente certo, 1–2,5 s/frame na RTX 3060)
 vision	minicpm-v	~5.5 GB	alternativa	acerta o ambiente; português fraco e detalhes inventados
-vision	qwen2.5vl:3b	~3 GB	candidato	para 8 GB de VRAM / CPU — não testado
+vision	qwen2.5vl:3b	~3 GB	alternativa	para 8 GB de VRAM: rápido, mas omite detalhes (óculos) e inventa móveis/materiais
 vision	moondream	~1.7 GB	candidato	preset cpu; leve, descrições curtas — não testado na comparação
-vision	llava:7b	~4.7 GB	nao-recomendado	mesma família do llava:13b (preset nvidia-8gb até haver alternativa validada)
+vision	llava:7b	~4.7 GB	nao-recomendado	mesma família do llava:13b (substituído por qwen2.5vl:3b no preset nvidia-8gb)
 vision	llava:13b	~8 GB	nao-recomendado	inventou escritório/estante em 12/12 frames; recusou 1 frame
 vision	llama3.2-vision:11b	~8 GB	incompativel	não carrega no Ollama 0.40.x (arquitetura mllama)
 translate	qwen2.5:7b	~4.7 GB	recomendado	presets 12/16/24 GB
