@@ -61,7 +61,12 @@ MEILI_URL              = os.environ.get("MEILI_URL", "http://meilisearch:7700")
 MEILI_KEY              = os.environ.get("MEILI_KEY", "changeme123")
 WHISPER_URL            = os.environ.get("WHISPER_URL", "http://whisper-worker:9000")
 OLLAMA_URL             = os.environ.get("OLLAMA_URL", "http://ollama:11434")
-OLLAMA_MODEL           = os.environ.get("OLLAMA_MODEL", "llava:13b")
+OLLAMA_MODEL           = os.environ.get("OLLAMA_MODEL", "qwen2.5vl:7b")
+# Whisper: filtro de voz (VAD) corta trechos sem fala (música, ruído), onde o
+# modelo tende a inventar frases. Só vale para ASR_ENGINE=faster_whisper.
+WHISPER_VAD            = os.environ.get("WHISPER_VAD", "true").strip().lower() in ("1", "true", "yes")
+# Temperatura baixa reduz alucinação na descrição de cenas.
+VISION_TEMPERATURE     = float(os.environ.get("OLLAMA_VISION_TEMPERATURE", "0.1"))
 OLLAMA_TRANSLATE_MODEL = os.environ.get("OLLAMA_TRANSLATE_MODEL", "") or OLLAMA_MODEL
 TIMEBOX_INTERVAL       = int(os.environ.get("TIMEBOX_INTERVAL", "10"))
 # Busca semântica: modelo de embeddings servido pelo Ollama (vazio = desativada).
@@ -76,6 +81,13 @@ MAINTENANCE_VERSION    = "1"
 INDEX_NAME             = "videos"
 SCENES_INDEX           = "video_scenes"
 POLL_SECONDS           = float(os.environ.get("WORKER_POLL_SECONDS", "3"))
+# Gravação no Meilisearch: com embedder configurado, cada task depende do Ollama
+# para gerar os vetores. Esperamos a task e tentamos de novo antes de falhar.
+INDEX_TASK_TIMEOUT_S   = int(os.environ.get("INDEX_TASK_TIMEOUT", "900"))
+INDEX_WRITE_RETRIES    = int(os.environ.get("INDEX_WRITE_RETRIES", "3"))
+INDEX_RETRY_BACKOFF_S  = float(os.environ.get("INDEX_RETRY_BACKOFF", "5"))
+# Cenas: grava em lote a cada N frames (o checkpoint acompanha o lote).
+SCENES_FLUSH_EVERY     = max(1, int(os.environ.get("SCENES_FLUSH_EVERY", "10")))
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
 
@@ -85,18 +97,23 @@ RES_HEIGHTS = {
     "4k": 2160,
 }
 
+# Prompt restritivo: modelos de visão tendem a "completar" a cena com objetos e
+# finalidades que não existem (ex.: escritório com estante numa cozinha).
 DESCRIBE_PROMPTS = {
     "pt-BR": (
-        "Descreva objetivamente o que está acontecendo nesta cena de vídeo em português do Brasil. "
-        "Mencione pessoas, objetos, ações e ambiente visíveis. Seja conciso (1-2 frases)."
+        "Descreva em português do Brasil apenas o que é claramente visível nesta imagem. "
+        "Não suponha objetos, marcas, finalidades ou ações que não estejam evidentes; "
+        "se algo for incerto, omita. Seja conciso (1-2 frases)."
     ),
     "en": (
-        "Objectively describe what is happening in this video scene in English. "
-        "Mention visible people, objects, actions, and setting. Be concise (1-2 sentences)."
+        "Describe in English only what is clearly visible in this image. "
+        "Do not assume objects, brands, purposes or actions that are not evident; "
+        "if something is uncertain, leave it out. Be concise (1-2 sentences)."
     ),
     "es": (
-        "Describe objetivamente qué está ocurriendo en esta escena de video en español. "
-        "Menciona personas, objetos, acciones y entorno visibles. Sé conciso (1-2 frases)."
+        "Describe en español solo lo que es claramente visible en esta imagen. "
+        "No supongas objetos, marcas, finalidades ni acciones que no sean evidentes; "
+        "si algo es incierto, omítelo. Sé conciso (1-2 frases)."
     ),
 }
 
@@ -217,6 +234,69 @@ def is_refusal(text: str | None) -> bool:
 
 # ── Meilisearch setup ────────────────────────────────────────────────────────
 
+class IndexWriteError(RuntimeError):
+    """Gravação no Meilisearch falhou mesmo após as novas tentativas."""
+
+
+def _task_field(task, name: str):
+    return task.get(name) if isinstance(task, dict) else getattr(task, name, None)
+
+
+def ollama_reachable() -> bool:
+    try:
+        return requests.get(f"{OLLAMA_URL}/api/tags", timeout=5).status_code == 200
+    except Exception:
+        return False
+
+
+def index_documents(index, docs, op: str = "add", job_id: int | None = None) -> None:
+    """Envia documentos ao Meilisearch, espera a task e confere o status.
+
+    `op`: add | update | delete (`docs` = lista de IDs) | delete_filter (`docs` = filtro).
+    Falha → novas tentativas com backoff; se persistir, levanta IndexWriteError
+    para o step terminar em erro (o job vai para a fila com retry). Os IDs são
+    determinísticos, então regravar o mesmo lote é idempotente."""
+    if not docs:
+        return
+    send = {"add": index.add_documents, "update": index.update_documents,
+            "delete": index.delete_documents,
+            "delete_filter": lambda expr: index.delete_documents(filter=expr)}[op]
+    count = "?" if op == "delete_filter" else len(docs)
+    last_err = None
+    for attempt in range(1, INDEX_WRITE_RETRIES + 1):
+        try:
+            info = send(docs)
+            task = index.wait_for_task(_task_field(info, "task_uid"),
+                                       timeout_in_ms=INDEX_TASK_TIMEOUT_S * 1000,
+                                       interval_in_ms=200)
+            status = _task_field(task, "status")
+            if status == "succeeded":
+                return
+            err = _task_field(task, "error") or {}
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            last_err = f"task {status}: {msg or 'sem detalhes'}"
+            # O Meilisearch já tenta o embedding por ~9 min antes de falhar a
+            # task; se o Ollama segue fora, novas tentativas só travam a fila.
+            if "embed" in (msg or "").lower() and not ollama_reachable():
+                raise IndexWriteError(
+                    f"Ollama indisponível: falha ao gerar embeddings de {count} documento(s) "
+                    f"no índice '{getattr(index, 'uid', '?')}' ({last_err}). Religue o Ollama e use 'tentar de novo'."
+                )
+        except IndexWriteError:
+            raise
+        except Exception as e:  # rede, timeout da task, etc.
+            last_err = f"{type(e).__name__}: {e}"
+        tag = f"job #{job_id} " if job_id else ""
+        print(f"⚠️  {tag}gravação no índice '{getattr(index, 'uid', '?')}' falhou "
+              f"(tentativa {attempt}/{INDEX_WRITE_RETRIES}): {last_err}", flush=True)
+        if attempt < INDEX_WRITE_RETRIES:
+            time.sleep(INDEX_RETRY_BACKOFF_S * (2 ** (attempt - 1)))
+    raise IndexWriteError(
+        f"Falha ao gravar {count} documento(s) no índice '{getattr(index, 'uid', '?')}' "
+        f"após {INDEX_WRITE_RETRIES} tentativas ({last_err}). Verifique o Ollama/embedder."
+    )
+
+
 def _wait_tasks(client: meilisearch.Client, tasks):
     for task in tasks:
         client.wait_for_task(task.task_uid)
@@ -319,13 +399,14 @@ def run_index_maintenance(sub_index, vis_index) -> None:
                 if d.get("context") != ctx:
                     updates.append({"id": d["id"], "context": ctx})
         for i in range(0, len(updates), 1000):
-            sub_index.update_documents(updates[i:i + 1000])
+            index_documents(sub_index, updates[i:i + 1000], op="update")
 
         scenes = _fetch_all_documents(SCENES_INDEX, ["id", "description"])
         bad = [d["id"] for d in scenes if is_refusal(d.get("description"))]
         if bad:
-            vis_index.delete_documents(bad)
+            index_documents(vis_index, bad, op="delete")
 
+        # Só marca a versão depois que todas as tasks terminaram com sucesso.
         set_setting("index_maintenance_version", MAINTENANCE_VERSION)
         print(
             f"🧹 Manutenção do índice: {len(updates)} legenda(s) com contexto, "
@@ -481,9 +562,41 @@ def _srt_dest_for_video(video_path: str, lang: str, is_primary: bool) -> Path:
     return dest
 
 
+# Frases que o Whisper "alucina" em trechos sem fala (vêm dos créditos de
+# legendas do treino). Segmento que é só isso é descartado.
+_WHISPER_HALLUCINATION_RE = re.compile(
+    r"^\W*(legendas?\s+(pela|por)\s+.*|legendado\s+por\s+.*|.*amara\.org.*|"
+    r"obrigad[oa]s?\s+por\s+assistir\W*|inscreva-se\s+no\s+canal.*|"
+    r"thanks?\s+(you\s+)?for\s+watching\W*|subtitles?\s+by\s+.*|"
+    r"subt[ií]tulos?\s+(realizados\s+)?por\s+.*|gracias\s+por\s+ver\W*|"
+    r"tchau,?\s+tchau\W*|♪+|\[?m[uú]sica\]?)\W*$",
+    re.IGNORECASE,
+)
+
+
+def is_whisper_hallucination(text: str | None) -> bool:
+    return bool(text) and bool(_WHISPER_HALLUCINATION_RE.match(text.strip()))
+
+
+def has_audio_stream(video_path: str) -> bool:
+    """True se o arquivo tem ao menos uma faixa de áudio (vídeos de produto/
+    catálogo costumam ser mudos). Na dúvida (ffprobe falhou), assume que tem."""
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+             "-of", "csv=p=0", video_path],
+            capture_output=True, timeout=60,
+        )
+        return r.returncode != 0 or bool(r.stdout.strip())
+    except Exception:
+        return True
+
+
 def transcribe_audio(video_path: str, lang: str) -> str | None:
     whisper_lang = WHISPER_LANG_MAP.get(lang, "pt")
     url = f"{WHISPER_URL}/asr?output=srt&language={whisper_lang}&task=transcribe"
+    if WHISPER_VAD:
+        url += "&vad_filter=true"
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         wav_path = tmp.name
@@ -496,7 +609,8 @@ def transcribe_audio(video_path: str, lang: str) -> str | None:
             wav_path,
         ], capture_output=True, timeout=300)
         if result.returncode != 0:
-            raise RuntimeError(f"ffmpeg áudio falhou: {result.stderr.decode()[:200]}")
+            # O início do stderr é só o banner de versão; o erro real fica no fim.
+            raise RuntimeError(f"ffmpeg áudio falhou: {result.stderr.decode(errors='replace').strip()[-300:]}")
 
         with open(wav_path, "rb") as f:
             r = requests.post(
@@ -553,15 +667,24 @@ def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: st
     update_step(step["id"], progress_pct=15.0)
     update_heartbeat(job["id"], worker_id)
 
+    if not has_audio_stream(source_video):
+        # Vídeo mudo (comum em vídeo de produto): sem legenda, mas as cenas seguem.
+        print(f"🔇 Sem faixa de áudio em {Path(source_video).name}; legenda pulada.", flush=True)
+        update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "no_audio"})
+        return
+
     srt_text = transcribe_audio(source_video, lang)
     check_interrupt(job["id"])
 
-    if not srt_text or not srt_text.strip():
-        update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"segments": 0})
+    segments = [s for s in parse_srt(srt_text or "") if not is_whisper_hallucination(s["text"])]
+    if not segments:
+        # Tem áudio, mas sem fala reconhecível (só música/ruído).
+        update_step(step["id"], status="skipped", progress_pct=100.0,
+                    checkpoint={"segments": 0, "reason": "no_speech"})
         return
 
+    srt_text = build_srt(segments)
     srt_dest.write_text(srt_text, encoding="utf-8")
-    segments = parse_srt(srt_text)
     update_step(step["id"], progress_pct=80.0)
 
     if segments:
@@ -581,7 +704,7 @@ def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: st
                 "text":       seg["text"],
                 "context":    build_context(texts, i),
             })
-        sub_index.add_documents(docs)
+        index_documents(sub_index, docs, job_id=job["id"])
 
     update_step(
         step["id"],
@@ -646,8 +769,7 @@ def run_translate_sub_step(job: dict, step: dict, target_lang: str, sub_index, w
         }
         for i, seg in enumerate(translated_segs)
     ]
-    if docs:
-        sub_index.add_documents(docs)
+    index_documents(sub_index, docs, job_id=job["id"])
 
     update_step(
         step["id"],
@@ -691,10 +813,12 @@ def describe_frame(frame_path: str, lang: str) -> str | None:
             "prompt": prompt if attempt == 0 else prompt + retry_hint,
             "images": [img_b64],
             "stream": False,
+            "options": {"temperature": VISION_TEMPERATURE},
         }
         r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
-        if r.status_code != 200:
-            return None
+        # Erro do Ollama (modelo fora, OOM…) falha o step em vez de pular a cena
+        # em silêncio: o checkpoint não avança e o retry refaz o frame.
+        r.raise_for_status()
         text = r.json().get("response", "").strip()
         if text and not is_refusal(text):
             return text
@@ -717,7 +841,31 @@ def run_scenes_step(job: dict, step: dict, lang: str, vis_index, worker_id: str)
     ckpt = step.get("checkpoint") or {}
     last_done_sec = ckpt.get("last_frame_sec", -1)
 
+    # Reprocessamento (ex.: troca do modelo de visão): apaga as cenas antigas do
+    # vídeo, em todos os idiomas, antes do primeiro frame. Sem isso sobrariam
+    # cenas de segundos que o novo intervalo não regrava. Só no início: um retry
+    # com checkpoint não apaga o que já foi refeito.
+    if job["options"].get("replace_scenes") and last_done_sec < 0:
+        escaped = source_video.replace("\\", "\\\\").replace('"', '\\"')
+        index_documents(vis_index, f'video_path = "{escaped}"', op="delete_filter", job_id=job["id"])
+
+    # Lote pendente: o checkpoint só avança depois que o lote foi gravado com
+    # sucesso, então um retry refaz no máximo SCENES_FLUSH_EVERY frames.
+    pending: list[dict] = []
+    pending_frames = 0
+
+    def flush(idx: int, sec: int) -> None:
+        nonlocal pending, pending_frames
+        index_documents(vis_index, pending, job_id=job["id"])
+        update_step(
+            step["id"],
+            progress_pct=min(99.5, (idx + 1) / len(seconds) * 100.0),
+            checkpoint={"last_frame_sec": sec, "done": idx + 1, "total": len(seconds)},
+        )
+        pending, pending_frames = [], 0
+
     with tempfile.TemporaryDirectory() as tmp_dir:
+        idx = sec = None
         for idx, sec in enumerate(seconds):
             if sec <= last_done_sec:
                 continue
@@ -729,7 +877,7 @@ def run_scenes_step(job: dict, step: dict, lang: str, vis_index, worker_id: str)
                 description = describe_frame(frame_path, lang)
                 if description:
                     end_sec = min(sec + interval, duration)
-                    vis_index.add_documents([{
+                    pending.append({
                         "id":          f"scene_{file_id(source_video)}_{lang}_{sec}",
                         "video_path":  source_video,
                         "video_name":  job["video_name"],
@@ -739,16 +887,17 @@ def run_scenes_step(job: dict, step: dict, lang: str, vis_index, worker_id: str)
                         "end":         float(end_sec),
                         "timestamp":   format_timestamp(float(sec)),
                         "description": description,
-                    }])
+                    })
                 if os.path.exists(frame_path):
                     os.remove(frame_path)
 
-            pct = (idx + 1) / len(seconds) * 100.0
-            update_step(
-                step["id"],
-                progress_pct=min(99.5, pct),
-                checkpoint={"last_frame_sec": sec, "done": idx + 1, "total": len(seconds)},
-            )
+            pending_frames += 1
+            if pending_frames >= SCENES_FLUSH_EVERY:
+                flush(idx, sec)
+            else:
+                update_step(step["id"], progress_pct=min(99.5, (idx + 1) / len(seconds) * 100.0))
+        if pending_frames:
+            flush(idx, sec)
 
     update_step(
         step["id"],
@@ -801,7 +950,7 @@ def run_translate_scenes_step(job: dict, step: dict, target_lang: str, vis_index
                 "timestamp":   h["timestamp"],
                 "description": desc,
             })
-        vis_index.add_documents(docs)
+        index_documents(vis_index, docs, job_id=job["id"])
         done = min(len(hits), i + batch_size)
         update_step(
             step["id"],
@@ -829,6 +978,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
                 continue
             check_interrupt(job_id)
             update_step(step["id"], status="running")
+            step["status"] = "running"
 
             stype = step["step_type"]
             kind, _, arg = stype.partition(":")
@@ -846,6 +996,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
                 run_translate_scenes_step(job, step, arg, vis_index, worker_id)
             else:
                 update_step(step["id"], status="skipped", progress_pct=100.0)
+            step["status"] = "completed"
 
         finalize_job(job_id, "completed")
         print(f"✅ Job #{job_id} concluído!", flush=True)

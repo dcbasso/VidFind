@@ -126,6 +126,9 @@ docker compose up indexer
 - **Timeout ffmpeg**: 5 minutos por vídeo. Timeout Whisper: 30 minutos por arquivo.
 - **Índice Meilisearch**: `videos` — atributos pesquisáveis: `text`, `video_name`, `folder`; filtráveis: `video_path`, `folder`, `lang`; ordenáveis: `start`.
 - **Busca semântica**: embedder `default` (fonte `ollama`, modelo `OLLAMA_EMBED_MODEL`) configurado pelo indexer em `videos` e `video_scenes`; o Meilisearch vetoriza sozinho (inclusive o acervo antigo — sem reprocessar). Requer Meilisearch ≥ v1.13 (compose usa v1.15); upgrade da v1.7 via `scripts/migrate-meili.sh`. Ver `docs/SEMANTIC-SEARCH.md`.
+- **Modelos**: trocar/listar/limpar via `scripts/models.sh` (catálogo em `presets/models.tsv`; atualizar após cada comparação). Reprocessar cenas usa a opção de job `replace_scenes`.
+- **Vídeo sem áudio / sem fala**: o indexer checa a faixa de áudio (`ffprobe`); sem áudio, a etapa de legenda fica `skipped` com `checkpoint.reason = "no_audio"` e as cenas seguem. Com áudio, o Whisper usa `vad_filter` (`WHISPER_VAD`) e frases alucinadas ("Legendas pela comunidade Amara.org", "Obrigado por assistir") são descartadas; se não sobrar nada, `reason = "no_speech"`. `/api/transcript` devolve `no_audio` quando a lista vem vazia.
+- **Gravação no índice**: sempre via `index_documents()` no indexer (espera a task do Meilisearch, retry com backoff, falha o step se persistir — o job aparece com retry). Nunca chamar `add_documents`/`update_documents` sem esperar a task: com embedder, Ollama fora = task falha em silêncio.
 
 ## Evolução v3.0 (Upload, Pipeline Persistente, Auth e API para Agentes IA)
 

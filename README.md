@@ -267,15 +267,22 @@ Set `ASR_MODEL` in `.env` (the presets already choose one). On GPU, `ASR_QUANTIZ
 | `medium` | excellent  | ~2 GB     | slow on CPU, fast on GPU     |
 | `large-v3` | best     | ~3–4.5 GB | GPU recommended              |
 
-## LLaVA model options
+## Vision model options (scene descriptions)
 
-Set `OLLAMA_MODEL` in `.env`:
+Set `OLLAMA_MODEL` in `.env` (temperature via `OLLAMA_VISION_TEMPERATURE`, default `0.1`):
 
-| Model       | Quality    | VRAM needed | Speed   |
-|-------------|------------|-------------|---------|
-| `llava:7b`  | good       | ~5–6 GB     | faster  |
-| `llava:13b` | better ✅  | ~10–12 GB   | moderate|
-| `llava:34b` | best       | ~20 GB      | slow    |
+| Model                 | Status          | VRAM   | Notes |
+|-----------------------|-----------------|--------|-------|
+| `qwen2.5vl:7b`        | **default** ✅  | ~6 GB  | best in our test: accurate setting, little invention, ~1–2.5 s/frame (RTX 3060) |
+| `minicpm-v`           | alternative     | ~5.5 GB| gets the setting right, but weaker Portuguese and invented details |
+| `qwen2.5vl:3b`        | alternative     | ~3 GB  | for 8 GB GPUs: fast, but misses details and invents furniture/materials |
+| `llava:7b` / `llava:13b` | not recommended | 5–9 GB | `llava:13b` hallucinated objects (office, bookshelf) in every test frame |
+| `llama3.2-vision:11b` | untested        | ~8 GB  | does not load on Ollama 0.40.x (`mllama` architecture) |
+
+Comparison details in [docs/GPU.md](docs/GPU.md#vision-model-comparison).
+
+To list, switch, reprocess and clean up models, use `scripts/models.sh` (`status`, `list`,
+`preset`, `set`, `reprocess-scenes`, `prune`) — see [docs/GPU.md](docs/GPU.md#managing-models-scriptsmodelssh).
 
 ---
 

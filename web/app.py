@@ -521,9 +521,9 @@ def settings_endpoint():
 SEARCH_MODES = {"hybrid": 0.5, "semantic": 1.0, "keyword": None}
 EMBEDDER_NAME = "default"
 try:
-    SEMANTIC_MIN_SCORE = float(os.environ.get("SEMANTIC_MIN_SCORE", "0.65"))
+    SEMANTIC_MIN_SCORE = float(os.environ.get("SEMANTIC_MIN_SCORE", "0.72"))
 except ValueError:
-    SEMANTIC_MIN_SCORE = 0.65
+    SEMANTIC_MIN_SCORE = 0.72
 
 
 SEMANTIC_MIN_QUERY_CHARS = 4
@@ -914,7 +914,23 @@ def transcript():
     if not video_path:
         return jsonify({"error": "video_path required"}), 400
     segments = _fetch_segments(video_path, lang=lang)
-    return jsonify({"segments": segments, "total": len(segments)})
+    out = {"segments": segments, "total": len(segments)}
+    if not segments:
+        out["no_audio"] = _video_without_audio(video_path)
+    return jsonify(out)
+
+
+def _video_without_audio(video_path: str) -> bool:
+    """True se o arquivo existe e não tem faixa de áudio (explica a legenda vazia)."""
+    try:
+        p = Path(video_path).resolve()
+        base = Path(VIDEOS_PATH).resolve()
+        if not str(p).startswith(str(base) + "/") or not p.exists():
+            return False
+        probe = _probe_video(p)
+        return bool(probe) and probe.get("audio") is None
+    except Exception:
+        return False
 
 
 @app.route("/api/subtitle")

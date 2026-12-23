@@ -48,6 +48,25 @@ legendas existentes e remove cenas gravadas com recusa do modelo de visão
 reenviado uma vez com instrução explícita e, se a recusa persistir, a cena é
 ignorada; na tradução, a recusa é descartada e o texto original é mantido.
 
+## Gravação no índice e Ollama indisponível
+
+Com o embedder configurado, **cada gravação de documentos depende do Ollama**: se
+ele estiver fora, o Meilisearch não gera o vetor e a task inteira falha (os
+documentos não entram nem na busca por palavra-chave). Por isso o indexer grava
+tudo por `index_documents()`, que envia, **espera a task** e confere o status:
+
+- falha → nova tentativa com backoff (`INDEX_WRITE_RETRIES`, padrão 3);
+- falha de embedding com o Ollama inacessível → erro imediato (o Meilisearch já
+  tentou por ~9 min antes de falhar a task; insistir só trava a fila);
+- erro persistente → o step termina como `failed` e o job vai para a fila com
+  **"tentar de novo"**. Os IDs são determinísticos, então regravar é idempotente.
+
+As cenas são gravadas em lotes de `SCENES_FLUSH_EVERY` frames (padrão 10); o
+checkpoint só avança depois que o lote foi gravado, então um retry refaz no
+máximo um lote. Erro HTTP do Ollama ao descrever um frame também falha o step
+(antes a cena era pulada em silêncio). A manutenção do índice só marca `index_maintenance_version`
+depois que todas as tasks terminam com sucesso.
+
 ## Upgrade a partir do Meilisearch v1.7
 
 A busca híbrida exige Meilisearch ≥ v1.13 (o compose usa v1.15). O banco da v1.7
@@ -69,6 +88,10 @@ Instalações novas não precisam disso.
 | `OLLAMA_EMBED_MODEL` | `paraphrase-multilingual` | vazio desativa. Validado com dados reais (todos os presets) |
 | `EMBED_CONTEXT_MIN_CHARS` | `200`             | tamanho mínimo do texto vetorizado por legenda (segmento + vizinhos) |
 | `SEMANTIC_MIN_SCORE` | `0.65`                    | corte de relevância (0–1); suba se vier ruído, baixe se faltar resultado |
+| `INDEX_WRITE_RETRIES` | `3`                      | tentativas por gravação no Meilisearch antes de falhar o step |
+| `INDEX_RETRY_BACKOFF` | `5`                      | segundos de espera inicial entre tentativas (dobra a cada uma) |
+| `INDEX_TASK_TIMEOUT` | `900`                     | segundos de espera por task do Meilisearch |
+| `SCENES_FLUSH_EVERY` | `10`                      | frames de cenas por lote gravado (alinhado ao checkpoint) |
 
 Trocar o modelo faz o Meilisearch **revetorizar** todo o acervo (dimensões mudam).
 
@@ -76,7 +99,18 @@ Trocar o modelo faz o Meilisearch **revetorizar** todo o acervo (dimensões muda
 Teste em 2026-12-23 (RTX 3060, 1 vídeo, 61 documentos): o `bge-m3` não superou o
 `paraphrase-multilingual` e separou pior relevante × ruído (acertos ~0,73,
 ruído ~0,69 — nenhum corte funciona). Com 0,6 ele devolve quase o acervo inteiro.
-Vale reavaliar com um acervo maior e mais variado.
+Reteste em 2026-12-23 com 18 vídeos (554 falas, 374 cenas), consultas relevantes × distratoras
+(futebol, bolo, pneu, avião), só semântica:
+
+| embedder | relevantes (falas / cenas) | distratores (falas / cenas) |
+|---|---|---|
+| `paraphrase-multilingual` | 0,75–0,86 / 0,85–0,92 | até 0,71 / até 0,62 |
+| `bge-m3` | 0,74–0,79 / 0,85–0,89 | até 0,73 / até 0,76 |
+
+O `bge-m3` acerta um pouco melhor o topo das falas, mas não há corte que separe relevante de ruído;
+segue o `paraphrase-multilingual`. Com ele, 0,65 ainda deixa passar ruído nas falas e **0,72** corta
+todos os distratores sem perder os relevantes (adotado como padrão).
+Ressalva: todo o acervo de teste são entrevistas no mesmo local.
 
 Calibração do `paraphrase-multilingual` (mesmo teste, nº de resultados na busca geral):
 
@@ -87,7 +121,7 @@ Calibração do `paraphrase-multilingual` (mesmo teste, nº de resultados na bus
 | "construção de casas" | 21 | **4** | 0 |
 | "atendimento ao consumidor" | 31 | **16** | 8 |
 
-0,65 zera o ruído e mantém os acertos; 0,70 já perde consultas válidas.
+0,65 zera o ruído e mantém os acertos; 0,70 já perde consultas válidas. _(Teste antigo, com 1 vídeo; substituído pelo reteste acima, que adotou 0,72.)_
 
 ## Desempenho (CPU / J1800)
 

@@ -19,10 +19,10 @@ The preset sets `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml`, so a p
 | Preset | Whisper | Scenes (Ollama) | Translation | Scene interval | Status |
 |---|---|---|---|---|---|
 | `cpu.env` | `small` | `moondream` | `qwen2.5:3b` | 10s | — |
-| `nvidia-8gb.env` | `medium` int8 | `llava:7b` | `qwen2.5:3b` | 5s | estimated |
-| `nvidia-12gb.env` | `medium` float16 | `llava:13b` | `qwen2.5:7b` | 5s | **validated** (RTX 3060 12GB) |
-| `nvidia-16gb.env` | `large-v3` int8 | `llava:13b` | `qwen2.5:7b` | 3s | estimated |
-| `nvidia-24gb.env` | `large-v3` float16 | `llava:13b` | `qwen2.5:7b` (both loaded) | 2s | estimated |
+| `nvidia-8gb.env` | `medium` int8 | `qwen2.5vl:3b` | `qwen2.5:3b` | 5s | estimated |
+| `nvidia-12gb.env` | `medium` float16 | `qwen2.5vl:7b` | `qwen2.5:7b` | 5s | **validated** (RTX 3060 12GB) |
+| `nvidia-16gb.env` | `large-v3` int8 | `qwen2.5vl:7b` | `qwen2.5:7b` | 3s | estimated |
+| `nvidia-24gb.env` | `large-v3` float16 | `qwen2.5vl:7b` | `qwen2.5:7b` (both loaded) | 2s | estimated |
 
 The rule behind the presets: **every model must fit entirely in VRAM.** If Ollama spills part of a model into system RAM, inference slows down 5–10×. Whisper keeps its model loaded, so the Ollama budget is *VRAM minus Whisper*. `OLLAMA_MAX_LOADED_MODELS=1` with a short `OLLAMA_KEEP_ALIVE` makes the vision and translation models take turns instead of competing for memory.
 
@@ -63,7 +63,7 @@ cat presets/nvidia-12gb.env >> .env  # or the preset for your GPU
 docker compose up -d --build
 
 # pull the models named in the preset
-docker exec ad-search-ollama ollama pull llava:13b
+docker exec ad-search-ollama ollama pull qwen2.5vl:7b
 docker exec ad-search-ollama ollama pull qwen2.5:7b
 ```
 
@@ -82,6 +82,61 @@ docker exec ad-search-ollama ollama ps
 # live view while a video is processed
 watch -n1 nvidia-smi
 ```
+
+## Managing models (`scripts/models.sh`)
+
+Run it in the stack folder (where `docker-compose.yml` and `.env` live):
+
+```bash
+scripts/models.sh status                        # models in use, installed, queue, free disk
+scripts/models.sh list                          # curated catalog (presets/models.tsv) + installed / in use
+scripts/models.sh list --installed              # everything installed in Ollama
+scripts/models.sh preset nvidia-12gb            # apply a preset (replaces keys in .env, no appending)
+scripts/models.sh set vision qwen2.5vl:7b       # change one model: vision | translate | embed
+scripts/models.sh set score 0.65                # SEMANTIC_MIN_SCORE
+scripts/models.sh reprocess-scenes [--interval N]   # re-describe scenes of every video
+scripts/models.sh prune                         # remove Ollama models not in use
+```
+
+- Backs up `.env` before any change and keeps a single line per key.
+- Refuses to run while jobs are queued/running (`--wait` waits for the queue); restarts only
+  what is needed with `--no-deps`, so Ollama is not restarted under a running job.
+- Pulls the model before switching. Models outside the catalog, or marked
+  `nao-recomendado` / `incompativel`, ask for confirmation.
+- Changing the **vision** model offers to reprocess scenes (old scenes of each video are deleted
+  when its job starts — `replace_scenes`). Changing the **embed** model reminds you to recalibrate
+  `SEMANTIC_MIN_SCORE`. `-y` answers yes to every question.
+- More models: <https://ollama.com/search?c=vision> and `?c=embedding`. Update
+  `presets/models.tsv` after each comparison.
+
+## Vision model comparison
+
+Tested 2026-12-23 on the test VM (RTX 3060 12 GB, Ollama 0.40.25): 6 frames from 2 videos
+(720p proxies), each with the previous prompt and the current restrictive prompt + temperature 0.1.
+Ground truth: an interview in a kitchen (pendant lamps, wooden cabinets, black marble island).
+
+| Model | Setting right | Invented | Time/frame | Portuguese |
+|---|---|---|---|---|
+| `qwen2.5vl:7b` | 12/12 | almost nothing | 1–2.5 s | good |
+| `minicpm-v` | 12/12 | details ("black tie", odd objects) | 1–2 s | poor |
+| `llava:13b` | 0/12 ("office / meeting room") | bookshelf, books, window with curtains; 1 refusal | 5–14 s | good |
+| `llama3.2-vision:11b` | — | — | — | fails to load (`mllama`) |
+
+Second round (same day, 10 new frames from 8 more interviews, restrictive prompt only).
+Ground truth checked by eye: a woman seated in a kitchen with a dark green marble island,
+lit wooden base and wicker pendant lamps.
+
+| Model | Description quality | Invented | Time/frame |
+|---|---|---|---|
+| `qwen2.5vl:7b` | 10/10: hair, glasses, clothes, green marble | almost nothing | ~2.5 s |
+| `minicpm-v` | 10/10 setting, but vaguer (no hair colour, one-line answers) | little; mixes English ("counter") | ~1.8 s |
+| `qwen2.5vl:3b` | setting right, misses glasses in every frame | "reception area", "leather chair", "leather pants", wrong marble colours | ~1.8 s |
+
+Recommendation: **`qwen2.5vl:7b`** as default (12/16/24 GB presets). Alternatives: `minicpm-v`
+(slightly lower VRAM, weaker text); `qwen2.5vl:3b` is usable for the 8 GB preset when VRAM is the limit,
+but expect invented details. Caveat: all videos so far are interviews in the same location — re-run
+`scripts/vision-bench.py` (frames can be passed as `path:sec,...`) with outdoor scenes, products and
+on-screen text. Changing the model requires reprocessing scenes.
 
 ## Troubleshooting
 

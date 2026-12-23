@@ -13,33 +13,67 @@
 ## Próximo ticket — pendências da busca semântica (pós PR #7)
 
 ### Robustez da indexação
-- [ ] **Falha silenciosa ao gravar documentos**: o indexer chama `add_documents`/`update_documents`
+- [x] **Falha silenciosa ao gravar documentos**: o indexer chama `add_documents`/`update_documents`
       sem esperar a task do Meilisearch. Se o Ollama estiver fora/travado, o embedding falha,
       **a task inteira falha e os documentos não entram no índice** (nem por palavra-chave),
       mas o job aparece como concluído. Corrigir: aguardar cada task, tentar de novo com
       backoff e, se persistir, marcar o step como erro (aparece na fila com retry).
-- [ ] Mesmo cuidado na manutenção (`run_index_maintenance`): só gravar
+- [x] Mesmo cuidado na manutenção (`run_index_maintenance`): só gravar
       `index_maintenance_version` depois que as tasks terminarem com sucesso.
-- [ ] Teste automatizado do caso "Ollama indisponível durante a indexação".
+- [x] Teste automatizado do caso "Ollama indisponível durante a indexação".
+
+### Gerenciamento de modelos (feature nova) ✅
+- [x] `scripts/models.sh`: `status`, `list` (catálogo curado `presets/models.tsv` + instalado/em uso),
+      `list --installed`, `preset`, `set vision|translate|embed|score`, `reprocess-scenes`, `prune`.
+- [x] Backup do `.env`, uma linha por chave, recusa com fila ativa (`--wait`), reinício com `--no-deps`.
+- [x] Opção de job `replace_scenes`: apaga as cenas antigas do vídeo antes de regravar (só no início;
+      retry não apaga de novo).
+- [ ] Busca no ollama.com fora de escopo (sem API oficial); o `list` mostra o link.
+
+### Vídeos sem áudio / sem fala
+- [x] Etapa de legenda `skipped` (`no_audio` / `no_speech`) em vez de falhar o job; cenas seguem.
+- [x] Aviso na fila (`/admin`), na página do vídeo e no upload (legenda desmarcada automaticamente).
+- [x] VAD no Whisper (`WHISPER_VAD`) + filtro de frases alucinadas.
+- [ ] Validar com os vídeos de produto enviados pelo usuário (com e sem áudio, só música).
 
 ### Validação
-- [ ] Teste ponta a ponta com **vídeo novo** enviado via `/upload` na VM `llms-env`
+- [x] Teste ponta a ponta com **vídeo novo** enviado via `/upload` na VM `llms-env`
       (transcrição → legendas → cenas → traduções → vetores), conferindo
       `numberOfEmbeddedDocuments` = `numberOfDocuments` ao final.
-- [ ] Repetir com o Ollama parado no meio do processamento (valida a correção acima).
+- [x] Repetir com o Ollama parado no meio do processamento (valida a correção acima).
+      _2026-12-23, VM `llms-env`: upload novo → `videos` 48/48 e `video_scenes` 47/47 embedados;
+      Ollama parado durante as legendas → job `failed` ("Ollama indisponível…") em ~9 min;
+      Ollama religado + retry → `completed`, `videos` 80/80, `video_scenes` 85/85._
 
 ### Qualidade
-- [ ] **Modelo de visão alucina** (`llava:13b` inventou "máquina de café"): comparar
+- [x] **Modelo de visão alucina** (`llava:13b` inventou "máquina de café"): comparar
       `llava:13b` × `qwen2.5vl:7b` × `minicpm-v` × `llama3.2-vision:11b` nos mesmos frames;
       ajustar prompt ("só o que é claramente visível, sem supor objetos") e `temperature` baixa.
       Trocar o modelo exige reprocessar as cenas.
-- [ ] Recalibrar `SEMANTIC_MIN_SCORE` (hoje 0,65) com acervo maior e mais variado.
-- [ ] Reavaliar `bge-m3` × `paraphrase-multilingual` nesse acervo maior.
+      _Comparação 2026-12-23 (VM, 6 frames, prompt atual × restrito + temperature 0,1): cena real =
+      cozinha com pendentes, armários de madeira e ilha de mármore preto. `llava:13b` inventa
+      escritório/estante/livros e recusou 1 frame (~6–14 s/frame); `qwen2.5vl:7b` acerta o ambiente
+      em 12/12 (~1–2,5 s); `minicpm-v` acerta o ambiente mas com português ruim e detalhes inventados
+      ("gravata preta"); `llama3.2-vision:11b` não carrega no Ollama atual (arquitetura `mllama`).
+      Decisão: `qwen2.5vl:7b` + prompt restrito + `OLLAMA_VISION_TEMPERATURE=0.1` (padrão e presets
+      12/16/24 GB; o de 8 GB segue `llava:7b`, sem teste). Cenas da VM reprocessadas: 64 pt-BR + 64 en,
+      128/128 com vetores, nenhuma menção a escritório/estante/livros/café._
+- [ ] Testar `llama3.2-vision:11b` quando o Ollama voltar a suportar a arquitetura `mllama` (falha na 0.40.25).
+- [x] 2ª comparação de visão com mais vídeos (10 frames de 8 entrevistas novas):
+      _`qwen2.5vl:7b` 10/10 e detalhado; `minicpm-v` correto porém vago; `qwen2.5vl:3b` omite os óculos
+      e inventa "recepção", "cadeira/calça de couro". Mantido `qwen2.5vl:7b` como padrão._
+- [x] Preset `nvidia-8gb` passa a usar `qwen2.5vl:3b` (no lugar do `llava:7b`); ressalva: inventa detalhes.
+- [x] Calibração de `SEMANTIC_MIN_SCORE` e `bge-m3` × `paraphrase-multilingual` (18 vídeos, 554 falas, 374 cenas):
+      _`paraphrase-multilingual`: relevantes 0,75–0,92, distratores (futebol, bolo, pneu…) até 0,62 nas cenas
+      e até 0,71 nas falas → 0,65 deixa passar ruído nas falas; **0,72** corta todos os distratores.
+      `bge-m3`: top resultados das falas um pouco melhores, mas separa pior (distratores 0,68–0,76) — mantido o atual._
+- [x] Padrão de `SEMANTIC_MIN_SCORE` sobe de 0,65 para 0,72.
+- [ ] Repetir tudo com acervo variado (cenas externas, produtos, texto na tela): hoje são todas entrevistas no mesmo local.
 
 ### Limpeza na VM `llms-env`
-- [ ] Alinhar `/DOCKER/STACKS/vidfind` ao git (`git fetch && git checkout -f <branch>`) — hoje
+- [x] Alinhar `/DOCKER/STACKS/vidfind` ao git (`git fetch && git checkout -f <branch>`) — hoje
       os arquivos foram copiados via rsync.
-- [ ] Apagar `~/vidfind-backups/meili_v1.7_*.tgz` e `.env.bak-before-bge` quando não forem
+- [x] Apagar `~/vidfind-backups/meili_v1.7_*.tgz` e `.env.bak-before-bge` quando não forem
       mais necessários.
 
 ---

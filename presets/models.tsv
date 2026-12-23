@@ -1,0 +1,16 @@
+# Catálogo curado de modelos Ollama para o VidFind (lido por scripts/models.sh list).
+# Colunas (TAB): função  modelo  tamanho  status  notas
+# função: vision (OLLAMA_MODEL) | translate (OLLAMA_TRANSLATE_MODEL) | embed (OLLAMA_EMBED_MODEL)
+# status: recomendado | alternativa | candidato | nao-recomendado | incompativel
+# Atualize após cada comparação (metodologia em docs/GPU.md e docs/SEMANTIC-SEARCH.md).
+vision	qwen2.5vl:7b	~6 GB	recomendado	melhor na comparação de 2026-12-23 (12/12 ambiente certo, 1–2,5 s/frame na RTX 3060)
+vision	minicpm-v	~5.5 GB	alternativa	acerta o ambiente; português fraco e detalhes inventados
+vision	qwen2.5vl:3b	~3 GB	alternativa	para 8 GB de VRAM: rápido, mas omite detalhes (óculos) e inventa móveis/materiais
+vision	moondream	~1.7 GB	candidato	preset cpu; leve, descrições curtas — não testado na comparação
+vision	llava:7b	~4.7 GB	nao-recomendado	mesma família do llava:13b (substituído por qwen2.5vl:3b no preset nvidia-8gb)
+vision	llava:13b	~8 GB	nao-recomendado	inventou escritório/estante em 12/12 frames; recusou 1 frame
+vision	llama3.2-vision:11b	~8 GB	incompativel	não carrega no Ollama 0.40.x (arquitetura mllama)
+translate	qwen2.5:7b	~4.7 GB	recomendado	presets 12/16/24 GB
+translate	qwen2.5:3b	~2 GB	alternativa	presets cpu e nvidia-8gb
+embed	paraphrase-multilingual	~0.6 GB	recomendado	padrão; SEMANTIC_MIN_SCORE=0.65 calibrado
+embed	bge-m3	~1.2 GB	alternativa	não superou o padrão em acervo pequeno; reavaliar com acervo maior
