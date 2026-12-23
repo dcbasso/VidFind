@@ -518,104 +518,147 @@ def settings_endpoint():
 
 # ── Search & Discovery (with multi-lang support) ─────────────────────────────
 
-@app.route("/api/search")
-@login_required
-def search():
+SEARCH_MODES = {"hybrid": 0.5, "semantic": 1.0, "keyword": None}
+EMBEDDER_NAME = "default"
+try:
+    SEMANTIC_MIN_SCORE = float(os.environ.get("SEMANTIC_MIN_SCORE", "0.65"))
+except ValueError:
+    SEMANTIC_MIN_SCORE = 0.65
+
+
+SEMANTIC_MIN_QUERY_CHARS = 4
+
+
+def _search_params():
     q      = request.args.get("q", "").strip()
     folder = request.args.get("folder", "").strip()
     lang   = request.args.get("lang", "").strip()
-    limit  = int(request.args.get("limit", 50))
-
-    if not q:
-        return jsonify({"hits": [], "total": 0})
-
-    body = {
-        "q": q,
-        "limit": limit,
-        "attributesToHighlight": ["text"],
-        "highlightPreTag": "<mark>",
-        "highlightPostTag": "</mark>",
-    }
-
+    mode   = request.args.get("mode", "hybrid").strip().lower()
+    if mode not in SEARCH_MODES:
+        mode = "hybrid"
+    # Com poucas letras (usuário ainda digitando) não há significado para
+    # comparar: a parte vetorial só devolveria ruído. Busca por prefixo apenas.
+    reason = None
+    if mode != "keyword" and len(q.replace(" ", "")) < SEMANTIC_MIN_QUERY_CHARS:
+        mode, reason = "keyword", "short_query"
+    try:
+        limit = max(1, min(int(request.args.get("limit", 50)), 500))
+    except ValueError:
+        limit = 50
     filters = []
     if folder:
         filters.append(f'folder = "{_meili_escape(folder)}"')
     if lang:
         filters.append(f'lang = "{_meili_escape(lang)}"')
-    if filters:
-        body["filter"] = " AND ".join(filters)
+    return q, " AND ".join(filters), mode, limit, reason
 
-    r = requests.post(
-        f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-        headers=HEADERS,
-        json=body,
-        timeout=10,
-    )
-    data = r.json()
 
+def _search_query(index_uid: str, field: str, q: str, flt: str, mode: str) -> dict:
+    body = {
+        "indexUid": index_uid,
+        "q": q,
+        "attributesToHighlight": [field],
+        "highlightPreTag": "<mark>",
+        "highlightPostTag": "</mark>",
+        "showRankingScore": True,
+    }
+    if flt:
+        body["filter"] = flt
+    ratio = SEARCH_MODES[mode]
+    if ratio is not None:
+        body["hybrid"] = {"embedder": EMBEDDER_NAME, "semanticRatio": ratio}
+        # Busca vetorial sempre "acha algo": o corte evita ruído irrelevante.
+        body["rankingScoreThreshold"] = SEMANTIC_MIN_SCORE
+    return body
+
+
+def _multi_search(queries: list[dict], federated_limit: int | None, mode: str):
+    """Executa a busca; se o embedder não estiver pronto, cai para palavra-chave.
+
+    Retorna (resultado_json, modo_usado).
+    """
+    def run(qs):
+        payload = {"queries": qs}
+        if federated_limit is not None:
+            payload["federation"] = {"limit": federated_limit}
+        return requests.post(f"{MEILI_URL}/multi-search", headers=HEADERS, json=payload, timeout=30)
+
+    r = run(queries)
+    if r.status_code == 200 or mode == "keyword":
+        return r.json(), mode
+    app.logger.warning("Busca %s falhou (%s): %s — usando palavra-chave", mode, r.status_code, r.text[:300])
+    fallback = []
+    for q in queries:
+        q = dict(q)
+        q.pop("hybrid", None)
+        q.pop("rankingScoreThreshold", None)
+        fallback.append(q)
+    return run(fallback).json(), "keyword"
+
+
+def _hit_common(h: dict) -> dict:
+    return {
+        "video_name": h.get("video_name"),
+        "video_path": h.get("video_path"),
+        "folder":     h.get("folder"),
+        "lang":       h.get("lang", "pt-BR"),
+        "timestamp":  h.get("timestamp"),
+        "start":      h.get("start"),
+        "score":      round(h.get("_rankingScore", 0) or 0, 4),
+    }
+
+
+def _single_index_search(index_uid: str, field: str):
+    q, flt, mode, limit, reason = _search_params()
+    if not q:
+        return jsonify({"hits": [], "total": 0, "mode": mode})
+    query = _search_query(index_uid, field, q, flt, mode)
+    query["limit"] = limit
+    data, used = _multi_search([query], None, mode)
+    res = (data.get("results") or [{}])[0]
     hits = []
-    for h in data.get("hits", []):
-        hits.append({
-            "video_name": h.get("video_name"),
-            "video_path": h.get("video_path"),
-            "folder":     h.get("folder"),
-            "lang":       h.get("lang", "pt-BR"),
-            "timestamp":  h.get("timestamp"),
-            "start":      h.get("start"),
-            "text":       h.get("_formatted", {}).get("text", h.get("text")),
-        })
+    for h in res.get("hits", []):
+        item = _hit_common(h)
+        item[field] = h.get("_formatted", {}).get(field, h.get(field))
+        hits.append(item)
+    return jsonify({"hits": hits, "total": res.get("estimatedTotalHits", len(hits)), "mode": used,
+                    "mode_reason": reason or ("embedder_unavailable" if used != mode else None)})
 
-    return jsonify({"hits": hits, "total": data.get("estimatedTotalHits", len(hits))})
+
+@app.route("/api/search")
+@login_required
+def search():
+    return _single_index_search(INDEX_NAME, "text")
 
 
 @app.route("/api/search/scenes")
 @login_required
 def search_scenes():
-    q      = request.args.get("q", "").strip()
-    folder = request.args.get("folder", "").strip()
-    lang   = request.args.get("lang", "").strip()
-    limit  = int(request.args.get("limit", 50))
+    return _single_index_search(SCENES_INDEX, "description")
 
+
+@app.route("/api/search/all")
+@login_required
+def search_all():
+    """Busca geral: falas + cenas num único ranking (multi-search federado)."""
+    q, flt, mode, limit, reason = _search_params()
     if not q:
-        return jsonify({"hits": [], "total": 0})
-
-    body = {
-        "q": q,
-        "limit": limit,
-        "attributesToHighlight": ["description"],
-        "highlightPreTag": "<mark>",
-        "highlightPostTag": "</mark>",
-    }
-
-    filters = []
-    if folder:
-        filters.append(f'folder = "{_meili_escape(folder)}"')
-    if lang:
-        filters.append(f'lang = "{_meili_escape(lang)}"')
-    if filters:
-        body["filter"] = " AND ".join(filters)
-
-    r = requests.post(
-        f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
-        headers=HEADERS,
-        json=body,
-        timeout=10,
-    )
-    data = r.json()
-
+        return jsonify({"hits": [], "total": 0, "mode": mode})
+    queries = [
+        _search_query(INDEX_NAME, "text", q, flt, mode),
+        _search_query(SCENES_INDEX, "description", q, flt, mode),
+    ]
+    data, used = _multi_search(queries, limit, mode)
     hits = []
     for h in data.get("hits", []):
-        hits.append({
-            "video_name":  h.get("video_name"),
-            "video_path":  h.get("video_path"),
-            "folder":      h.get("folder"),
-            "lang":        h.get("lang", "pt-BR"),
-            "timestamp":   h.get("timestamp"),
-            "start":       h.get("start"),
-            "description": h.get("_formatted", {}).get("description", h.get("description")),
-        })
-
-    return jsonify({"hits": hits, "total": data.get("estimatedTotalHits", len(hits))})
+        is_scene = h.get("_federation", {}).get("indexUid") == SCENES_INDEX
+        field = "description" if is_scene else "text"
+        item = _hit_common(h)
+        item["type"] = "scene" if is_scene else "caption"
+        item["text"] = h.get("_formatted", {}).get(field, h.get(field))
+        hits.append(item)
+    return jsonify({"hits": hits, "total": data.get("estimatedTotalHits", len(hits)), "mode": used,
+                    "mode_reason": reason or ("embedder_unavailable" if used != mode else None)})
 
 
 @app.route("/api/folders")
@@ -638,6 +681,29 @@ def folders():
         if v.get("folder"):
             folders_set.add(v["folder"])
     return jsonify(sorted(folders_set))
+
+
+@app.route("/api/languages")
+@login_required
+def languages():
+    """Idiomas de conteúdo presentes no acervo (legendas + cenas), com contagem."""
+    counts: dict[str, int] = {}
+    for index_uid in (INDEX_NAME, SCENES_INDEX):
+        try:
+            r = requests.post(
+                f"{MEILI_URL}/indexes/{index_uid}/search",
+                headers=HEADERS,
+                json={"q": "", "limit": 0, "facets": ["lang"]},
+                timeout=10,
+            )
+            for code, n in (r.json().get("facetDistribution", {}).get("lang") or {}).items():
+                counts[code] = counts.get(code, 0) + n
+        except Exception:
+            pass
+    return jsonify([
+        {"code": code, "label": LANG_LABELS.get(code, code), "count": n}
+        for code, n in sorted(counts.items(), key=lambda kv: -kv[1])
+    ])
 
 
 @app.route("/api/stats")

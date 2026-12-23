@@ -41,6 +41,7 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         {"name": "folder", "in": "query", "schema": {"type": "string"}},
                         {"name": "lang", "in": "query", "schema": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                        {"name": "mode", "in": "query", "schema": {"type": "string", "enum": ["hybrid", "keyword", "semantic"], "default": "hybrid"}, "description": "hybrid = palavra-chave + semântica; semantic = só significado; keyword = só termos exatos"},
                     ],
                     "responses": {"200": {"description": "Lista de segmentos com timestamp e trecho destacado"}},
                 }
@@ -53,8 +54,28 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         {"name": "folder", "in": "query", "schema": {"type": "string"}},
                         {"name": "lang", "in": "query", "schema": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
                         {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                        {"name": "mode", "in": "query", "schema": {"type": "string", "enum": ["hybrid", "keyword", "semantic"], "default": "hybrid"}, "description": "hybrid = palavra-chave + semântica; semantic = só significado; keyword = só termos exatos"},
                     ],
                     "responses": {"200": {"description": "Lista de cenas com timestamp e descrição"}},
+                }
+            },
+            "/api/search/all": {
+                "get": {
+                    "summary": "Busca geral (falas + cenas) num ranking único, híbrida por padrão",
+                    "parameters": [
+                        {"name": "q", "in": "query", "required": True, "schema": {"type": "string"}},
+                        {"name": "folder", "in": "query", "schema": {"type": "string"}},
+                        {"name": "lang", "in": "query", "schema": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
+                        {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}},
+                        {"name": "mode", "in": "query", "schema": {"type": "string", "enum": ["hybrid", "keyword", "semantic"], "default": "hybrid"}, "description": "hybrid = palavra-chave + semântica; semantic = só significado; keyword = só termos exatos"},
+                    ],
+                    "responses": {"200": {"description": "Hits com type (caption|scene), text destacado, timestamp, score e o mode efetivamente usado"}},
+                }
+            },
+            "/api/languages": {
+                "get": {
+                    "summary": "Idiomas de conteúdo presentes no acervo (legendas + cenas), com contagem",
+                    "responses": {"200": {"description": "Lista [{code, label, count}] para o filtro de idioma"}},
                 }
             },
             "/api/videos": {

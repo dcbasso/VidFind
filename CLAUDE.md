@@ -39,6 +39,7 @@ ad-search/
    - `video_path`, `video_name`, `folder`
    - `srt_path`, `start`, `end`, `timestamp`
    - `text` (fala transcrita — campo de busca principal)
+   - `context` (segmento + vizinhos; só alimenta o embedding da busca semântica)
 
 ## API web (`web/app.py`)
 
@@ -47,7 +48,9 @@ ad-search/
 - `GET /api/config` — configuração injetável (`web/config.json`)
 - `GET /api/search?q=&folder=&limit=` — busca no Meilisearch, retorna hits com texto destacado (`<mark>`)
 - `GET /api/search/scenes?q=&folder=&limit=` — busca no índice de cenas
+- `GET /api/search/all?q=&folder=&limit=&mode=` — **busca geral** (falas + cenas, multi-search federado). `mode=hybrid|keyword|semantic` (padrão `hybrid`) também vale para os dois endpoints acima; cai para `keyword` se o embedder não estiver pronto
 - `GET /api/folders` — lista pastas únicas para o filtro de pasta
+- `GET /api/languages` — idiomas de conteúdo do acervo (facet `lang` de legendas + cenas) para o filtro de idioma
 - `GET /api/stats` — estatísticas do índice Meilisearch
 - `GET /api/system` — dados agregados para o diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço em disco)
 - `GET /api/videos` — lista vídeos únicos indexados com contagem de segmentos
@@ -122,6 +125,7 @@ docker compose up indexer
 - **Formatos suportados**: `.mp4`, `.MP4`, `.mov`, `.MOV` — definidos em `VIDEO_EXTS`.
 - **Timeout ffmpeg**: 5 minutos por vídeo. Timeout Whisper: 30 minutos por arquivo.
 - **Índice Meilisearch**: `videos` — atributos pesquisáveis: `text`, `video_name`, `folder`; filtráveis: `video_path`, `folder`, `lang`; ordenáveis: `start`.
+- **Busca semântica**: embedder `default` (fonte `ollama`, modelo `OLLAMA_EMBED_MODEL`) configurado pelo indexer em `videos` e `video_scenes`; o Meilisearch vetoriza sozinho (inclusive o acervo antigo — sem reprocessar). Requer Meilisearch ≥ v1.13 (compose usa v1.15); upgrade da v1.7 via `scripts/migrate-meili.sh`. Ver `docs/SEMANTIC-SEARCH.md`.
 
 ## Evolução v3.0 (Upload, Pipeline Persistente, Auth e API para Agentes IA)
 
