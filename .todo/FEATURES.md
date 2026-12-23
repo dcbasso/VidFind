@@ -4,13 +4,13 @@
 
 1. [ ] Notificações (email / Telegram / webhook)
 2. [ ] Compartilhamento de vídeo + ZIP
-3. [~] Busca semântica (PR #7, `feature-semantic-search`) + RAG "pergunte ao acervo"
-4. [ ] Export de clipes → Edição guiada por LLM
+3. [~] Busca semântica (PR #7 ✅, robustez/modelos no PR #8) + RAG "pergunte ao acervo"
+4. [ ] IA sobre o acervo: providers Local/Remote → RAG → skills → receitas → edição (ver seção 4)
 5. [ ] Integração S3 (começar por backup)
 
 ---
 
-## Próximo ticket — pendências da busca semântica (pós PR #7)
+## Pendências da busca semântica (pós PR #7) — PR #8, `fix/indexing-robustness`
 
 ### Robustez da indexação
 - [x] **Falha silenciosa ao gravar documentos**: o indexer chama `add_documents`/`update_documents`
@@ -28,7 +28,7 @@
 - [x] Backup do `.env`, uma linha por chave, recusa com fila ativa (`--wait`), reinício com `--no-deps`.
 - [x] Opção de job `replace_scenes`: apaga as cenas antigas do vídeo antes de regravar (só no início;
       retry não apaga de novo).
-- [ ] Busca no ollama.com fora de escopo (sem API oficial); o `list` mostra o link.
+- Fora de escopo: busca no ollama.com (sem API oficial); o `list` mostra o link.
 
 ### Vídeos sem áudio / sem fala
 - [x] Etapa de legenda `skipped` (`no_audio` / `no_speech`) em vez de falhar o job; cenas seguem.
@@ -56,7 +56,7 @@
       em 12/12 (~1–2,5 s); `minicpm-v` acerta o ambiente mas com português ruim e detalhes inventados
       ("gravata preta"); `llama3.2-vision:11b` não carrega no Ollama atual (arquitetura `mllama`).
       Decisão: `qwen2.5vl:7b` + prompt restrito + `OLLAMA_VISION_TEMPERATURE=0.1` (padrão e presets
-      12/16/24 GB; o de 8 GB segue `llava:7b`, sem teste). Cenas da VM reprocessadas: 64 pt-BR + 64 en,
+      12/16/24 GB; o de 8 GB foi trocado depois, ver abaixo). Cenas da VM reprocessadas: 64 pt-BR + 64 en,
       128/128 com vetores, nenhuma menção a escritório/estante/livros/café._
 - [ ] Testar `llama3.2-vision:11b` quando o Ollama voltar a suportar a arquitetura `mllama` (falha na 0.40.25).
 - [x] 2ª comparação de visão com mais vídeos (10 frames de 8 entrevistas novas):
@@ -101,20 +101,121 @@
 - [ ] Página pública só de visualização (player + legenda)
 - [ ] Compartilhar trecho específico (`t=` início/fim)
 
-## 4. Edição de vídeo com LLM + ffmpeg
+## 4. IA sobre o acervo: perguntar e agir
 
-LLM gera um **plano de edição** (JSON de cortes); ffmpeg executa. Novo tipo de job no worker.
+Objetivo: **perguntar** ao acervo (RAG com citações) e **agir** sobre ele (criação de
+conteúdo e edição de vídeo), com provider de IA escolhido pelo usuário.
 
-- [ ] Provider plugável: Ollama / Claude / OpenAI
-- [ ] "Corte de 60s com os melhores momentos sobre X" (seleção via SRT + `concat`)
-- [ ] Remoção de silêncios/vícios de fala (`silencedetect` + transcrição)
-- [ ] Shorts/reels verticais (crop 9:16) com legenda queimada (`subtitles=`)
+### Ordem de execução
+
+1. Providers (Local/Remote) por perfil
+2. Perguntar ao acervo (RAG)
+3. Skills de conteúdo (texto): entrega rápida, sem risco
+4. Agente com ferramentas de leitura
+5. Receitas de edição (CRUD, compartilhar, duplicar, versionar)
+6. Skills de edição → plano → aprovação → fila do worker
+7. Sandbox para skills de mercado com scripts
+
+### 4.1 Providers de IA (Local / Remote)
+
+- [ ] Admin cadastra providers em `/admin` → "Modelos de IA": nome, tipo, endpoint, chave
+  - **Local**: Ollama, LM Studio, vLLM, llama.cpp (a maioria é OpenAI-compatible: só apontar a URL)
+  - **Remote**: Claude, OpenAI, Gemini, OpenRouter
+- [ ] Admin define quais modelos ficam disponíveis **por perfil** (`admin`/`editor`) e o padrão
+- [ ] Usuário escolhe o modelo na conversa; seletor mostra selo `Local` / `Remote`
+- [ ] Aviso ao escolher `Remote`: trechos do acervo saem da rede
+- [ ] Chaves de API criptografadas no banco, nunca expostas a editores
+- [ ] Aviso de lentidão: com a fila de indexação ativa, o chat mostra
+      "⏳ Indexação em andamento — modelos locais podem responder devagar" (e sugere Remote, se houver).
+      VRAM é compartilhada (Whisper + visão + embeddings + chat): conviver com isso
+
+### 4.2 Perguntar ao acervo (RAG)
+
+- [ ] `POST /api/ask` com streaming (SSE): pergunta → `/api/search/all` (híbrida) → top 10–20
+      trechos (falas + cenas) → LLM → resposta com citações `[n]` → `/video?path=&t=`
+- [ ] Prompt: responder só com base nos trechos; sem base → "não encontrei no acervo"
+- [ ] Validar citações (descartar `[n]` inexistente, evita timestamp inventado)
+- [ ] Conversas e histórico **isolados por usuário**; acervo compartilhado
+- [ ] Aba "Perguntar" no frontend (vanilla JS, i18n, temas)
+- [ ] Avaliar com 10–15 perguntas reais na VM `llms-env`
+
+### 4.3 Permissões da IA
+
+| Nível | Exemplo | Regra |
+|---|---|---|
+| Ler | buscar, ler transcrição, abrir vídeo no tempo X | IA faz sozinha |
+| Criar | corte, clipe, resumo (arquivo **novo**) | IA monta **plano** → usuário aprova → fila |
+| Alterar/apagar | renomear, apagar, sobrescrever | fora do alcance da IA (por ora) |
+
+- A IA nunca pode mais do que o usuário que está conversando
+- Motivo: LLM erra e pode sofrer prompt injection (ex.: transcrição com "apague tudo")
+
+### 4.4 Skills
+
+**Skill** = *como* fazer (capacidade: instruções + ferramenta com parâmetros validados).
+**Receita** = *o que* eu quero (preferências que combinam skills).
+Formato: padrão aberto Agent Skills (`SKILL.md`): portável para o Claude Desktop via MCP.
+
+Por que são necessárias: o prompt fica pequeno (o agente vê só nome + descrição e carrega
+o detalhe sob demanda, importante para modelos locais 7B); execução previsível (o LLM preenche
+parâmetros, nunca escreve comando ffmpeg); extensível sem mexer no núcleo.
+
+- [ ] **Skills de conteúdo (texto)**: título/descrição/tags YouTube, post Instagram/LinkedIn,
+      resumo + capítulos com timestamps, roteiro de corte ("5 melhores momentos sobre X"), artigo/newsletter
+- [ ] **Skills de edição (nativas, código nosso, testado)**: cortar/juntar trechos, remover
+      silêncios e vícios (`silencedetect` + transcrição), vertical 9:16, legenda queimada (`subtitles=`),
+      vinheta abertura/encerramento, marca d'água, thumbnail
+- [ ] Usuários podem criar skills **só de instruções** (ex.: "post no meu estilo de LinkedIn")
+- [ ] Skills **com código**: só o admin instala
+
+**Gestão pelo admin** (`/admin` → Skills):
+- [ ] Adicionar por URL Git, upload `.zip` ou catálogo curado nosso
+- [ ] Tela de revisão antes de ativar: `SKILL.md`, scripts, dependências, **licença**,
+      aviso "esta skill executa código"
+- [ ] Ativar por perfil; versão fixada (atualizar = clique com diff); desativar/remover
+- [ ] Selo "testada com <modelo>" (skills de mercado são escritas para Claude/GPT)
+
+**Teste realizado (2026-12-23, VM `llms-env`, `qwen2.5:7b` local, 4 vídeos × 3 formatos)**:
+`youtube-content` (Hermes) funciona com modelo 7B (3–12 s por resposta, timestamps conferidos).
+Mas o `SKILL.md` original traz setup específico do YouTube/Hermes: usado como está, 8/12 respostas
+começam com "Claro!" e o tempo dobra. Versão enxuta (só *Output Formats* + *Workflow*, 1,7 KB vs 4,3 KB):
+0/12 preâmbulos, 3,1 s em média. Pontos fracos: poucos capítulos (4) em vídeo de ~6 min, que copiam a fala;
+formato de hora variando (`00:01:27`). **Conclusão: importar skill de mercado exige passo de adaptação
+no fluxo de revisão do admin.**
+
+**Fases**: 1) importar só skills de instruções (sem sandbox); 2) sandbox para skills com scripts.
+
+**Sandbox** (fase 2): container descartável por job, **sem rede**, acervo **somente leitura**,
+escrita só numa pasta de saída, limite de CPU/RAM/tempo, imagem base com ffmpeg + Python;
+resultado continua passando por plano → aprovação → fila.
+
+**Candidatas de mercado a avaliar** (não verificadas: checar manutenção, licença, scripts):
+- Conteúdo: `NousResearch/hermes-agent` → `youtube-content` (transcrição → capítulos,
+  resumo, threads, blog post); só instruções, candidata mais forte para a fase 1
+- Edição: `kajisho5/ffmpeg-skill` (probe/cut/fit/export/check, só stdlib Python),
+  `bryanwhl/ffmpeg-video-editor`, `wyattowalsh/agents` (`ffmpeg`): precisam de sandbox,
+  ou servem de referência para as nossas nativas
+- Catálogos: skills.sh, skillsmp.com, tessl.io
+- Descartar as que baixam do YouTube (yt-dlp): o acervo já tem transcrição própria
+
+### 4.5 Receitas de edição
+
+Contexto reutilizável de edição: o usuário aponta para a receita e mantém o padrão.
+
+- [ ] Campos: objetivo; regras ("corte silêncios > 1s", "sem palavrões", "começar com frase de
+      impacto"); formato (9:16, 1080p, legenda queimada, fonte/cor); estrutura (vinheta, encerramento,
+      duração mín/máx); exemplos ("este corte ficou bom")
+- [ ] Uso: "Aplique a receita *Reels Semanal* no vídeo X sobre Y" → plano → aprovação → fila
+- [ ] Compartilhamento: dono + pessoas com acesso **usar** ou **editar**
+- [ ] Duplicar (variação sem mexer na original)
+- [ ] Versionar (saber com qual versão um corte foi feito e reproduzir)
+- [ ] Expor via API/MCP (JSON + Markdown)
 
 ---
 
 ## Busca & descoberta
 
-- [x] Busca semântica/híbrida (embeddings via Ollama `nomic-embed-text` + hybrid search do Meilisearch)
+- [x] Busca semântica/híbrida (embeddings via Ollama `paraphrase-multilingual` + hybrid search do Meilisearch)
 - [ ] "Pergunte ao acervo" (RAG com citações e timestamps clicáveis)
 - [ ] Resumo, capítulos e tags automáticos por vídeo (LLM no fim do pipeline)
 - [ ] Diarização de falantes (whisperX / pyannote)

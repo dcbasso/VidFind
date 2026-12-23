@@ -84,6 +84,8 @@ services:
       ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       SEMANTIC_MIN_SCORE: "${SEMANTIC_MIN_SCORE:-0.72}"
+      OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
+      OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-}"
     volumes:
       - "${VIDEOS_PATH}:/videos"
       - srt_data:/srt:ro

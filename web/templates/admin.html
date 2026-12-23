@@ -49,6 +49,7 @@
       <button class="tab-btn" data-tab="inbox">Importar (Samba)</button>
       <button class="tab-btn" data-tab="keys">API Keys (Agentes IA)</button>
       <button class="tab-btn admin-only hidden" data-tab="users">Usuários</button>
+      <button class="tab-btn admin-only hidden" data-tab="ai">Modelos de IA</button>
       <button class="tab-btn admin-only hidden" data-tab="settings">Configurações Globais</button>
     </div>
 
@@ -194,6 +195,28 @@
       </table>
     </div>
 
+    <!-- TAB: Modelos de IA (Admin only) -->
+    <div id="pane-ai" class="card hidden">
+      <div class="section-title">Modelos de IA</div>
+      <p class="muted" style="margin-bottom:14px">
+        Aponte para um servidor de IA <b>local</b> (Ollama, LM Studio, vLLM, llama.cpp) e escolha quais modelos
+        cada perfil pode usar. Provedores remotos (Claude, OpenAI, Gemini) virão em seguida.
+      </p>
+      <form id="ai-provider-form" class="grid-2" style="margin-bottom:18px">
+        <div class="field"><label>Nome</label><input class="input" id="ai-p-name" required placeholder="ex: Ollama (GPU)"></div>
+        <div class="field"><label>Tipo</label>
+          <select class="select" id="ai-p-type">
+            <option value="ollama">Ollama</option>
+            <option value="openai_compat">OpenAI-compatível (LM Studio, vLLM, llama.cpp)</option>
+          </select>
+        </div>
+        <div class="field"><label>URL do servidor</label>
+          <input class="input" id="ai-p-url" required placeholder="http://ollama:11434  ou  http://host:1234/v1"></div>
+        <div class="field" style="align-self:end"><button class="btn btn-primary" type="submit">Adicionar provedor</button></div>
+      </form>
+      <div id="ai-providers"></div>
+    </div>
+
     <!-- TAB: Settings (Admin only) -->
     <div id="pane-settings" class="card hidden">
       <div class="section-title">Configurações Globais</div>
@@ -277,13 +300,14 @@
       btn.addEventListener("click", () => {
         activeTab = btn.dataset.tab;
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-        ["queue", "inbox", "keys", "users", "settings"].forEach(t => {
+        ["queue", "inbox", "keys", "users", "ai", "settings"].forEach(t => {
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
         if (activeTab === "inbox") loadInbox();
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();
+        if (activeTab === "ai") loadAI();
         if (activeTab === "settings") loadSettings();
       });
     });
@@ -494,6 +518,101 @@
         body: JSON.stringify({ active }),
       });
       loadUsers();
+    }
+
+    // Modelos de IA (Admin)
+    const aiJson = (method, url, body) => fetch(url, {
+      method, headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    async function loadAI() {
+      const data = await fetch("/api/ai/providers").then(r => r.json());
+      const box = document.getElementById("ai-providers");
+      const provs = data.providers || [];
+      if (!provs.length) { box.innerHTML = '<div class="muted">Nenhum provedor configurado.</div>'; return; }
+      box.innerHTML = provs.map(p => `
+        <div class="card" style="margin-bottom:14px">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <div>
+              <b>${esc(p.name)}</b>
+              <span class="badge">${p.kind === "local" ? "Local" : "Remote"}</span>
+              <span class="badge">${esc(p.api_type)}</span>
+              <span class="muted">${esc(p.base_url)}</span>
+            </div>
+            <div>
+              <button class="btn btn-sm" onclick="aiToggleProvider(${p.id}, ${!p.enabled})">${p.enabled ? "Desativar" : "Ativar"}</button>
+              <button class="btn btn-sm" onclick="aiDiscover(${p.id})">Buscar modelos</button>
+              <button class="btn btn-sm" onclick="aiDeleteProvider(${p.id})">Remover</button>
+            </div>
+          </div>
+          <div id="ai-discover-${p.id}" class="chip-group" style="margin:10px 0"></div>
+          <table class="table">
+            <thead><tr><th>Modelo</th><th>Rótulo</th><th>Perfis</th><th>Padrão</th><th>Ativo</th><th></th></tr></thead>
+            <tbody>${(p.models || []).map(m => `
+              <tr>
+                <td>${esc(m.model)}</td>
+                <td>${esc(m.label)}</td>
+                <td>
+                  <label class="chip"><input type="checkbox" ${m.roles.includes("admin") ? "checked" : ""} onchange="aiRoles(${m.id}, this)" data-role="admin"> admin</label>
+                  <label class="chip"><input type="checkbox" ${m.roles.includes("editor") ? "checked" : ""} onchange="aiRoles(${m.id}, this)" data-role="editor"> editor</label>
+                </td>
+                <td>${m.is_default ? '<span class="badge badge-completed">Padrão</span>' : `<button class="btn btn-sm" onclick="aiDefault(${m.id})">Tornar padrão</button>`}</td>
+                <td><input type="checkbox" ${m.enabled ? "checked" : ""} onchange="aiModelEnabled(${m.id}, this.checked)"></td>
+                <td>
+                  <button class="btn btn-sm" onclick="aiTest(${m.id}, this)">Testar</button>
+                  <button class="btn btn-sm" onclick="aiDeleteModel(${m.id})">Remover</button>
+                </td>
+              </tr>`).join("") || '<tr><td colspan="6" class="muted">Nenhum modelo adicionado. Use "Buscar modelos".</td></tr>'}
+            </tbody>
+          </table>
+        </div>`).join("");
+    }
+    document.getElementById("ai-provider-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await aiJson("POST", "/api/ai/providers", {
+        name: document.getElementById("ai-p-name").value.trim(),
+        api_type: document.getElementById("ai-p-type").value,
+        base_url: document.getElementById("ai-p-url").value.trim(),
+      });
+      if (r.status === 409) { flash("Já existe um provedor com esse nome.", true); return; }
+      if (!r.ok) { flash("Dados do provedor inválidos (a URL deve começar com http:// ou https://).", true); return; }
+      e.target.reset(); flash("Provedor adicionado.", false); loadAI();
+    });
+    async function aiToggleProvider(id, enabled) { await aiJson("PATCH", `/api/ai/providers/${id}`, { enabled }); loadAI(); }
+    async function aiDeleteProvider(id) {
+      if (!confirm("Remover o provedor e todos os seus modelos?")) return;
+      await aiJson("DELETE", `/api/ai/providers/${id}`); loadAI();
+    }
+    async function aiDiscover(id) {
+      const box = document.getElementById("ai-discover-" + id);
+      box.textContent = "Consultando servidor…";
+      const r = await aiJson("POST", `/api/ai/providers/${id}/discover`);
+      const d = await r.json();
+      if (!r.ok) { box.innerHTML = ""; flash("Servidor inacessível: " + (d.detail || ""), true); return; }
+      box.innerHTML = d.models.length
+        ? d.models.map(m => `<button class="chip" onclick="aiAddModel(${id}, this.dataset.m)" data-m="${esc(m)}">+ ${esc(m)}</button>`).join("")
+        : '<span class="muted">O servidor não listou modelos.</span>';
+    }
+    async function aiAddModel(pid, model) {
+      const r = await aiJson("POST", `/api/ai/providers/${pid}/models`, { model });
+      if (r.status === 409) flash("Esse modelo já foi adicionado.", true);
+      loadAI();
+    }
+    async function aiRoles(id, el) {
+      const tr = el.closest("td");
+      const roles = [...tr.querySelectorAll("input[data-role]")].filter(i => i.checked).map(i => i.dataset.role);
+      await aiJson("PATCH", `/api/ai/models/${id}`, { roles });
+    }
+    async function aiDefault(id) { await aiJson("PATCH", `/api/ai/models/${id}`, { is_default: true }); loadAI(); }
+    async function aiModelEnabled(id, enabled) { await aiJson("PATCH", `/api/ai/models/${id}`, { enabled }); }
+    async function aiDeleteModel(id) { await aiJson("DELETE", `/api/ai/models/${id}`); loadAI(); }
+    async function aiTest(id, btn) {
+      btn.disabled = true; btn.textContent = "Testando…";
+      const r = await aiJson("POST", `/api/ai/models/${id}/test`);
+      const d = await r.json();
+      btn.disabled = false; btn.textContent = "Testar";
+      if (d.ok) flash(`OK em ${d.seconds}s — resposta: ${d.reply}`, false);
+      else flash("Falhou: " + (d.error || "erro desconhecido"), true);
     }
 
     // Settings (Admin)

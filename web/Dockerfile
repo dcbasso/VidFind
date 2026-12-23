@@ -5,11 +5,12 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir flask requests
+RUN pip install --no-cache-dir flask requests litellm
 
 COPY shared/ shared/
 COPY web/app.py .
 COPY web/auth.py .
+COPY web/ai_routes.py .
 COPY web/openapi.py .
 COPY web/config.json .
 COPY web/templates/ templates/

@@ -203,6 +203,28 @@ CREATE INDEX IF NOT EXISTS idx_jobs_video_id ON jobs(video_id);
 CREATE INDEX IF NOT EXISTS idx_job_steps_job_id ON job_steps(job_id, step_order ASC);
 CREATE INDEX IF NOT EXISTS idx_videos_play_path ON videos(play_path);
 CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+
+CREATE TABLE IF NOT EXISTS ai_providers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind TEXT NOT NULL DEFAULT 'local' CHECK(kind IN ('local', 'remote')),
+    api_type TEXT NOT NULL CHECK(api_type IN ('ollama', 'openai_compat')),
+    base_url TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ai_models (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id INTEGER NOT NULL REFERENCES ai_providers(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    label TEXT NOT NULL,
+    roles TEXT NOT NULL DEFAULT 'admin,editor',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    UNIQUE(provider_id, model)
+);
 """
 
 
@@ -533,6 +555,218 @@ def set_setting(key: str, value: str, db_path: str | None = None) -> None:
         )
     finally:
         conn.close()
+
+
+# ── AI providers & models ─────────────────────────────────────────────────────
+
+AI_API_TYPES = ("ollama", "openai_compat")   # remotos (Claude/OpenAI/Gemini) entram depois
+AI_ROLES = ("admin", "editor")
+
+
+def _provider_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["enabled"] = bool(d["enabled"])
+    return d
+
+
+def _model_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["enabled"] = bool(d["enabled"])
+    d["is_default"] = bool(d["is_default"])
+    d["roles"] = [r for r in (d.get("roles") or "").split(",") if r]
+    return d
+
+
+def _clean_roles(roles) -> str:
+    if isinstance(roles, str):
+        roles = roles.split(",")
+    clean = [r.strip() for r in (roles or []) if r.strip() in AI_ROLES]
+    return ",".join(dict.fromkeys(clean))
+
+
+def create_ai_provider(name: str, api_type: str, base_url: str, kind: str = "local",
+                       db_path: str | None = None) -> dict:
+    if api_type not in AI_API_TYPES:
+        raise ValueError("api_type inválido")
+    if kind not in ("local", "remote"):
+        raise ValueError("kind inválido")
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_providers (name, kind, api_type, base_url, enabled, created_at) "
+            "VALUES (?, ?, ?, ?, 1, ?)",
+            (name.strip(), kind, api_type, base_url.strip().rstrip("/"), utc_now()),
+        )
+        row = conn.execute("SELECT * FROM ai_providers WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _provider_dict(row)
+    finally:
+        conn.close()
+
+
+def get_ai_provider(provider_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM ai_providers WHERE id = ?", (provider_id,)).fetchone()
+        return _provider_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_ai_providers(db_path: str | None = None) -> list[dict]:
+    """Provedores com seus modelos aninhados (visão do admin)."""
+    conn = get_db(db_path)
+    try:
+        out = []
+        for p in conn.execute("SELECT * FROM ai_providers ORDER BY id").fetchall():
+            d = _provider_dict(p)
+            d["models"] = [
+                _model_dict(m) for m in conn.execute(
+                    "SELECT * FROM ai_models WHERE provider_id = ? ORDER BY id", (p["id"],)
+                ).fetchall()
+            ]
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def update_ai_provider(provider_id: int, name: str | None = None, base_url: str | None = None,
+                       enabled: bool | None = None, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        sets, args = [], []
+        if name is not None:
+            sets.append("name = ?"); args.append(name.strip())
+        if base_url is not None:
+            sets.append("base_url = ?"); args.append(base_url.strip().rstrip("/"))
+        if enabled is not None:
+            sets.append("enabled = ?"); args.append(1 if enabled else 0)
+        if sets:
+            conn.execute(f"UPDATE ai_providers SET {', '.join(sets)} WHERE id = ?", (*args, provider_id))
+        row = conn.execute("SELECT * FROM ai_providers WHERE id = ?", (provider_id,)).fetchone()
+        return _provider_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def delete_ai_provider(provider_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM ai_providers WHERE id = ?", (provider_id,))
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def add_ai_model(provider_id: int, model: str, label: str | None = None,
+                 roles=("admin", "editor"), is_default: bool = False,
+                 db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        if is_default:
+            conn.execute("UPDATE ai_models SET is_default = 0")
+        has_any = conn.execute("SELECT 1 FROM ai_models LIMIT 1").fetchone()
+        cur = conn.execute(
+            "INSERT INTO ai_models (provider_id, model, label, roles, is_default, enabled, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?)",
+            (provider_id, model.strip(), (label or model).strip(), _clean_roles(roles),
+             1 if (is_default or not has_any) else 0, utc_now()),
+        )
+        return _model_dict(conn.execute("SELECT * FROM ai_models WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
+        conn.close()
+
+
+def get_ai_model(model_id: int, db_path: str | None = None) -> dict | None:
+    """Modelo + dados do provedor (prefixo `provider_`), para executar uma chamada."""
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            """SELECT m.*, p.name AS provider_name, p.kind AS provider_kind,
+                      p.api_type AS provider_api_type, p.base_url AS provider_base_url,
+                      p.enabled AS provider_enabled
+               FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id WHERE m.id = ?""",
+            (model_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = _model_dict(row)
+        d["provider_enabled"] = bool(row["provider_enabled"])
+        return d
+    finally:
+        conn.close()
+
+
+def update_ai_model(model_id: int, label: str | None = None, roles=None,
+                    is_default: bool | None = None, enabled: bool | None = None,
+                    db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        sets, args = [], []
+        if label is not None:
+            sets.append("label = ?"); args.append(label.strip())
+        if roles is not None:
+            sets.append("roles = ?"); args.append(_clean_roles(roles))
+        if enabled is not None:
+            sets.append("enabled = ?"); args.append(1 if enabled else 0)
+        if is_default:
+            conn.execute("UPDATE ai_models SET is_default = 0")
+            sets.append("is_default = 1")
+        elif is_default is False:
+            sets.append("is_default = 0")
+        if sets:
+            conn.execute(f"UPDATE ai_models SET {', '.join(sets)} WHERE id = ?", (*args, model_id))
+        row = conn.execute("SELECT * FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+        return _model_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def delete_ai_model(model_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM ai_models WHERE id = ?", (model_id,)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_ai_models_for_role(role: str, db_path: str | None = None) -> list[dict]:
+    """Modelos que um perfil pode usar (modelo e provedor ativos). Padrão primeiro."""
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            """SELECT m.id, m.model, m.label, m.roles, m.is_default,
+                      p.name AS provider, p.kind
+               FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+               WHERE m.enabled = 1 AND p.enabled = 1
+               ORDER BY m.is_default DESC, p.id, m.id"""
+        ).fetchall()
+        out = []
+        for r in rows:
+            roles = [x for x in r["roles"].split(",") if x]
+            if role in roles:
+                out.append({"id": r["id"], "model": r["model"], "label": r["label"],
+                            "provider": r["provider"], "kind": r["kind"],
+                            "is_default": bool(r["is_default"])})
+        return out
+    finally:
+        conn.close()
+
+
+def ensure_default_ai_provider(base_url: str, default_model: str = "",
+                               db_path: str | None = None) -> None:
+    """Primeira subida: aponta para o Ollama do compose (só se não houver provedor)."""
+    if not base_url:
+        return
+    conn = get_db(db_path)
+    try:
+        if conn.execute("SELECT 1 FROM ai_providers LIMIT 1").fetchone():
+            return
+    finally:
+        conn.close()
+    prov = create_ai_provider("Ollama (local)", "ollama", base_url, "local", db_path)
+    if default_model:
+        add_ai_model(prov["id"], default_model, default_model, is_default=True, db_path=db_path)
 
 
 # ── Videos catalog ────────────────────────────────────────────────────────────
