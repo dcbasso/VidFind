@@ -185,6 +185,12 @@ no fluxo de revisão do admin.**
 
 **Fases**: 1) importar só skills de instruções (sem sandbox); 2) sandbox para skills com scripts.
 
+**Status (passo 4, branch `feature/ai-assistant`)**: fase 1 implementada: importar (URL https / .zip / texto) → revisar no admin
+(botão *Sugerir versão enxuta*) → ativar por perfil → executar na aba Perguntar sobre um vídeo. Skill com scripts é importada
+mas bloqueada. Teste real com `youtube-content` + `qwen2.5:7b`: capítulos cobrindo o vídeo todo (13 em ~6 min), marcas coerentes.
+Aprendizado: dar a transcrição em `[mm:ss]` (não `hh:mm:ss`) acabou com timestamps inventados. Ainda falta: selo "testada com <modelo>",
+versão fixada/diff ao atualizar, skills criadas por usuários, catálogo curado.
+
 **Sandbox** (fase 2): container descartável por job, **sem rede**, acervo **somente leitura**,
 escrita só numa pasta de saída, limite de CPU/RAM/tempo, imagem base com ffmpeg + Python;
 resultado continua passando por plano → aprovação → fila.

@@ -10,6 +10,8 @@ de chaves. O LiteLLM é importado sob demanda para não pesar no boot do `web`.
 
 from __future__ import annotations
 
+import os
+
 import requests
 
 DISCOVER_TIMEOUT = 8
@@ -35,6 +37,9 @@ def completion_kwargs(provider: dict, model: str, messages: list[dict],
         "stream": stream,
         "timeout": DEFAULT_CHAT_TIMEOUT,
     }
+    if provider["api_type"] == "ollama":
+        # O Ollama corta o prompt em 4k tokens por padrão, em silêncio: transcrições e trechos somem.
+        kw["num_ctx"] = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
     if provider["api_type"] == "openai_compat":
         kw["api_key"] = "not-needed"   # endpoints locais ignoram a chave, mas o cliente exige uma
     kw.update(extra)

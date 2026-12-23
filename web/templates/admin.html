@@ -50,6 +50,7 @@
       <button class="tab-btn" data-tab="keys">API Keys (Agentes IA)</button>
       <button class="tab-btn admin-only hidden" data-tab="users">Usuários</button>
       <button class="tab-btn admin-only hidden" data-tab="ai">Modelos de IA</button>
+      <button class="tab-btn admin-only hidden" data-tab="skills">Skills</button>
       <button class="tab-btn admin-only hidden" data-tab="settings">Configurações Globais</button>
     </div>
 
@@ -217,6 +218,30 @@
       <div id="ai-providers"></div>
     </div>
 
+    <!-- TAB: Skills (Admin only) -->
+    <div id="pane-skills" class="card hidden">
+      <div class="section-title">Skills de conteúdo</div>
+      <p class="muted" style="margin-bottom:14px">
+        Importe skills no formato <code>SKILL.md</code> (resumo, capítulos, posts…). O texto da skill vira a instrução enviada
+        ao modelo junto com a transcrição do vídeo, então <b>revise e enxugue antes de ativar</b>: skills de mercado trazem
+        passos de instalação de outras plataformas que atrapalham modelos locais. Por ora só skills de <b>instruções</b>;
+        as que trazem scripts ficam bloqueadas até existir sandbox.
+      </p>
+      <form id="skill-import-form" style="margin-bottom:18px">
+        <div class="grid-2">
+          <div class="field"><label>URL do SKILL.md (https; aceita link do GitHub)</label>
+            <input class="input" id="skill-url" placeholder="https://github.com/org/repo/blob/main/skill/SKILL.md"></div>
+          <div class="field"><label>ou arquivo .zip da skill</label>
+            <input class="input" id="skill-file" type="file" accept=".zip"></div>
+        </div>
+        <div class="field"><label>ou cole o conteúdo do SKILL.md</label>
+          <textarea class="input" id="skill-text" rows="5" placeholder="---&#10;name: minha-skill&#10;description: ...&#10;---&#10;Instruções…"></textarea></div>
+        <button class="btn btn-primary" type="submit">Importar (fica pendente de revisão)</button>
+      </form>
+      <div id="skills-list"></div>
+      <div id="skill-editor"></div>
+    </div>
+
     <!-- TAB: Settings (Admin only) -->
     <div id="pane-settings" class="card hidden">
       <div class="section-title">Configurações Globais</div>
@@ -300,7 +325,7 @@
       btn.addEventListener("click", () => {
         activeTab = btn.dataset.tab;
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-        ["queue", "inbox", "keys", "users", "ai", "settings"].forEach(t => {
+        ["queue", "inbox", "keys", "users", "ai", "skills", "settings"].forEach(t => {
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
@@ -308,6 +333,7 @@
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();
         if (activeTab === "ai") loadAI();
+        if (activeTab === "skills") loadSkills();
         if (activeTab === "settings") loadSettings();
       });
     });
@@ -613,6 +639,84 @@
       btn.disabled = false; btn.textContent = "Testar";
       if (d.ok) flash(`OK em ${d.seconds}s — resposta: ${d.reply}`, false);
       else flash("Falhou: " + (d.error || "erro desconhecido"), true);
+    }
+
+    // Skills (Admin)
+    const SKILL_STATUS = { pending: "Pendente de revisão", active: "Ativa", disabled: "Desativada" };
+    async function loadSkills() {
+      const data = await fetch("/api/skills/all").then(r => r.json());
+      const box = document.getElementById("skills-list");
+      const list = data.skills || [];
+      if (!list.length) { box.innerHTML = '<div class="muted">Nenhuma skill importada.</div>'; return; }
+      box.innerHTML = `<table class="table"><thead><tr><th>Nome</th><th>Descrição</th><th>Licença</th><th>Estado</th><th></th></tr></thead><tbody>` +
+        list.map(s => `<tr>
+          <td><b>${esc(s.name)}</b></td>
+          <td>${esc((s.description || "").slice(0, 140))}</td>
+          <td>${esc(s.license || "—")}</td>
+          <td>${s.has_scripts ? '<span class="badge badge-failed">Tem scripts — bloqueada</span> ' : ""}<span class="badge ${s.status === "active" ? "badge-completed" : ""}">${SKILL_STATUS[s.status]}</span></td>
+          <td><button class="btn btn-sm" onclick="skillEdit(${s.id})">Revisar</button>
+              <button class="btn btn-sm" onclick="skillDelete(${s.id})">Remover</button></td></tr>`).join("") + `</tbody></table>`;
+    }
+    document.getElementById("skill-import-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = document.getElementById("skill-url").value.trim();
+      const file = document.getElementById("skill-file").files[0];
+      const text = document.getElementById("skill-text").value.trim();
+      let r;
+      if (file) { const fd = new FormData(); fd.append("file", file); r = await fetch("/api/skills/import", { method: "POST", body: fd }); }
+      else if (url) r = await aiJson("POST", "/api/skills/import", { url });
+      else if (text) r = await aiJson("POST", "/api/skills/import", { text });
+      else { flash("Informe uma URL, um .zip ou cole o SKILL.md.", true); return; }
+      const d = await r.json();
+      if (r.status === 409) { flash("Já existe uma skill com esse nome.", true); return; }
+      if (!r.ok) { flash("Não foi possível importar: " + (d.detail || d.error), true); return; }
+      e.target.reset(); flash("Skill importada. Revise antes de ativar.", false);
+      await loadSkills(); skillEdit(d.skill.id);
+    });
+    async function skillEdit(id) {
+      const s = (await fetch("/api/skills/" + id).then(r => r.json())).skill;
+      const ed = document.getElementById("skill-editor");
+      ed.innerHTML = `<div class="card" style="margin-top:14px">
+        <div class="section-title">Revisar: ${esc(s.name)}</div>
+        ${s.has_scripts ? '<p class="muted" style="color:var(--color-accent-2)">Esta skill traz scripts (' + esc(s.files.filter(f => /\.(py|sh|js|ts|rb|pl)$/i.test(f) || f.startsWith("scripts/")).join(", ")) + '). Não pode ser ativada até existir sandbox.</p>' : ""}
+        <div class="field"><label>Descrição</label><input class="input" id="sk-desc" value="${esc(s.description)}"></div>
+        <div class="field"><label>Instruções enviadas ao modelo (edite à vontade)</label>
+          <textarea class="input" id="sk-body" rows="16" style="font-family:monospace;font-size:12px">${esc(s.body)}</textarea></div>
+        <div class="field"><label>Perfis</label>
+          <label class="chip"><input type="checkbox" class="sk-role" value="admin" ${s.roles.includes("admin") ? "checked" : ""}> admin</label>
+          <label class="chip"><input type="checkbox" class="sk-role" value="editor" ${s.roles.includes("editor") ? "checked" : ""}> editor</label></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" onclick="skillSuggest(${s.id})">Sugerir versão enxuta</button>
+          <button class="btn btn-sm" onclick="skillSave(${s.id}, null)">Salvar</button>
+          ${s.status === "active"
+            ? `<button class="btn btn-sm" onclick="skillSave(${s.id}, 'disabled')">Desativar</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="skillSave(${s.id}, 'active')" ${s.has_scripts ? "disabled" : ""}>Salvar e ativar</button>`}
+          <button class="btn btn-sm" onclick="document.getElementById('skill-editor').innerHTML=''">Fechar</button>
+        </div></div>`;
+      ed.scrollIntoView({ behavior: "smooth" });
+    }
+    async function skillSuggest(id) {
+      const d = await aiJson("POST", `/api/skills/${id}/suggest`).then(r => r.json());
+      document.getElementById("sk-body").value = d.body;
+      flash("Sugestão aplicada no campo. Revise e salve.", false);
+    }
+    async function skillSave(id, status) {
+      const body = {
+        description: document.getElementById("sk-desc").value,
+        body: document.getElementById("sk-body").value,
+        roles: [...document.querySelectorAll(".sk-role")].filter(i => i.checked).map(i => i.value),
+      };
+      if (status) body.status = status;
+      const r = await aiJson("PATCH", `/api/skills/${id}`, body);
+      if (r.status === 409) { flash("Skill com scripts não pode ser ativada (precisa de sandbox).", true); return; }
+      if (!r.ok) { flash("Não foi possível salvar.", true); return; }
+      flash(status === "active" ? "Skill ativada." : "Skill salva.", false);
+      await loadSkills(); skillEdit(id);
+    }
+    async function skillDelete(id) {
+      if (!confirm("Remover esta skill?")) return;
+      await aiJson("DELETE", "/api/skills/" + id);
+      document.getElementById("skill-editor").innerHTML = ""; loadSkills();
     }
 
     // Settings (Admin)

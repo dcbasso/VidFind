@@ -245,6 +245,23 @@ CREATE TABLE IF NOT EXISTS ai_messages (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, id);
+
+CREATE TABLE IF NOT EXISTS ai_skills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    license TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'paste',
+    source_url TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    original_body TEXT NOT NULL,
+    has_scripts INTEGER NOT NULL DEFAULT 0,
+    files TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','disabled')),
+    roles TEXT NOT NULL DEFAULT 'admin,editor',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -860,6 +877,89 @@ def delete_ai_conversation(conv_id: int, user_id: int, db_path: str | None = Non
     try:
         cur = conn.execute("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?", (conv_id, user_id))
         return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+# ── AI skills (instruções importadas; execução em shared/skills.py) ───────────
+
+def _skill_dict(row: sqlite3.Row, full: bool = False) -> dict:
+    d = dict(row)
+    d["has_scripts"] = bool(d["has_scripts"])
+    d["files"] = json.loads(d.get("files") or "[]")
+    d["roles"] = [r for r in (d.get("roles") or "").split(",") if r]
+    if not full:
+        d.pop("original_body", None)
+    return d
+
+
+def create_ai_skill(name: str, description: str, body: str, license: str = "", source: str = "paste",
+                    source_url: str = "", has_scripts: bool = False, files: list | None = None,
+                    db_path: str | None = None) -> dict:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_skills (name, description, license, source, source_url, body, original_body, "
+            "has_scripts, files, status, roles, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'admin,editor', ?, ?)",
+            (name, description, license, source, source_url, body, body, int(has_scripts),
+             json.dumps(files or []), now, now),
+        )
+        row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _skill_dict(row, full=True)
+    finally:
+        conn.close()
+
+
+def get_ai_skill(skill_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (skill_id,)).fetchone()
+        return _skill_dict(row, full=True) if row else None
+    finally:
+        conn.close()
+
+
+def list_ai_skills(role: str | None = None, db_path: str | None = None) -> list[dict]:
+    """Sem `role`: todas (admin). Com `role`: só as ativas liberadas para o perfil."""
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM ai_skills ORDER BY name").fetchall()
+        out = [_skill_dict(r) for r in rows]
+        if role is not None:
+            out = [s for s in out if s["status"] == "active" and role in s["roles"]]
+        return out
+    finally:
+        conn.close()
+
+
+def update_ai_skill(skill_id: int, description: str | None = None, body: str | None = None,
+                    roles=None, status: str | None = None, db_path: str | None = None) -> dict | None:
+    sets, args = [], []
+    if description is not None:
+        sets.append("description = ?"); args.append(description)
+    if body is not None:
+        sets.append("body = ?"); args.append(body)
+    if roles is not None:
+        sets.append("roles = ?"); args.append(_clean_roles(roles))
+    if status is not None:
+        sets.append("status = ?"); args.append(status)
+    conn = get_db(db_path)
+    try:
+        if sets:
+            sets.append("updated_at = ?"); args.append(utc_now())
+            conn.execute(f"UPDATE ai_skills SET {', '.join(sets)} WHERE id = ?", (*args, skill_id))
+        row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (skill_id,)).fetchone()
+        return _skill_dict(row, full=True) if row else None
+    finally:
+        conn.close()
+
+
+def delete_ai_skill(skill_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM ai_skills WHERE id = ?", (skill_id,)).rowcount > 0
     finally:
         conn.close()
 
