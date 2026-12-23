@@ -51,7 +51,9 @@ services:
       WHISPER_URL: http://whisper-worker:9000
       SRT_OUTPUT_PATH: /srt
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
-      OLLAMA_MODEL: "${OLLAMA_MODEL:-llava:13b}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen2.5vl:7b}"
+      OLLAMA_VISION_TEMPERATURE: "${OLLAMA_VISION_TEMPERATURE:-0.1}"
+      WHISPER_VAD: "${WHISPER_VAD:-true}"
       OLLAMA_TRANSLATE_MODEL: "${OLLAMA_TRANSLATE_MODEL:-}"
       OLLAMA_EMBED_MODEL: "${OLLAMA_EMBED_MODEL-paraphrase-multilingual}"
       EMBED_CONTEXT_MIN_CHARS: "${EMBED_CONTEXT_MIN_CHARS:-200}"

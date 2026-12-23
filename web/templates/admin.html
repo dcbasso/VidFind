@@ -307,7 +307,10 @@
         const canRetry = ["failed", "canceled"].includes(j.status);
         const prioLabel = j.priority >= 8 ? "Alta" : j.priority <= 2 ? "Baixa" : "Normal";
         const stepsHtml = (j.steps || []).map(s => {
-          const ckpt = s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
+          const reason = (s.checkpoint || {}).reason;
+          const ckpt = reason === "no_audio" ? ` — ${t("job.stepNoAudio")}`
+            : reason === "no_speech" ? ` — ${t("job.stepNoSpeech")}`
+            : s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
           return `<div class="step-item">
             <span>${esc(s.label)}${ckpt}</span>
             <div class="progress-track"><div class="progress-fill" style="width:${s.progress_pct || 0}%"></div></div>

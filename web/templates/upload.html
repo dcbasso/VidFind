@@ -127,6 +127,7 @@
             <label class="chip"><input type="checkbox" id="opt-subs" checked> Gerar Legendas (Whisper)</label>
             <label class="chip"><input type="checkbox" id="opt-scenes" checked> Descrever Cenas (Ollama)</label>
           </div>
+          <p id="no-audio-msg" class="muted hidden" style="margin-top:6px"></p>
         </div>
         <div class="field">
           <label for="interval-slider">Intervalo de análise de cenas (2s a 10s)</label>
@@ -340,6 +341,18 @@
         lbl.innerHTML = `<input type="checkbox" value="${tok}" ${checked ? "checked" : ""}> ${tok.toUpperCase()}`;
         group.appendChild(lbl);
       });
+
+      // Vídeo mudo: legenda não faz sentido; avisa e desmarca (cenas seguem).
+      const subs = document.getElementById("opt-subs");
+      const noAudioMsg = document.getElementById("no-audio-msg");
+      if (data.probe && !probe.audio) {
+        subs.checked = false;
+        noAudioMsg.textContent = t("upload.noAudio");
+        noAudioMsg.classList.remove("hidden");
+      } else {
+        subs.checked = true;
+        noAudioMsg.classList.add("hidden");
+      }
 
       document.getElementById("step-options").classList.remove("hidden");
       updateFrameEstimate();

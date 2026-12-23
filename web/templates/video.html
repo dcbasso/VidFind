@@ -595,7 +595,7 @@
       .then(r => r.json())
       .then(data => {
         if (!data.segments || data.segments.length === 0) {
-          pane.innerHTML = `<div class="state-msg"><p>${t("video.noSubtitle")}</p></div>`;
+          pane.innerHTML = `<div class="state-msg"><p>${t(data.no_audio ? "video.noAudio" : "video.noSubtitle")}</p></div>`;
           return;
         }
         // Update video name from first segment's video_path-derived info
@@ -815,7 +815,7 @@
       .then(data => {
         const pane = document.getElementById("pane-subtitles");
         if (!data.segments || !data.segments.length) {
-          pane.innerHTML = `<div class="state-msg"><p>${t("video.noSubtitle")}</p></div>`;
+          pane.innerHTML = `<div class="state-msg"><p>${t(data.no_audio ? "video.noAudio" : "video.noSubtitle")}</p></div>`;
           return;
         }
         pane.innerHTML = data.segments.map(seg =>

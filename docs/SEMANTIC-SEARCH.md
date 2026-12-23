@@ -48,6 +48,25 @@ legendas existentes e remove cenas gravadas com recusa do modelo de visão
 reenviado uma vez com instrução explícita e, se a recusa persistir, a cena é
 ignorada; na tradução, a recusa é descartada e o texto original é mantido.
 
+## Gravação no índice e Ollama indisponível
+
+Com o embedder configurado, **cada gravação de documentos depende do Ollama**: se
+ele estiver fora, o Meilisearch não gera o vetor e a task inteira falha (os
+documentos não entram nem na busca por palavra-chave). Por isso o indexer grava
+tudo por `index_documents()`, que envia, **espera a task** e confere o status:
+
+- falha → nova tentativa com backoff (`INDEX_WRITE_RETRIES`, padrão 3);
+- falha de embedding com o Ollama inacessível → erro imediato (o Meilisearch já
+  tentou por ~9 min antes de falhar a task; insistir só trava a fila);
+- erro persistente → o step termina como `failed` e o job vai para a fila com
+  **"tentar de novo"**. Os IDs são determinísticos, então regravar é idempotente.
+
+As cenas são gravadas em lotes de `SCENES_FLUSH_EVERY` frames (padrão 10); o
+checkpoint só avança depois que o lote foi gravado, então um retry refaz no
+máximo um lote. Erro HTTP do Ollama ao descrever um frame também falha o step
+(antes a cena era pulada em silêncio). A manutenção do índice só marca `index_maintenance_version`
+depois que todas as tasks terminam com sucesso.
+
 ## Upgrade a partir do Meilisearch v1.7
 
 A busca híbrida exige Meilisearch ≥ v1.13 (o compose usa v1.15). O banco da v1.7
@@ -69,6 +88,10 @@ Instalações novas não precisam disso.
 | `OLLAMA_EMBED_MODEL` | `paraphrase-multilingual` | vazio desativa. Validado com dados reais (todos os presets) |
 | `EMBED_CONTEXT_MIN_CHARS` | `200`             | tamanho mínimo do texto vetorizado por legenda (segmento + vizinhos) |
 | `SEMANTIC_MIN_SCORE` | `0.65`                    | corte de relevância (0–1); suba se vier ruído, baixe se faltar resultado |
+| `INDEX_WRITE_RETRIES` | `3`                      | tentativas por gravação no Meilisearch antes de falhar o step |
+| `INDEX_RETRY_BACKOFF` | `5`                      | segundos de espera inicial entre tentativas (dobra a cada uma) |
+| `INDEX_TASK_TIMEOUT` | `900`                     | segundos de espera por task do Meilisearch |
+| `SCENES_FLUSH_EVERY` | `10`                      | frames de cenas por lote gravado (alinhado ao checkpoint) |
 
 Trocar o modelo faz o Meilisearch **revetorizar** todo o acervo (dimensões mudam).
 
@@ -76,7 +99,7 @@ Trocar o modelo faz o Meilisearch **revetorizar** todo o acervo (dimensões muda
 Teste em 2026-12-23 (RTX 3060, 1 vídeo, 61 documentos): o `bge-m3` não superou o
 `paraphrase-multilingual` e separou pior relevante × ruído (acertos ~0,73,
 ruído ~0,69 — nenhum corte funciona). Com 0,6 ele devolve quase o acervo inteiro.
-Vale reavaliar com um acervo maior e mais variado.
+Vale reavaliar com um acervo maior e mais variado. (Ainda pendente em 2026-12-23: a VM de testes só tem 2 vídeos.)
 
 Calibração do `paraphrase-multilingual` (mesmo teste, nº de resultados na busca geral):
 
