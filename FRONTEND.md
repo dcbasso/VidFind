@@ -186,7 +186,7 @@ legendas/cenas/vídeos, clicável → diálogo **Dados do sistema**) e o `.theme
 (botão + `.theme-pop`, popover de 4 temas com swatches).
 
 ### `.sidebar` — Navegação vertical redimensionável
-Substitui as antigas abas horizontais. Contém `.nav-item` (Legendas/Cenas/Vídeos,
+Substitui as antigas abas horizontais. Contém `.nav-item` (Busca geral/Legendas/Cenas/Vídeos,
 ícone + label + contador), divisória e o bloco **ATALHOS**.
 - Largura inicial `216px`, min `160px`, max `420px`; arrastada via `.resize-handle`,
   persistida em `localStorage["sidebar-w"]`. Inicializada por `initResize()` (IIFE).
@@ -222,7 +222,7 @@ VER VÍDEO, faz `currentTime = start` no `loadedmetadata`, mostra "saltou para
 HH:MM:SS" e link "abrir página completa" → `/video`. Fecha por X, clique fora e `Esc`.
 
 ### Atalhos de teclado
-`/` foca a busca; `1·2·3` trocam de aba; `Esc` fecha modal/diálogo/popover.
+`/` foca a busca; `1·2·3·4` trocam de aba (geral/legendas/cenas/vídeos); `Esc` fecha modal/diálogo/popover.
 Ignorados quando o foco está num campo (exceto `Esc`).
 
 ---
@@ -259,6 +259,8 @@ footer (48px)
 | `GET` | `/api/config` | Toda página — logo, título, tema |
 | `GET` | `/api/stats` | Header — contagem de legendas/cenas |
 | `GET` | `/api/system` | Diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço) |
+| `GET` | `/api/search/all` | Aba Busca geral (falas + cenas, `mode`) |
+| `GET` | `/api/languages` | `<select id=content-lang-select>` (idioma do conteúdo nas abas de busca; `localStorage["vf-content-lang"]`, padrão = idioma da UI se existir no acervo) |
 | `GET` | `/api/folders` | `<select>` de pasta (Legendas/Cenas) |
 | `GET` | `/api/search?q=&folder=&limit=` | Aba Legendas |
 | `GET` | `/api/search/scenes?q=&folder=&limit=` | Aba Cenas |
@@ -280,8 +282,9 @@ Todo estado vive em variáveis module-level no `<script>`:
 
 | Variável | Tipo | Descrição |
 |----------|------|-----------|
-| `activeTab` | string | Aba ativa (`legendas`/`cenas`/`videos`) |
-| `folderByTab` | object | Pasta ativa por aba `{ legendas, cenas, videos }` |
+| `activeTab` | string | Aba ativa (`geral`/`legendas`/`cenas`/`videos`; padrão `geral`) |
+| `searchMode` | string | `hybrid`/`keyword`/`semantic`, `<select id=mode-select>`, persistido em `localStorage["vf-search-mode"]` |
+| `folderByTab` | object | Pasta ativa por aba `{ geral, legendas, cenas, videos }` |
 | `foldersCaptions` | array | Pastas de `/api/folders` (Legendas/Cenas) |
 | `allVideos` | array | Cache de todos os vídeos (filtro client-side) |
 | `videosLoaded` | bool | Lazy load da aba Vídeos |

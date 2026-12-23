@@ -22,6 +22,7 @@
       "brand.sub": "ÍNDICE DE MÍDIA",
       "app.tagline": "busca por conteúdo local",
 
+      "nav.all": "Busca geral",
       "nav.captions": "Legendas",
       "nav.scenes": "Cenas",
       "nav.videos": "Vídeos",
@@ -34,6 +35,15 @@
       "shortcuts.switchTab": "Trocar aba",
       "shortcuts.closePlayer": "Fechar player",
 
+      "filter.searchAll": "BUSCAR EM TUDO",
+      "filter.searchAllPh": "ex: alguém falando de preço, praia ao pôr do sol…",
+      "filter.lang": "IDIOMA",
+      "filter.allLangs": "Todos os idiomas",
+      "filter.mode": "MODO DE BUSCA",
+      "mode.hybrid": "Inteligente (híbrida)",
+      "mode.keyword": "Palavra exata",
+      "mode.semantic": "Por significado",
+      "mode.fallback": "Busca semântica indisponível no momento — mostrando resultados por palavra exata.",
       "filter.searchSpeech": "BUSCAR FALA",
       "filter.searchScene": "BUSCAR CENA",
       "filter.searchSpeechPh": "ex: produto, slogan, marca…",
@@ -52,6 +62,7 @@
       "empty.videos": "vídeos",
       "empty.folders": "pastas",
       "empty.recent": "BUSCAS RECENTES",
+      "empty.hintAll": "Digite para buscar em falas e cenas — por palavra ou por significado",
       "empty.hintSpeech": "Digite para buscar nas falas",
       "empty.hintScene": "Digite para buscar nas cenas",
 
@@ -133,6 +144,7 @@
       "brand.sub": "MEDIA INDEX",
       "app.tagline": "local content search",
 
+      "nav.all": "Search all",
       "nav.captions": "Subtitles",
       "nav.scenes": "Scenes",
       "nav.videos": "Videos",
@@ -145,6 +157,15 @@
       "shortcuts.switchTab": "Switch tab",
       "shortcuts.closePlayer": "Close player",
 
+      "filter.searchAll": "SEARCH EVERYTHING",
+      "filter.searchAllPh": "e.g. someone talking about price, beach at sunset…",
+      "filter.lang": "LANGUAGE",
+      "filter.allLangs": "All languages",
+      "filter.mode": "SEARCH MODE",
+      "mode.hybrid": "Smart (hybrid)",
+      "mode.keyword": "Exact words",
+      "mode.semantic": "By meaning",
+      "mode.fallback": "Semantic search is unavailable right now — showing exact-word results.",
       "filter.searchSpeech": "SEARCH SPEECH",
       "filter.searchScene": "SEARCH SCENE",
       "filter.searchSpeechPh": "e.g. product, slogan, brand…",
@@ -163,6 +184,7 @@
       "empty.videos": "videos",
       "empty.folders": "folders",
       "empty.recent": "RECENT SEARCHES",
+      "empty.hintAll": "Type to search speech and scenes — by words or by meaning",
       "empty.hintSpeech": "Type to search speech",
       "empty.hintScene": "Type to search scenes",
 

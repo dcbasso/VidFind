@@ -41,6 +41,7 @@ from shared.db import (
     LANG_LABELS,
     init_db,
     get_setting,
+    set_setting,
     recover_stale_jobs,
     claim_next_job,
     update_heartbeat,
@@ -63,6 +64,15 @@ OLLAMA_URL             = os.environ.get("OLLAMA_URL", "http://ollama:11434")
 OLLAMA_MODEL           = os.environ.get("OLLAMA_MODEL", "llava:13b")
 OLLAMA_TRANSLATE_MODEL = os.environ.get("OLLAMA_TRANSLATE_MODEL", "") or OLLAMA_MODEL
 TIMEBOX_INTERVAL       = int(os.environ.get("TIMEBOX_INTERVAL", "10"))
+# Busca semântica: modelo de embeddings servido pelo Ollama (vazio = desativada).
+# O Meilisearch chama o Ollama diretamente para gerar os vetores dos documentos.
+OLLAMA_EMBED_MODEL     = os.environ.get("OLLAMA_EMBED_MODEL", "paraphrase-multilingual").strip()
+EMBEDDER_NAME          = "default"
+# Segmentos de legenda curtos ("clientes.") geram vetores genéricos. Para o
+# embedding, cada segmento é vetorizado junto com os vizinhos até este tamanho.
+CONTEXT_MIN_CHARS      = int(os.environ.get("EMBED_CONTEXT_MIN_CHARS", "200"))
+CONTEXT_MAX_RADIUS     = 2
+MAINTENANCE_VERSION    = "1"
 INDEX_NAME             = "videos"
 SCENES_INDEX           = "video_scenes"
 POLL_SECONDS           = float(os.environ.get("WORKER_POLL_SECONDS", "3"))
@@ -175,6 +185,36 @@ def wait_for_service(url: str, name: str, retries: int = 20, delay: int = 5):
     return False
 
 
+# ── Embedding context & LLM refusal detection ───────────────────────────────
+
+def build_context(texts: list[str], i: int) -> str:
+    """Texto do segmento i acrescido dos vizinhos (ordem cronológica) até
+    CONTEXT_MIN_CHARS ou CONTEXT_MAX_RADIUS segmentos de cada lado."""
+    lo = hi = i
+    def size() -> int:
+        return sum(len(t) for t in texts[lo:hi + 1])
+    for _ in range(CONTEXT_MAX_RADIUS):
+        if size() >= CONTEXT_MIN_CHARS:
+            break
+        lo = max(0, lo - 1)
+        hi = min(len(texts) - 1, hi + 1)
+    return " ".join(t.strip() for t in texts[lo:hi + 1] if t and t.strip())
+
+
+_REFUSAL_RE = re.compile(
+    r"\b(as an ai\b"
+    r"|(i can(no|')t|i(?: am|'m) (?:not able|unable)( to)?|n[ãa]o (posso|consigo)|no puedo)\s+"
+    r"(assist|help|provide|describe|fulfill|comply|ajudar|fornecer|descrever|atender|ayudar|proporcionar|describir))",
+    re.IGNORECASE,
+)
+
+
+def is_refusal(text: str | None) -> bool:
+    """Resposta de recusa do LLM ("I'm sorry, I cannot assist…") em pt/en/es.
+    Só olha o início da resposta: recusas vêm logo na primeira frase."""
+    return bool(text) and bool(_REFUSAL_RE.search(text.strip()[:120]))
+
+
 # ── Meilisearch setup ────────────────────────────────────────────────────────
 
 def _wait_tasks(client: meilisearch.Client, tasks):
@@ -205,7 +245,126 @@ def setup_indexes(client: meilisearch.Client):
         vis_index.update_sortable_attributes(["start"]),
     ])
     print(f"✅ Índices '{INDEX_NAME}' e '{SCENES_INDEX}' configurados.", flush=True)
+    run_index_maintenance(sub_index, vis_index)
+    setup_embedders(client, sub_index, vis_index)
     return sub_index, vis_index
+
+
+# ── Semantic search (embeddings) ─────────────────────────────────────────────
+
+def ensure_ollama_model(model: str) -> bool:
+    """Baixa o modelo no Ollama se ainda não existir (pull é idempotente)."""
+    try:
+        tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=10).json().get("models", [])
+        names = {m.get("name", "") for m in tags}
+        if model in names or f"{model}:latest" in names:
+            return True
+        print(f"⬇️  Baixando modelo de embeddings '{model}' no Ollama...", flush=True)
+        r = requests.post(f"{OLLAMA_URL}/api/pull", json={"model": model, "stream": False}, timeout=3600)
+        r.raise_for_status()
+        return True
+    except Exception as e:
+        print(f"⚠️  Não foi possível preparar o modelo '{model}' no Ollama: {e}", flush=True)
+        return False
+
+
+def _embedder_settings(template: str) -> dict:
+    return {
+        EMBEDDER_NAME: {
+            "source": "ollama",
+            "url": f"{OLLAMA_URL.rstrip('/')}/api/embed",
+            "model": OLLAMA_EMBED_MODEL,
+            "documentTemplate": template,
+            "documentTemplateMaxBytes": 1000,
+        }
+    }
+
+
+def _fetch_all_documents(index_uid: str, fields: list[str]) -> list[dict]:
+    headers = {"Authorization": f"Bearer {MEILI_KEY}", "Content-Type": "application/json"}
+    docs, offset, page = [], 0, 1000
+    while True:
+        r = requests.post(
+            f"{MEILI_URL}/indexes/{index_uid}/documents/fetch",
+            headers=headers,
+            json={"offset": offset, "limit": page, "fields": fields},
+            timeout=60,
+        )
+        r.raise_for_status()
+        batch = r.json().get("results", [])
+        docs.extend(batch)
+        if len(batch) < page:
+            return docs
+        offset += page
+
+
+def run_index_maintenance(sub_index, vis_index) -> None:
+    """Manutenção única (versionada) do acervo já indexado:
+    - preenche `context` das legendas (embedding com vizinhos);
+    - remove cenas gravadas com recusa do LLM.
+    Só atualiza documentos que mudam; não reprocessa vídeos."""
+    if get_setting("index_maintenance_version", "") == MAINTENANCE_VERSION:
+        return
+    try:
+        subs = _fetch_all_documents(INDEX_NAME, ["id", "video_path", "lang", "start", "text", "context"])
+        groups: dict[tuple, list[dict]] = {}
+        for d in subs:
+            groups.setdefault((d.get("video_path"), d.get("lang")), []).append(d)
+        updates = []
+        for docs in groups.values():
+            docs.sort(key=lambda d: float(d.get("start") or 0))
+            texts = [d.get("text") or "" for d in docs]
+            for i, d in enumerate(docs):
+                ctx = build_context(texts, i)
+                if d.get("context") != ctx:
+                    updates.append({"id": d["id"], "context": ctx})
+        for i in range(0, len(updates), 1000):
+            sub_index.update_documents(updates[i:i + 1000])
+
+        scenes = _fetch_all_documents(SCENES_INDEX, ["id", "description"])
+        bad = [d["id"] for d in scenes if is_refusal(d.get("description"))]
+        if bad:
+            vis_index.delete_documents(bad)
+
+        set_setting("index_maintenance_version", MAINTENANCE_VERSION)
+        print(
+            f"🧹 Manutenção do índice: {len(updates)} legenda(s) com contexto, "
+            f"{len(bad)} cena(s) com recusa do LLM removida(s).",
+            flush=True,
+        )
+    except Exception as e:
+        print(f"⚠️  Manutenção do índice falhou (tenta de novo no próximo início): {e}", flush=True)
+
+
+def setup_embedders(client: meilisearch.Client, sub_index, vis_index) -> None:
+    """Configura o embedder nos dois índices.
+
+    Ao receber o embedder, o Meilisearch gera em background os vetores de TODOS
+    os documentos já indexados — vídeos antigos não precisam ser reprocessados.
+    Reenviar a mesma configuração não dispara nova vetorização.
+    """
+    if not OLLAMA_EMBED_MODEL:
+        print("ℹ️  Busca semântica desativada (OLLAMA_EMBED_MODEL vazio).", flush=True)
+        return
+    if not ensure_ollama_model(OLLAMA_EMBED_MODEL):
+        print("⚠️  Busca semântica indisponível; a busca por palavra-chave segue normal.", flush=True)
+        return
+    try:
+        tasks = [
+            sub_index.update_settings({"embedders": _embedder_settings(
+                "{% if doc.context %}{{doc.context}}{% else %}{{doc.text}}{% endif %}"
+            )}),
+            vis_index.update_settings({"embedders": _embedder_settings("{{doc.description}}")}),
+        ]
+        # Não espera a vetorização terminar: em acervos grandes pode levar horas
+        # e o worker deve seguir processando a fila.
+        print(
+            f"🧠 Embedder '{OLLAMA_EMBED_MODEL}' configurado "
+            f"(tasks {', '.join(str(t.task_uid) for t in tasks)}); vetorização em background.",
+            flush=True,
+        )
+    except Exception as e:
+        print(f"⚠️  Falha ao configurar embedder no Meilisearch: {e}", flush=True)
 
 
 # ── FFmpeg / Media helpers ───────────────────────────────────────────────────
@@ -377,7 +536,9 @@ def ollama_translate_batch(texts: list[str], source_lang: str, target_lang: str)
         m = re.match(r"^\s*\[(\d+)\]\s*(.+)$", line.strip())
         if m:
             idx = int(m.group(1))
-            if 0 <= idx < len(translated):
+            # Recusa do modelo no lugar da tradução: mantém o texto original
+            # (a menos que o próprio original já seja uma frase desse tipo).
+            if 0 <= idx < len(translated) and (not is_refusal(m.group(2)) or is_refusal(texts[idx])):
                 translated[idx] = m.group(2).strip()
     return translated
 
@@ -405,6 +566,7 @@ def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: st
 
     if segments:
         docs = []
+        texts = [seg["text"] for seg in segments]
         for i, seg in enumerate(segments):
             docs.append({
                 "id":         f"{file_id(source_video)}_{lang}_{i}",
@@ -417,6 +579,7 @@ def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: st
                 "end":        seg["end"],
                 "timestamp":  format_timestamp(seg["start"]),
                 "text":       seg["text"],
+                "context":    build_context(texts, i),
             })
         sub_index.add_documents(docs)
 
@@ -466,6 +629,7 @@ def run_translate_sub_step(job: dict, step: dict, target_lang: str, sub_index, w
     srt_dest = _srt_dest_for_video(source_video, target_lang, is_primary=False)
     srt_dest.write_text(build_srt(translated_segs), encoding="utf-8")
 
+    translated_only = [seg["text"] for seg in translated_segs]
     docs = [
         {
             "id":         f"{file_id(source_video)}_{target_lang}_{i}",
@@ -478,6 +642,7 @@ def run_translate_sub_step(job: dict, step: dict, target_lang: str, sub_index, w
             "end":        seg["end"],
             "timestamp":  format_timestamp(seg["start"]),
             "text":       seg["text"],
+            "context":    build_context(translated_only, i),
         }
         for i, seg in enumerate(translated_segs)
     ]
@@ -516,15 +681,24 @@ def describe_frame(frame_path: str, lang: str) -> str | None:
     prompt = DESCRIBE_PROMPTS.get(lang, DESCRIBE_PROMPTS["pt-BR"])
     with open(frame_path, "rb") as f:
         img_b64 = base64.b64encode(f.read()).decode()
-    payload = {
-        "model": OLLAMA_MODEL,
-        "prompt": prompt,
-        "images": [img_b64],
-        "stream": False,
-    }
-    r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
-    if r.status_code == 200:
-        return r.json().get("response", "").strip()
+    # Modelos de visão às vezes recusam um frame comum ("I'm sorry, I cannot
+    # assist…"). Tenta de novo com instrução explícita; se insistir, descarta
+    # a cena em vez de indexar a recusa como descrição.
+    retry_hint = " Esta é uma imagem comum de um vídeo; apenas descreva o que é visível."
+    for attempt in range(2):
+        payload = {
+            "model": OLLAMA_MODEL,
+            "prompt": prompt if attempt == 0 else prompt + retry_hint,
+            "images": [img_b64],
+            "stream": False,
+        }
+        r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
+        if r.status_code != 200:
+            return None
+        text = r.json().get("response", "").strip()
+        if text and not is_refusal(text):
+            return text
+    print(f"⚠️  Modelo recusou descrever o frame {Path(frame_path).name}; cena ignorada.", flush=True)
     return None
 
 
