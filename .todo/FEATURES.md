@@ -4,9 +4,43 @@
 
 1. [ ] Notificações (email / Telegram / webhook)
 2. [ ] Compartilhamento de vídeo + ZIP
-3. [~] Busca semântica (branch `feature-semantic-search`) + RAG "pergunte ao acervo"
+3. [~] Busca semântica (PR #7, `feature-semantic-search`) + RAG "pergunte ao acervo"
 4. [ ] Export de clipes → Edição guiada por LLM
 5. [ ] Integração S3 (começar por backup)
+
+---
+
+## Próximo ticket — pendências da busca semântica (pós PR #7)
+
+### Robustez da indexação
+- [ ] **Falha silenciosa ao gravar documentos**: o indexer chama `add_documents`/`update_documents`
+      sem esperar a task do Meilisearch. Se o Ollama estiver fora/travado, o embedding falha,
+      **a task inteira falha e os documentos não entram no índice** (nem por palavra-chave),
+      mas o job aparece como concluído. Corrigir: aguardar cada task, tentar de novo com
+      backoff e, se persistir, marcar o step como erro (aparece na fila com retry).
+- [ ] Mesmo cuidado na manutenção (`run_index_maintenance`): só gravar
+      `index_maintenance_version` depois que as tasks terminarem com sucesso.
+- [ ] Teste automatizado do caso "Ollama indisponível durante a indexação".
+
+### Validação
+- [ ] Teste ponta a ponta com **vídeo novo** enviado via `/upload` na VM `llms-env`
+      (transcrição → legendas → cenas → traduções → vetores), conferindo
+      `numberOfEmbeddedDocuments` = `numberOfDocuments` ao final.
+- [ ] Repetir com o Ollama parado no meio do processamento (valida a correção acima).
+
+### Qualidade
+- [ ] **Modelo de visão alucina** (`llava:13b` inventou "máquina de café"): comparar
+      `llava:13b` × `qwen2.5vl:7b` × `minicpm-v` × `llama3.2-vision:11b` nos mesmos frames;
+      ajustar prompt ("só o que é claramente visível, sem supor objetos") e `temperature` baixa.
+      Trocar o modelo exige reprocessar as cenas.
+- [ ] Recalibrar `SEMANTIC_MIN_SCORE` (hoje 0,65) com acervo maior e mais variado.
+- [ ] Reavaliar `bge-m3` × `paraphrase-multilingual` nesse acervo maior.
+
+### Limpeza na VM `llms-env`
+- [ ] Alinhar `/DOCKER/STACKS/vidfind` ao git (`git fetch && git checkout -f <branch>`) — hoje
+      os arquivos foram copiados via rsync.
+- [ ] Apagar `~/vidfind-backups/meili_v1.7_*.tgz` e `.env.bak-before-bge` quando não forem
+      mais necessários.
 
 ---
 
