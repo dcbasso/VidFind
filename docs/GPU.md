@@ -1,0 +1,94 @@
+# Running VidFind with an NVIDIA GPU
+
+VidFind runs on CPU out of the box. With an NVIDIA GPU, Whisper (transcription) and Ollama (scene description and translation) run on CUDA. That is an order of magnitude faster, and it makes larger models and shorter scene intervals practical.
+
+Only the Docker layer changes. The VidFind code (`indexer`, `web`) is identical in both profiles.
+
+## How it is organized
+
+| File | Role |
+|---|---|
+| `docker-compose.yml` | Base stack. Runs anywhere (CPU). |
+| `docker-compose.gpu.yml` | NVIDIA overlay: reserves the GPU for `whisper-worker` and `ollama` and uses the CUDA Whisper image. |
+| `presets/*.env` | Model choices per hardware profile, appended to your `.env`. |
+
+The preset sets `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml`, so a plain `docker compose up -d` picks up the overlay. You don't need `-f` flags.
+
+## Pick a preset
+
+| Preset | Whisper | Scenes (Ollama) | Translation | Scene interval | Status |
+|---|---|---|---|---|---|
+| `cpu.env` | `small` | `moondream` | `qwen2.5:3b` | 10s | — |
+| `nvidia-8gb.env` | `medium` int8 | `llava:7b` | `qwen2.5:3b` | 5s | estimated |
+| `nvidia-12gb.env` | `medium` float16 | `llava:13b` | `qwen2.5:7b` | 5s | **validated** (RTX 3060 12GB) |
+| `nvidia-16gb.env` | `large-v3` int8 | `llava:13b` | `qwen2.5:7b` | 3s | estimated |
+| `nvidia-24gb.env` | `large-v3` float16 | `llava:13b` | `qwen2.5:7b` (both loaded) | 2s | estimated |
+
+The rule behind the presets: **every model must fit entirely in VRAM.** If Ollama spills part of a model into system RAM, inference slows down 5–10×. Whisper keeps its model loaded, so the Ollama budget is *VRAM minus Whisper*. `OLLAMA_MAX_LOADED_MODELS=1` with a short `OLLAMA_KEEP_ALIVE` makes the vision and translation models take turns instead of competing for memory.
+
+Measured on an RTX 3060 12GB: Whisper `medium` float16 uses about 2.1 GB.
+
+## Host requirements
+
+1. **NVIDIA driver.** On Ubuntu, use the server/compute variant:
+   ```bash
+   sudo ubuntu-drivers list --gpgpu
+   sudo ubuntu-drivers install --gpgpu nvidia:<version>-server-open   # "-open" for Turing (RTX 20xx) and newer
+   sudo apt install -y nvidia-utils-<version>-server
+   sudo reboot
+   nvidia-smi
+   ```
+2. **Docker Engine** from Docker's apt repository (not the snap package, which doesn't work well with the NVIDIA toolkit).
+3. **NVIDIA Container Toolkit**:
+   ```bash
+   sudo apt install -y nvidia-container-toolkit     # after adding NVIDIA's apt repository
+   sudo nvidia-ctk runtime configure --runtime=docker
+   sudo systemctl restart docker
+   docker run --rm --gpus all ubuntu nvidia-smi     # must print your GPU
+   ```
+
+### Running in a VM (Proxmox, etc.)
+
+Pass the whole GPU through to the VM:
+- **Host:** IOMMU enabled; bind the GPU and its audio function to `vfio-pci` (`options vfio-pci ids=<vendor:device>,<vendor:device>`); blacklist `nouveau`.
+- **VM:** machine `q35`, UEFI (OVMF) with Secure Boot off (so the NVIDIA kernel module loads without signing), ballooning disabled (`balloon=0`, required with PCI passthrough), `hostpci0: <bus>,pcie=1`, and **no** "Primary GPU" (keep the virtual display so the console keeps working).
+- A passed-through GPU belongs to a single VM at a time.
+
+## Deploy
+
+```bash
+git clone https://github.com/dcbasso/VidFind.git && cd VidFind
+cp .env.example .env                 # fill in VIDEOS_PATH, keys and admin
+cat presets/nvidia-12gb.env >> .env  # or the preset for your GPU
+docker compose up -d --build
+
+# pull the models named in the preset
+docker exec ad-search-ollama ollama pull llava:13b
+docker exec ad-search-ollama ollama pull qwen2.5:7b
+```
+
+## Verify the GPU is used
+
+```bash
+# both should show "Driver":"nvidia"
+docker inspect ad-search-whisper ad-search-ollama --format '{{.Name}}: {{json .HostConfig.DeviceRequests}}'
+
+# Whisper: expect "device cuda, quantization float16"
+docker compose logs whisper-worker | grep -i quantization
+
+# Ollama: PROCESSOR column must read "100% GPU" while a model is loaded
+docker exec ad-search-ollama ollama ps
+
+# live view while a video is processed
+watch -n1 nvidia-smi
+```
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `could not select device driver "nvidia"` | NVIDIA Container Toolkit missing, or `nvidia-ctk runtime configure` not run. Restart Docker afterwards. |
+| Whisper log says `device cpu` | The overlay isn't active. Check `COMPOSE_FILE` in `.env` and run `docker compose config \| grep latest-gpu`. |
+| `ollama ps` shows `CPU` or a CPU/GPU split | The model doesn't fit next to Whisper. Use a smaller preset, lower `ASR_MODEL`, or use `ASR_QUANTIZATION=int8`. |
+| Scenes are slow even on GPU | Make sure `OLLAMA_TRANSLATE_MODEL` is a text model (e.g. `qwen2.5:7b`). Using the vision model for translation is slow and swaps memory. |
+| `nvidia-smi` doesn't list the container processes | Normal in some setups (PID namespaces). Trust `ollama ps` and the memory usage instead. |

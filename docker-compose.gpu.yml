@@ -1,0 +1,29 @@
+# Overlay NVIDIA — adiciona GPU ao Whisper e ao Ollama.
+#
+# Requisitos no host: driver NVIDIA + NVIDIA Container Toolkit (ver docs/GPU.md).
+# Ativação (no .env):  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+# Ou manualmente:      docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#
+# Escolha os modelos conforme a VRAM com um preset de presets/ (nvidia-8gb, -12gb, -16gb, -24gb).
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  whisper-worker:
+    <<: *gpu
+    image: onerahmet/openai-whisper-asr-webservice:latest-gpu
+    environment:
+      ASR_MODEL: "${ASR_MODEL:-medium}"
+      ASR_ENGINE: faster_whisper
+      # float16 usa ~metade da VRAM de float32 com a mesma qualidade; int8 economiza ainda mais
+      ASR_QUANTIZATION: "${ASR_QUANTIZATION:-float16}"
+
+  ollama:
+    <<: *gpu

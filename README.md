@@ -12,7 +12,9 @@ Search your video archive by what was said or what was seen. Powered by Whisper 
 
 ```
 ad-search/
-├── docker-compose.yml
+├── docker-compose.yml     ← base stack (CPU)
+├── docker-compose.gpu.yml ← NVIDIA overlay
+├── presets/               ← model choices per hardware profile
 ├── .env                   ← configure here
 ├── indexer/
 │   ├── Dockerfile
@@ -26,16 +28,27 @@ ad-search/
 
 ## Configuration
 
-### 1. Edit `.env`
+### 1. Create `.env` and pick a hardware profile
 
-```env
-VIDEOS_PATH=/path/to/your/videos   # absolute path to your video archive
-MEILI_MASTER_KEY=your-secret-key   # replace with a secure string
-OLLAMA_MODEL=llava:13b             # vision model for scene analysis
-TIMEBOX_INTERVAL=10                # seconds between analyzed frames
+```bash
+cp .env.example .env                  # fill in VIDEOS_PATH, MEILI_MASTER_KEY, SECRET_KEY, admin
+cat presets/cpu.env >> .env           # no dedicated GPU
+# or: cat presets/nvidia-12gb.env >> .env   (see "Hardware profiles" below)
 ```
 
 See `.env.example` for all available options.
+
+## Hardware profiles
+
+| Profile | Preset | Notes |
+|---|---|---|
+| CPU only | `presets/cpu.env` | Works anywhere; slow, so let it index overnight |
+| NVIDIA 8 GB | `presets/nvidia-8gb.env` | estimated |
+| NVIDIA 12 GB | `presets/nvidia-12gb.env` | validated on an RTX 3060 12GB |
+| NVIDIA 16 GB | `presets/nvidia-16gb.env` | estimated |
+| NVIDIA 24 GB | `presets/nvidia-24gb.env` | estimated |
+
+The NVIDIA presets enable `docker-compose.gpu.yml` through `COMPOSE_FILE`. They need the NVIDIA driver and the NVIDIA Container Toolkit on the host. See **[docs/GPU.md](docs/GPU.md)** for setup, verification and troubleshooting.
 
 ---
 
@@ -52,7 +65,8 @@ Wait ~30 seconds for the services to start.
 ### 3. Pull the vision model
 
 ```bash
-docker compose exec ollama ollama pull llava:13b
+docker compose exec ollama ollama pull llava:13b    # use the OLLAMA_MODEL of your preset
+docker compose exec ollama ollama pull qwen2.5:7b   # and its OLLAMA_TRANSLATE_MODEL
 ```
 
 ### 4. Run the indexer
@@ -243,14 +257,15 @@ For hundreds of short videos, let the indexer run overnight. It resumes from whe
 
 ## Whisper model options
 
-In `docker-compose.yml`, change `ASR_MODEL`:
+Set `ASR_MODEL` in `.env` (the presets already choose one). On GPU, `ASR_QUANTIZATION=float16` halves VRAM compared to `float32`.
 
 | Model    | Quality    | RAM usage | Speed                        |
 |----------|------------|-----------|------------------------------|
 | `tiny`   | basic      | ~400 MB   | fastest                      |
 | `base`   | good       | ~600 MB   | fast                         |
 | `small`  | great ✅   | ~1 GB     | moderate                     |
-| `medium` | excellent  | ~2 GB     | slow                         |
+| `medium` | excellent  | ~2 GB     | slow on CPU, fast on GPU     |
+| `large-v3` | best     | ~3–4.5 GB | GPU recommended              |
 
 ## LLaVA model options
 

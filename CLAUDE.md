@@ -104,6 +104,13 @@ docker compose logs -f indexer
 docker compose up indexer
 ```
 
+## Perfis de hardware (CPU × GPU)
+
+- `docker-compose.yml` é a base (CPU); `docker-compose.gpu.yml` é o overlay NVIDIA (reserva GPU para `whisper-worker` e `ollama`, imagem `latest-gpu`, `ASR_QUANTIZATION`).
+- Modelos por perfil ficam em `presets/*.env` (`cpu`, `nvidia-8gb`, `-12gb`, `-16gb`, `-24gb`), anexados ao `.env`; o preset NVIDIA define `COMPOSE_FILE` para ativar o overlay. Valores anexados depois sobrescrevem os anteriores.
+- Não criar um compose por tamanho de VRAM: o que varia é só a escolha de modelos (env). Guia completo em `docs/GPU.md`.
+- Validado: `nvidia-12gb` numa RTX 3060 12GB (Whisper `medium` float16 ≈ 2,1 GB). Os demais presets são estimativas.
+
 ## Modelo Whisper em uso
 
 `small` (ASR_ENGINE: faster_whisper) — ~1 GB RAM, qualidade ótima. Hardware alvo: J1800 sem GPU (lento — considere rodar overnight para acervos grandes).

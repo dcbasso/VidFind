@@ -17,7 +17,7 @@ services:
     container_name: ad-search-whisper
     restart: unless-stopped
     environment:
-      ASR_MODEL: small
+      ASR_MODEL: "${ASR_MODEL:-small}"
       ASR_ENGINE: faster_whisper
     volumes:
       - "${VIDEOS_PATH}:/videos:ro"
@@ -28,6 +28,9 @@ services:
     image: ollama/ollama:latest
     container_name: ad-search-ollama
     restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-5m}"
+      OLLAMA_MAX_LOADED_MODELS: "${OLLAMA_MAX_LOADED_MODELS:-1}"
     volumes:
       - ollama_data:/root/.ollama
     ports:

@@ -7,7 +7,9 @@ os segmentos no Meilisearch para busca por texto com retorno de timestamp.
 
 ```
 ad-search/
-├── docker-compose.yml
+├── docker-compose.yml     ← stack base (CPU)
+├── docker-compose.gpu.yml ← overlay NVIDIA
+├── presets/               ← modelos por perfil de hardware
 ├── .env                   ← configure aqui
 ├── indexer/
 │   ├── Dockerfile
@@ -21,12 +23,25 @@ ad-search/
 
 ## Configuração
 
-### 1. Edite o `.env`
+### 1. Crie o `.env` e escolha o perfil de hardware
 
-```env
-VIDEOS_PATH=/mnt/publicidade        # caminho real dos vídeos no servidor
-MEILI_MASTER_KEY=minha_chave_segura  # troque por algo seguro
+```bash
+cp .env.example .env                  # preencha VIDEOS_PATH, MEILI_MASTER_KEY, SECRET_KEY e o admin
+cat presets/cpu.env >> .env           # sem GPU dedicada
+# ou: cat presets/nvidia-12gb.env >> .env   (veja "Perfis de hardware")
 ```
+
+## Perfis de hardware
+
+| Perfil | Preset | Observação |
+|---|---|---|
+| Só CPU | `presets/cpu.env` | Roda em qualquer máquina; lento, deixe indexando de madrugada |
+| NVIDIA 8 GB | `presets/nvidia-8gb.env` | estimado |
+| NVIDIA 12 GB | `presets/nvidia-12gb.env` | validado numa RTX 3060 12GB |
+| NVIDIA 16 GB | `presets/nvidia-16gb.env` | estimado |
+| NVIDIA 24 GB | `presets/nvidia-24gb.env` | estimado |
+
+Os presets NVIDIA ativam o `docker-compose.gpu.yml` via `COMPOSE_FILE` e exigem driver NVIDIA + NVIDIA Container Toolkit no host. Instalação, verificação e problemas comuns em **[docs/GPU.md](docs/GPU.md)**.
 
 ---
 
@@ -214,11 +229,12 @@ Ele retoma de onde parou se for interrompido.
 
 ## Trocar modelo do Whisper
 
-No `docker-compose.yml`, altere `ASR_MODEL`:
+Defina `ASR_MODEL` no `.env` (os presets já escolhem um). Na GPU, `ASR_QUANTIZATION=float16` usa metade da VRAM de `float32`.
 
 | Modelo   | Qualidade  | RAM usada | Velocidade                   |
 |----------|------------|-----------|------------------------------|
 | `tiny`   | básica     | ~400 MB   | mais rápido                  |
 | `base`   | boa        | ~600 MB   | rápido                       |
 | `small`  | ótima ✅   | ~1 GB     | moderado                     |
-| `medium` | excelente  | ~2 GB     | lento (arriscado no J1800)   |
+| `medium` | excelente  | ~2 GB     | lento na CPU, rápido na GPU  |
+| `large-v3` | máxima   | ~3–4,5 GB | GPU recomendada              |
