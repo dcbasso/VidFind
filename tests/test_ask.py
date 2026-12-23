@@ -1,0 +1,168 @@
+"""RAG /api/ask (passo 2): citações validadas, isolamento por usuário, SSE. Sem Meilisearch/modelo reais."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "web"))
+
+SNIPS = [
+    {"n": 1, "type": "caption", "video_name": "a.mp4", "video_path": "a/a.mp4", "timestamp": "00:01:00", "start": 60, "text": "o gato subiu"},
+    {"n": 2, "type": "scene", "video_name": "b.mp4", "video_path": "b/b.mp4", "timestamp": "00:02:00", "start": 120, "text": "cachorro correndo"},
+]
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "vidfind.db"))
+    monkeypatch.setenv("VIDEOS_PATH", str(tmp_path))
+    monkeypatch.setenv("SRT_PATH", str(tmp_path))
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("OLLAMA_URL", raising=False)
+    monkeypatch.delenv("OLLAMA_CHAT_MODEL", raising=False)
+    import shared.db as db_mod
+    import shared.ai as ai_mod
+    import shared.rag as rag_mod
+    import ai_routes, ask_routes
+    import app as web_app_mod
+    for m in (db_mod, ai_mod, rag_mod, ai_routes, ask_routes, web_app_mod):
+        importlib.reload(m)
+    web_app_mod.app.config["TESTING"] = True
+    return web_app_mod, db_mod, ask_routes
+
+
+def _login(client, db_mod, email, role):
+    if not db_mod.has_any_user():
+        db_mod.create_user(email="root@x.com", name="Root", password="secretpassword", role="admin")
+    if email != "root@x.com":
+        db_mod.create_user(email=email, name=role, password="secretpassword", role=role)
+    r = client.post("/api/auth/login", json={"email": email, "password": "secretpassword"})
+    assert r.status_code == 200
+
+
+def _chunks(*texts):
+    return [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=t))]) for t in texts]
+
+
+def _events(resp):
+    out = []
+    for block in resp.get_data(as_text=True).strip().split("\n\n"):
+        ev, data = block.split("\n", 1)
+        out.append((ev.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return out
+
+
+def _setup_model(db_mod):
+    p = db_mod.create_ai_provider("L", "ollama", "http://ollama:11434")
+    return db_mod.add_ai_model(p["id"], "qwen2.5:7b", "Qwen")
+
+
+def test_validate_citations_drops_invented_numbers():
+    from shared import rag
+    text, cited = rag.validate_citations("O gato subiu [1] e voou [7] , também [2][1].", SNIPS)
+    assert "[7]" not in text
+    assert [s["n"] for s in cited] == [1, 2]
+
+
+def test_validate_citations_none():
+    from shared import rag
+    text, cited = rag.validate_citations("Não encontrei isso no acervo.", SNIPS)
+    assert cited == [] and text == "Não encontrei isso no acervo."
+
+
+def test_to_snippets_and_messages():
+    from shared import rag
+    hits = [{"text": "  fala   aqui ", "video_name": "a", "video_path": "p", "timestamp": "t", "start": 1,
+             "_federation": {"indexUid": "videos"}},
+            {"description": "", "_federation": {"indexUid": "video_scenes"}},
+            {"description": "cena", "video_name": "b", "_federation": {"indexUid": "video_scenes"}}]
+    sn = rag.to_snippets(hits)
+    assert [s["n"] for s in sn] == [1, 2] and sn[0]["text"] == "fala aqui" and sn[1]["type"] == "scene"
+    msgs = rag.build_messages("pergunta?", sn, [{"role": "user", "content": "oi"}])
+    assert msgs[0]["role"] == "system" and msgs[-1]["content"].endswith("Pergunta: pergunta?")
+    assert "[1] (a @ t, fala) fala aqui" in msgs[-1]["content"]
+
+
+def test_ask_streams_and_persists(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    m = _setup_model(db_mod)
+    monkeypatch.setattr(routes.rag, "retrieve", lambda *a, **k: SNIPS)
+    monkeypatch.setattr(routes.ai, "chat", lambda *a, **k: iter(_chunks("O gato ", "subiu [1] [9]")))
+    c = app_mod.app.test_client()
+    _login(c, db_mod, "ed@x.com", "editor")
+    r = c.post("/api/ask", json={"question": "o que o gato fez?", "model_id": m["id"]})
+    assert r.status_code == 200 and r.mimetype == "text/event-stream"
+    ev = _events(r)
+    assert [e for e, _ in ev][0] == "meta" and ev[0][1]["model"]["kind"] == "local"
+    assert "".join(d["text"] for e, d in ev if e == "token") == "O gato subiu [1] [9]"
+    done = ev[-1]
+    assert done[0] == "done" and "[9]" not in done[1]["answer"]
+    assert [s["n"] for s in done[1]["sources"]] == [1]
+    conv = c.get(f"/api/ai/conversations/{ev[0][1]['conversation_id']}").get_json()["conversation"]
+    assert [x["role"] for x in conv["messages"]] == ["user", "assistant"]
+    assert conv["messages"][1]["sources"][0]["video_name"] == "a.mp4"
+
+
+def test_conversations_are_isolated_per_user(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    m = _setup_model(db_mod)
+    monkeypatch.setattr(routes.rag, "retrieve", lambda *a, **k: SNIPS)
+    monkeypatch.setattr(routes.ai, "chat", lambda *a, **k: iter(_chunks("ok [1]")))
+    a = app_mod.app.test_client()
+    _login(a, db_mod, "a@x.com", "editor")
+    cid = _events(a.post("/api/ask", json={"question": "q", "model_id": m["id"]}))[0][1]["conversation_id"]
+    b = app_mod.app.test_client()
+    _login(b, db_mod, "b@x.com", "editor")
+    assert b.get(f"/api/ai/conversations/{cid}").status_code == 404
+    assert b.delete(f"/api/ai/conversations/{cid}").status_code == 404
+    assert b.post("/api/ask", json={"question": "q", "conversation_id": cid}).status_code == 404
+    assert b.get("/api/ai/conversations").get_json()["conversations"] == []
+    assert len(a.get("/api/ai/conversations").get_json()["conversations"]) == 1
+    assert a.delete(f"/api/ai/conversations/{cid}").status_code == 200
+
+
+def test_ask_rejects_model_not_allowed_for_role(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    m = _setup_model(db_mod)
+    db_mod.update_ai_model(m["id"], roles=["admin"])
+    c = app_mod.app.test_client()
+    _login(c, db_mod, "ed@x.com", "editor")
+    assert c.post("/api/ask", json={"question": "q", "model_id": m["id"]}).status_code == 400
+    assert c.post("/api/ask", json={"question": "q"}).get_json()["error"] == "no_model"
+    assert c.post("/api/ask", json={"question": ""}).status_code == 400
+
+
+def test_ask_search_and_model_errors_become_sse_error(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    m = _setup_model(db_mod)
+    c = app_mod.app.test_client()
+    _login(c, db_mod, "ed@x.com", "editor")
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+    monkeypatch.setattr(routes.rag, "retrieve", boom)
+    assert _events(c.post("/api/ask", json={"question": "q"}))[-1] == ("error", {"error": "search_failed"})
+    monkeypatch.setattr(routes.rag, "retrieve", lambda *a, **k: SNIPS)
+    monkeypatch.setattr(routes.ai, "chat", boom)
+    assert _events(c.post("/api/ask", json={"question": "q"}))[-1] == ("error", {"error": "model_failed"})
+
+
+def test_queue_busy_flag_only_for_local(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    _setup_model(db_mod)
+    monkeypatch.setattr(routes, "count_running_jobs", lambda: 1)
+    monkeypatch.setattr(routes.rag, "retrieve", lambda *a, **k: [])
+    monkeypatch.setattr(routes.ai, "chat", lambda *a, **k: iter(_chunks("Não encontrei isso no acervo.")))
+    c = app_mod.app.test_client()
+    _login(c, db_mod, "ed@x.com", "editor")
+    assert _events(c.post("/api/ask", json={"question": "q"}))[0][1]["queue_busy"] is True

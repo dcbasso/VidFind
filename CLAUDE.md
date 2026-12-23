@@ -50,6 +50,7 @@ ad-search/
 - `GET /api/search/scenes?q=&folder=&limit=` — busca no índice de cenas
 - `GET /api/search/all?q=&folder=&limit=&mode=` — **busca geral** (falas + cenas, multi-search federado). `mode=hybrid|keyword|semantic` (padrão `hybrid`) também vale para os dois endpoints acima; cai para `keyword` se o embedder não estiver pronto
 - `GET /api/ai/models` — modelos de IA liberados para o perfil do usuário (seletor do chat); admin: `/api/ai/providers` (CRUD de provedores e modelos, `discover`, `test`). Provedores/modelos ficam no SQLite (`ai_providers`, `ai_models`); chamadas via LiteLLM (`shared/ai.py`). Hoje só provedores **locais** (`ollama`, `openai_compat`); `kind=remote` já existe no schema, sem chaves/criptografia ainda. Backlog: `.todo/FEATURES.md` seção 4
+- `POST /api/ask` `{question, model_id?, conversation_id?, folder?}` — pergunta ao acervo (RAG, resposta em **SSE**: eventos `meta`, `sources`, `token`, `done`, `error`). Busca híbrida → trechos numerados → LLM; citações `[n]` inexistentes são removidas (`shared/rag.py`). Conversas isoladas por usuário: `GET/DELETE /api/ai/conversations[/<id>]`
 - `GET /api/folders` — lista pastas únicas para o filtro de pasta
 - `GET /api/languages` — idiomas de conteúdo do acervo (facet `lang` de legendas + cenas) para o filtro de idioma
 - `GET /api/stats` — estatísticas do índice Meilisearch

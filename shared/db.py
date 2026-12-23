@@ -225,6 +225,26 @@ CREATE TABLE IF NOT EXISTS ai_models (
     created_at TEXT NOT NULL,
     UNIQUE(provider_id, model)
 );
+
+CREATE TABLE IF NOT EXISTS ai_conversations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_conv_user ON ai_conversations(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+    content TEXT NOT NULL,
+    model_id INTEGER,
+    sources TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, id);
 """
 
 
@@ -767,6 +787,90 @@ def ensure_default_ai_provider(base_url: str, default_model: str = "",
     prov = create_ai_provider("Ollama (local)", "ollama", base_url, "local", db_path)
     if default_model:
         add_ai_model(prov["id"], default_model, default_model, is_default=True, db_path=db_path)
+
+
+# ── AI conversations (isoladas por usuário) ───────────────────────────────────
+# Toda leitura exige o user_id: a conversa de outro usuário simplesmente "não existe".
+
+def create_ai_conversation(user_id: int, title: str, db_path: str | None = None) -> dict:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_conversations (user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (user_id, title.strip()[:120] or "Conversa", now, now),
+        )
+        return dict(conn.execute("SELECT * FROM ai_conversations WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
+        conn.close()
+
+
+def list_ai_conversations(user_id: int, limit: int = 50, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT * FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_ai_conversation(conv_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    """Conversa com mensagens; None se não existir OU não for do usuário."""
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM ai_conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)
+        ).fetchone()
+        if not row:
+            return None
+        conv = dict(row)
+        msgs = []
+        for m in conn.execute(
+            "SELECT * FROM ai_messages WHERE conversation_id = ? ORDER BY id", (conv_id,)
+        ).fetchall():
+            d = dict(m)
+            d["sources"] = json.loads(d["sources"]) if d.get("sources") else []
+            msgs.append(d)
+        conv["messages"] = msgs
+        return conv
+    finally:
+        conn.close()
+
+
+def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None = None,
+                   sources: list | None = None, db_path: str | None = None) -> None:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO ai_messages (conversation_id, role, content, model_id, sources, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (conv_id, role, content, model_id, json.dumps(sources) if sources else None, now),
+        )
+        conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
+    finally:
+        conn.close()
+
+
+def delete_ai_conversation(conv_id: int, user_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?", (conv_id, user_id))
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def count_running_jobs(db_path: str | None = None) -> int:
+    """Jobs de indexação em andamento (usado para avisar que a IA local pode ficar lenta)."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM jobs WHERE status = 'running'").fetchone()[0]
+    finally:
+        conn.close()
 
 
 # ── Videos catalog ────────────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ COPY shared/ shared/
 COPY web/app.py .
 COPY web/auth.py .
 COPY web/ai_routes.py .
+COPY web/ask_routes.py .
 COPY web/openapi.py .
 COPY web/config.json .
 COPY web/templates/ templates/
