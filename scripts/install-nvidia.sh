@@ -16,6 +16,7 @@ export LC_ALL=C
 CHECK=0; YES=0
 APT_DIR="${APT_DIR:-/etc/apt}"   # alterado só nos testes
 TOOLKIT_URL="https://nvidia.github.io/libnvidia-container"
+CDI_SPEC="${CDI_SPEC:-/var/run/cdi/nvidia.yaml}"
 TOOLKIT_KEY="/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg"
 
 die()  { echo "❌ $*" >&2; exit 1; }
@@ -130,6 +131,20 @@ install_encode() {
   ok "Conversão de vídeo na GPU: $pkg $cand"
 }
 
+# O Docker monta nos containers só as bibliotecas desta lista, gerada quando o servidor liga.
+# Uma biblioteca instalada depois fica de fora até a lista ser refeita.
+cdi_stale() { [ -f "$CDI_SPEC" ] && ! grep -q 'libnvidia-encode' "$CDI_SPEC"; }
+
+refresh_cdi() {
+  if systemctl cat nvidia-cdi-refresh.service >/dev/null 2>&1; then
+    systemctl restart nvidia-cdi-refresh.service
+  else
+    nvidia-ctk cdi generate --output="$CDI_SPEC"
+  fi
+  ! cdi_stale || die "A lista $CDI_SPEC foi refeita, mas continua sem a biblioteca libnvidia-encode."
+  ok "Lista de bibliotecas da GPU para o Docker atualizada"
+}
+
 docker_has_nvidia() { [[ "$(docker info --format '{{json .Runtimes}}' 2>/dev/null)" == *'"nvidia"'* ]]; }
 
 install_toolkit() {
@@ -211,6 +226,15 @@ main() {
     warn "NVIDIA Container Toolkit: falta instalar ou configurar no Docker"; missing=1
   else
     install_toolkit
+  fi
+
+  # 4. Lista de bibliotecas que o Docker repassa aos containers
+  if has_lib libnvidia-encode.so.1 && cdi_stale; then
+    if [ "$CHECK" = 1 ]; then
+      warn "Lista de bibliotecas da GPU para o Docker: desatualizada (sem NVENC)"; missing=1
+    else
+      refresh_cdi
+    fi
   fi
 
   if [ "$missing" = 1 ]; then

@@ -109,9 +109,19 @@ by hand, then recreate the container:
 
 ```bash
 sudo apt install -y libnvidia-encode-<version>-server    # same version as the driver
+sudo systemctl restart nvidia-cdi-refresh.service        # updates the list of libraries Docker passes to containers
 docker compose up -d --force-recreate indexer
 docker compose logs indexer | grep "GPU NVIDIA"          # expect: h264, h265
 ```
+
+Measured on an RTX 3060 against an 8-core VM (two 5 s clips, balanced quality, `medium` speed, similar SSIM):
+
+| | Time, GPU vs CPU | File size, GPU vs CPU |
+|---|---|---|
+| H.264 | about the same | 24–80% larger |
+| H.265 | 5–7x faster | 34–87% larger |
+
+So the GPU pays off mostly for H.265, or to keep the CPU free. For the smallest file, use the CPU.
 
 If the GPU fails on a video, that conversion is redone on the CPU. Some datacenter GPUs have no NVENC.
 AMD (AMF/VAAPI) and Intel (Quick Sync/VAAPI) have similar encoders, but VidFind does not support them yet.

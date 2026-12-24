@@ -26,7 +26,7 @@ MAX_PER_VIDEO = 10
 DEVICES = ("cpu", "nvidia")
 # NVENC: a escala de qualidade (cq) não equivale ao CRF e os presets têm outros nomes.
 NVENC = {"h264": "h264_nvenc", "h265": "hevc_nvenc"}
-NVENC_CQ_OFFSET = {"h264": 5, "h265": 3}
+NVENC_CQ_OFFSET = {"h264": 4, "h265": 4}     # medido por SSIM numa RTX 3060 (docs/GPU.md)
 NVENC_PRESET = {"fast": "p3", "medium": "p5", "slow": "p7"}
 CODEC_LABEL = {"h264": "H.264", "h265": "H.265"}
 
