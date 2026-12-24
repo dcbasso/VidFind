@@ -667,6 +667,7 @@
   document.getElementById("btn-dl-video").addEventListener("click", (e) => {
     closeDownloadMenu();
     const btn = e.currentTarget;
+    resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
     fetchResolutionVariants()
       .then(variants => {
         if (variants.length <= 1) {
@@ -696,7 +697,7 @@
       .catch(() => triggerDownload(videoPath));
   });
   document.addEventListener("click", (e) => {
-    if (dlMenuEl && !e.target.closest(".dl-menu") && e.target.id !== "btn-dl-video") closeDownloadMenu();
+    if (dlMenuEl && !e.target.closest(".dl-menu") && !e.target.closest("#btn-dl-video")) closeDownloadMenu();
   });
   window.addEventListener("scroll", closeDownloadMenu, true);
   window.addEventListener("resize", closeDownloadMenu);
