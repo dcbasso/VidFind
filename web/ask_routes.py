@@ -8,6 +8,7 @@ import os
 from flask import Blueprint, Response, jsonify, request
 
 from shared import agent as agent_mod, ai, rag
+from shared.ai_metrics import Meter
 from shared.db import (
     add_ai_message,
     count_running_jobs,
@@ -80,7 +81,9 @@ def ask():
         })
         add_ai_message(conv["id"], "user", question)
         ctx = agent_mod.Context(MEILI_URL, MEILI_KEY, folder)
+        meter = Meter("agent", me["id"], model["id"], full["model"], conv["id"], busy)
 
+        @meter.wrap
         def chat_fn(messages, tools):
             extra = {"tools": tools} if tools else {}
             return ai.chat(provider, full["model"], messages, stream=False, temperature=0.2, **extra)
@@ -93,11 +96,12 @@ def ask():
                 else:
                     text = payload
         except Exception:
+            meter.finish("error")
             yield _sse("error", {"error": "model_failed"})
             return
         answer, cited = rag.validate_citations(text, ctx.pool)
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
-        yield _sse("done", {"answer": answer, "sources": cited})
+        yield _sse("done", {"answer": answer, "sources": cited, "metrics": meter.finish()})
 
     def generate():
         yield _sse("meta", {
@@ -114,21 +118,26 @@ def ask():
         add_ai_message(conv["id"], "user", question)
 
         parts: list[str] = []
+        meter = Meter("ask", me["id"], model["id"], full["model"], conv["id"], busy)
         try:
             stream = ai.chat(provider, full["model"], rag.build_messages(question, snippets, history),
                              stream=True, temperature=0.2)
             for chunk in stream:
                 delta = chunk.choices[0].delta.content if chunk.choices else None
+                if chunk.choices is not None and not chunk.choices:
+                    meter.usage(chunk)          # chunk final só com o uso
                 if delta:
                     parts.append(delta)
+                    meter.token(chunk)
                     yield _sse("token", {"text": delta})
         except Exception:
+            meter.finish("error")
             yield _sse("error", {"error": "model_failed"})
             return
 
         answer, cited = rag.validate_citations("".join(parts), snippets)
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
-        yield _sse("done", {"answer": answer, "sources": cited})
+        yield _sse("done", {"answer": answer, "sources": cited, "metrics": meter.finish()})
 
     return Response(generate_agent() if use_agent else generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

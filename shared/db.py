@@ -246,6 +246,26 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, id);
 
+CREATE TABLE IF NOT EXISTS ai_metrics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    user_id INTEGER,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    model_id INTEGER,
+    model TEXT,
+    conversation_id INTEGER,
+    total_ms INTEGER,
+    ttft_ms INTEGER,
+    prompt_tokens INTEGER,
+    completion_tokens INTEGER,
+    tokens_per_sec REAL,
+    estimated INTEGER NOT NULL DEFAULT 0,
+    calls INTEGER NOT NULL DEFAULT 0,
+    queue_busy INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_ai_metrics_created ON ai_metrics(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS ai_skills (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -922,6 +942,34 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
             (conv_id, role, content, model_id, json.dumps(sources) if sources else None, now),
         )
         conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
+    finally:
+        conn.close()
+
+
+_METRIC_COLS = ("user_id", "kind", "status", "model_id", "model", "conversation_id", "total_ms", "ttft_ms",
+                "prompt_tokens", "completion_tokens", "tokens_per_sec", "estimated", "calls", "queue_busy")
+
+
+def add_ai_metric(m: dict, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            f"INSERT INTO ai_metrics (created_at, {', '.join(_METRIC_COLS)}) "
+            f"VALUES (?, {', '.join('?' * len(_METRIC_COLS))})",
+            (utc_now(), *[m.get(c) for c in _METRIC_COLS]),
+        )
+    finally:
+        conn.close()
+
+
+def list_ai_metrics(limit: int = 200, since: str | None = None, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        where, args = ("WHERE created_at >= ?", [since]) if since else ("", [])
+        rows = conn.execute(
+            f"SELECT * FROM ai_metrics {where} ORDER BY id DESC LIMIT ?", (*args, max(1, min(limit, 5000)))
+        ).fetchall()
+        return [dict(r) for r in rows]
     finally:
         conn.close()
 

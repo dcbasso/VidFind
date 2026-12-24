@@ -188,6 +188,7 @@
     .ask-sources a:hover { color: var(--color-accent); }
     .ask-sources .snip { color: var(--color-neutral-500); }
     .ask-agent { font-size: 12px; color: var(--color-neutral-300); display: flex; align-items: center; gap: 5px; cursor: pointer; }
+    .ask-metrics { font-size: 11px; color: var(--color-neutral-400); margin-top: 6px; font-variant-numeric: tabular-nums; }
     .ask-step { font-size: 12px; color: var(--color-neutral-400); margin-bottom: 4px; }
     .rcp { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
     .rcp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1346,6 +1347,14 @@
       return `<a class="cite" href="/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}" title="${escHtml(s.video_name)} @ ${escHtml(s.timestamp)}">${n}</a>`;
     });
   }
+  function askMetricsHtml(m) {
+    if (!m) return "";
+    const bits = [(m.total_ms / 1000).toFixed(1) + " s"];
+    if (m.completion_tokens) bits.push(m.completion_tokens + " tok");
+    if (m.tokens_per_sec) bits.push((m.estimated ? "~" : "") + m.tokens_per_sec + " tok/s");
+    return `<div class="ask-metrics" title="${escHtml(t("ask.metricsTip"))}">${escHtml(bits.join(" · "))}</div>`;
+  }
+
   function askSourcesHtml(sources) {
     if (!sources || !sources.length) return "";
     return `<div class="ask-sources"><b>${t("ask.sources")}</b>` + sources.map((s) =>
@@ -1444,7 +1453,7 @@
             draw(loading());
           } else if (ev === "sources") sources = data.sources;
           else if (ev === "token") { text += data.text; draw(askCiteHtml(text, sources, !skill)); }
-          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources));
+          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources) + askMetricsHtml(data.metrics));
           else if (ev === "error") { bubble.className = "ask-msg error"; bubble.textContent = t(data.error === "search_failed" ? "ask.errSearch" : "ask.errModel"); }
           document.getElementById("ask-log").scrollTop = 1e9;
         }

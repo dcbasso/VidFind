@@ -8,6 +8,7 @@ import sqlite3
 from flask import Blueprint, Response, jsonify, request
 
 from shared import ai, rag, sandbox, skill_exec, skills
+from shared.ai_metrics import Meter
 from shared.db import (
     add_ai_message,
     count_running_jobs,
@@ -180,7 +181,9 @@ def skill_run(sid: int):
             "model": {"id": model["id"], "label": model.get("label"), "kind": full["provider_kind"]},
         })
         add_ai_message(conv["id"], "user", label)
+        meter = Meter("skill", me["id"], model["id"], full["model"], conv["id"], busy)
         if script_mode:
+            @meter.wrap
             def chat_fn(msgs, tools):
                 extra = {"tools": tools} if tools else {}
                 return ai.chat(provider, full["model"], msgs, stream=False, temperature=0.2, **extra)
@@ -191,25 +194,30 @@ def skill_run(sid: int):
                     else:
                         answer = payload or "Não consegui gerar o conteúdo."
             except Exception:
+                meter.finish("error")
                 yield _sse("error", {"error": "model_failed"})
                 return
             add_ai_message(conv["id"], "assistant", answer, model["id"])
             yield _sse("token", {"text": answer})
-            yield _sse("done", {"answer": answer, "sources": []})
+            yield _sse("done", {"answer": answer, "sources": [], "metrics": meter.finish()})
             return
         parts = []
         try:
             for chunk in ai.chat(provider, full["model"], messages, stream=True, temperature=0.3):
                 delta = chunk.choices[0].delta.content if chunk.choices else None
+                if not chunk.choices:
+                    meter.usage(chunk)
                 if delta:
                     parts.append(delta)
+                    meter.token(chunk)
                     yield _sse("token", {"text": delta})
         except Exception:
+            meter.finish("error")
             yield _sse("error", {"error": "model_failed"})
             return
         answer = "".join(parts).strip()
         add_ai_message(conv["id"], "assistant", answer, model["id"])
-        yield _sse("done", {"answer": answer, "sources": []})
+        yield _sse("done", {"answer": answer, "sources": [], "metrics": meter.finish()})
 
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

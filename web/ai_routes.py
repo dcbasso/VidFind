@@ -6,7 +6,7 @@ lista os modelos liberados para o seu perfil."""
 import sqlite3
 import time
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 from shared import ai
 from shared.db import (
@@ -17,6 +17,7 @@ from shared.db import (
     delete_ai_provider,
     get_ai_model,
     get_ai_provider,
+    list_ai_metrics,
     list_ai_models_for_role,
     list_ai_providers,
     update_ai_model,
@@ -161,3 +162,46 @@ def ai_model_test(mid: int):
                         "seconds": round(time.time() - t0, 1)})
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)[:300]}), 502
+
+
+def _median(vals: list[float]):
+    vals = sorted(v for v in vals if v is not None)
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return vals[mid] if len(vals) % 2 else round((vals[mid - 1] + vals[mid]) / 2, 2)
+
+
+def _avg(vals: list[float]):
+    vals = [v for v in vals if v is not None]
+    return round(sum(vals) / len(vals), 2) if vals else None
+
+
+@bp.get("/api/ai/metrics")
+@admin_required
+def ai_metrics():
+    """Medições de cada chamada ao modelo: `?limit=200&since=<ISO>&format=csv`. Sem texto de perguntas/respostas."""
+    try:
+        limit = int(request.args.get("limit", 200))
+    except ValueError:
+        limit = 200
+    rows = list_ai_metrics(limit, request.args.get("since") or None)
+    if request.args.get("format") == "csv":
+        cols = ["created_at", "kind", "status", "model", "total_ms", "ttft_ms", "prompt_tokens",
+                "completion_tokens", "tokens_per_sec", "estimated", "calls", "queue_busy", "user_id", "conversation_id"]
+        out = [",".join(cols)] + [",".join("" if r[c] is None else str(r[c]).replace(",", ";") for c in cols) for r in rows]
+        return Response("\n".join(out) + "\n", mimetype="text/csv",
+                        headers={"Content-Disposition": "attachment; filename=ai-metrics.csv"})
+    by_model: dict[str, list[dict]] = {}
+    for r in rows:
+        if r["status"] == "ok":
+            by_model.setdefault(r["model"] or "?", []).append(r)
+    summary = [{
+        "model": k, "requests": len(v),
+        "total_ms_avg": _avg([r["total_ms"] for r in v]), "total_ms_median": _median([r["total_ms"] for r in v]),
+        "ttft_ms_avg": _avg([r["ttft_ms"] for r in v]),
+        "tokens_per_sec_avg": _avg([r["tokens_per_sec"] for r in v]),
+        "tokens_per_sec_median": _median([r["tokens_per_sec"] for r in v]),
+        "completion_tokens_avg": _avg([r["completion_tokens"] for r in v]),
+    } for k, v in sorted(by_model.items())]
+    return jsonify({"summary": summary, "errors": sum(1 for r in rows if r["status"] != "ok"), "items": rows})

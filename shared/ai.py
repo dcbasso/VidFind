@@ -37,6 +37,8 @@ def completion_kwargs(provider: dict, model: str, messages: list[dict],
         "stream": stream,
         "timeout": DEFAULT_CHAT_TIMEOUT,
     }
+    if stream:
+        kw["stream_options"] = {"include_usage": True}   # último chunk traz os tokens (p/ medir tokens/s)
     if provider["api_type"] == "ollama":
         # O Ollama corta o prompt em 4k tokens por padrão, em silêncio: transcrições e trechos somem.
         kw["num_ctx"] = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
