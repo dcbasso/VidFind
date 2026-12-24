@@ -117,3 +117,18 @@ def test_dvd_pixels_are_not_stretched(service, engine):
     assert job["status"] == "completed", job.get("error_message")
     video = _probe(e["output_path"])[1]["video"]
     assert video["height"] == 1080 and abs(video["width"] - 1920) <= 6
+
+
+def test_mpeg2_dvd_source_upscales(service):
+    src = service[5]                  # MPEG-2 entrelaçado com áudio MP2, como num .mpg de DVD
+    mpg = src.with_suffix(".mpg")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=720x480:rate=30000/1001:duration=3",
+                    "-f", "lavfi", "-i", "sine=duration=3", "-vf", "setsar=8/9,setfield=tff", "-c:v", "mpeg2video",
+                    "-flags", "+ilme+ildct", "-c:a", "mp2", "-f", "dvd", str(mpg)], check=True)
+    mpg.replace(src)                  # o ffmpeg reconhece o formato pelo conteúdo
+    op = {"op": "upscale", "engine": "realesrgan", "height": 1080, "sharpen": False}
+    cut = {"op": "cut", "segments": [{"start": 1, "end": 2}]}
+    e, job = _run(service, {"summary": "", "ops": [cut, op]})
+    assert job["status"] == "completed", job.get("error_message")
+    dur, kinds = _probe(e["output_path"])
+    assert kinds["video"]["height"] == 1080 and "audio" in kinds and 0.8 < dur < 1.3

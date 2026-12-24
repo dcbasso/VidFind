@@ -96,7 +96,7 @@ INDEX_RETRY_BACKOFF_S  = float(os.environ.get("INDEX_RETRY_BACKOFF", "5"))
 # Cenas: grava em lote a cada N frames (o checkpoint acompanha o lote).
 SCENES_FLUSH_EVERY     = max(1, int(os.environ.get("SCENES_FLUSH_EVERY", "10")))
 
-VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
 
 NVIDIA: dict = {"available": False, "codecs": []}      # preenchido pelo teste na partida
 

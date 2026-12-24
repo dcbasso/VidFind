@@ -108,6 +108,7 @@ def output_name(stem: str, video_id: int, name: str, eff: dict, pref: str = "aut
 
 def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[str]:
     # -2 e trunc: os codificadores exigem dimensões pares
+    deint = "bwdif=mode=send_frame:deint=interlaced,"      # só quadros marcados como entrelaçados (DVD, TV)
     vf = f"scale=-2:'trunc(min({eff['height']},ih)/2)*2'" if eff["height"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'"
     if eff["fps"]:
         vf += f",fps={eff['fps']}"
@@ -120,7 +121,7 @@ def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[st
             video += ["-x265-params", "log-level=error"]
     if eff["codec"] == "h265":
         video += ["-tag:v", "hvc1"]      # exigido pela Apple
-    return ["ffmpeg", "-y", "-nostdin", "-i", src, "-vf", vf, *video,
+    return ["ffmpeg", "-y", "-nostdin", "-i", src, "-vf", deint + vf, *video,
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{eff['audio_kbps']}k", "-movflags", "+faststart",
             "-progress", "pipe:1", "-nostats", dst]
 

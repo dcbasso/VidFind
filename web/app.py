@@ -101,7 +101,7 @@ SRT_PATH    = os.environ.get("SRT_PATH", "/srt")
 INDEX_NAME   = "videos"
 SCENES_INDEX = "video_scenes"
 
-VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
 DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB
 
 HEADERS = {
