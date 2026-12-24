@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VidFind — Upload de Vídeo</title>
+  <title data-i18n="up.pageTitle">VidFind — Upload de Vídeo</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
   <script src="/static/conversion.js"></script>
+  <script src="/static/collections.js"></script>
   <style>
     .dropzone {
       border: 2px dashed var(--color-divider); border-radius: var(--radius-lg);
@@ -30,63 +31,61 @@
       <span id="brand-title">VidFind</span>
     </a>
     <div class="topbar-right">
-      <a href="/" class="btn">← Acervo</a>
-      <a href="/admin" class="btn">Fila &amp; Admin</a>
-      <button class="btn" id="logout-btn">Sair</button>
+      <select id="ui-lang" class="select" style="width:auto"></select>
+      <a href="/" class="btn" data-i18n="common.archive"></a>
+      <a href="/admin" class="btn" data-i18n="common.queueAdmin"></a>
+      <button class="btn" id="logout-btn" data-i18n="common.logout"></button>
     </div>
   </div>
 
   <div class="container">
-    <div class="page-title">Enviar Vídeo para o Acervo</div>
-    <p class="muted" style="margin-bottom:18px">
-      Upload em blocos (resumível para arquivos de vários GB). O arquivo original é preservado em <strong>RAW/</strong> e a pipeline gera automaticamente o proxy web + indexação selecionada.
-    </p>
+    <div class="page-title" data-i18n="up.title"></div>
+    <p class="muted" style="margin-bottom:18px" data-i18n-html="up.intro"></p>
 
     <div id="msg-box" class="alert hidden"></div>
 
     <!-- Step 1: Select file & folder + resumable upload -->
     <div class="card" id="step-upload">
-      <div class="section-title">1. Arquivo e Pasta de Destino</div>
+      <div class="section-title" data-i18n="up.step1"></div>
       <div class="grid-2">
         <div class="field">
-          <label for="folder-input">Pasta no acervo (opcional)</label>
-          <input class="input" id="folder-input" list="folders-list" placeholder="ex: Campanha2026/Entrevistas">
-          <datalist id="folders-list"></datalist>
+          <label for="folder-input" data-i18n="coll.one"></label>
+          <select class="select" id="folder-input"></select>
         </div>
         <div class="field">
-          <label>Arquivo selecionado</label>
-          <div id="file-summary" class="muted" style="padding:8px 0">Nenhum arquivo selecionado</div>
+          <label data-i18n="up.selected"></label>
+          <div id="file-summary" class="muted" style="padding:8px 0" data-i18n="up.noFile"></div>
         </div>
       </div>
 
       <div class="dropzone" id="dropzone">
-        <div style="font-size:15px;font-weight:500;margin-bottom:6px">Arraste o vídeo aqui ou clique para escolher</div>
-        <div class="muted">Formatos aceitos: .mp4, .mov, .mkv, .mxf</div>
+        <div style="font-size:15px;font-weight:500;margin-bottom:6px" data-i18n="up.drop"></div>
+        <div class="muted" data-i18n="up.formats"></div>
         <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,video/*" class="hidden">
       </div>
 
       <div id="upload-progress-wrap" class="hidden" style="margin-top:16px">
         <div class="row" style="justify-content:space-between;margin-bottom:6px">
-          <span id="upload-status-text" style="font-size:13px;font-weight:500">Enviando…</span>
+          <span id="upload-status-text" style="font-size:13px;font-weight:500" data-i18n="up.sending"></span>
           <span id="upload-pct-text" class="muted">0%</span>
         </div>
         <div class="progress-track"><div class="progress-fill" id="upload-bar" style="width:0%"></div></div>
       </div>
 
       <div class="row" style="margin-top:16px">
-        <button class="btn btn-primary" id="start-upload-btn" disabled>Enviar Arquivo</button>
-        <button class="btn hidden" id="resume-upload-btn">Retomar Upload</button>
+        <button class="btn btn-primary" id="start-upload-btn" disabled data-i18n="up.send"></button>
+        <button class="btn hidden" id="resume-upload-btn" data-i18n="up.resume"></button>
       </div>
     </div>
 
     <!-- Step 2: Indexing & Conversion Options (revealed after ffprobe) -->
     <div class="card hidden" id="step-options">
-      <div class="section-title">2. Opções de Conversão e Indexação</div>
+      <div class="section-title" data-i18n="up.step2"></div>
       <div id="probe-summary" class="alert" style="background:var(--color-bg)"></div>
 
       <div class="grid-2">
         <div class="field">
-          <label for="primary-lang">Idioma principal do vídeo</label>
+          <label for="primary-lang" data-i18n="up.videoLang"></label>
           <select class="select" id="primary-lang">
             <option value="pt-BR">Português (Brasil)</option>
             <option value="en">English</option>
@@ -94,7 +93,7 @@
           </select>
         </div>
         <div class="field">
-          <label>Idiomas adicionais (tradução automática)</label>
+          <label data-i18n="up.extraLangs"></label>
           <div class="chip-group" id="extra-langs-group">
             <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
             <label class="chip"><input type="checkbox" value="en"> English</label>
@@ -105,30 +104,30 @@
 
       <div class="grid-2">
         <div class="field">
-          <label>Perfis de conversão</label>
+          <label data-i18n="conv.title"></label>
           <div id="conv-picker"></div>
         </div>
         <div class="field">
-          <label for="priority-select">Prioridade na fila</label>
+          <label for="priority-select" data-i18n="prio.queue"></label>
           <select class="select" id="priority-select">
-            <option value="1">Baixa</option>
-            <option value="5" selected>Normal</option>
-            <option value="10">Alta</option>
+            <option value="1" data-i18n="prio.low"></option>
+            <option value="5" selected data-i18n="prio.normal"></option>
+            <option value="10" data-i18n="prio.high"></option>
           </select>
         </div>
       </div>
 
       <div class="grid-2">
         <div class="field">
-          <label>Etapas de indexação</label>
+          <label data-i18n="up.indexSteps"></label>
           <div class="chip-group">
-            <label class="chip"><input type="checkbox" id="opt-subs" checked> Gerar Legendas (Whisper)</label>
-            <label class="chip"><input type="checkbox" id="opt-scenes" checked> Descrever Cenas (Ollama)</label>
+            <label class="chip"><input type="checkbox" id="opt-subs" checked> <span data-i18n="up.subs"></span></label>
+            <label class="chip"><input type="checkbox" id="opt-scenes" checked> <span data-i18n="up.scenes"></span></label>
           </div>
           <p id="no-audio-msg" class="muted hidden" style="margin-top:6px"></p>
         </div>
         <div class="field">
-          <label for="interval-slider">Intervalo de análise de cenas (2s a 10s)</label>
+          <label for="interval-slider" data-i18n="up.interval"></label>
           <div class="slider-row">
             <input type="range" id="interval-slider" min="2" max="10" step="1" value="10">
             <span class="slider-val" id="interval-val">10s</span>
@@ -138,18 +137,18 @@
       </div>
 
       <div class="row" style="margin-top:12px">
-        <button class="btn btn-primary" id="start-job-btn">Iniciar Pipeline de Indexação</button>
+        <button class="btn btn-primary" id="start-job-btn" data-i18n="up.start"></button>
       </div>
     </div>
 
     <!-- Step 3: Done / links -->
     <div class="card hidden" id="step-done">
-      <div class="section-title">3. Vídeo Adicionado ao Acervo</div>
-      <p style="margin-bottom:14px">O vídeo já está disponível no acervo e entrou na fila de processamento.</p>
+      <div class="section-title" data-i18n="up.step3"></div>
+      <p style="margin-bottom:14px" data-i18n="up.doneMsg"></p>
       <div class="row">
-        <a class="btn btn-primary" id="open-video-link" href="/">Abrir Página do Vídeo</a>
-        <a class="btn" href="/admin">Acompanhar na Fila Admin</a>
-        <button class="btn" onclick="window.location.reload()">Enviar Outro Vídeo</button>
+        <a class="btn btn-primary" id="open-video-link" href="/" data-i18n="up.openVideo"></a>
+        <a class="btn" href="/admin" data-i18n="up.follow"></a>
+        <button class="btn" onclick="window.location.reload()" data-i18n="up.another"></button>
       </div>
     </div>
   </div>
@@ -162,6 +161,7 @@
     let currentUpload = null;
     let uploadedVideo = null;
     let conv = null;      // seletor de perfis de conversão
+    let webSafe = false;
     let globalSettings = {};
 
     function fmtBytes(b) {
@@ -178,14 +178,15 @@
     }
 
     async function init() {
-      const [cfg, settingsRes, folders] = await Promise.all([
+      const [cfg, settingsRes] = await Promise.all([
         fetch("/api/config").then(r => r.json()).catch(() => ({})),
         fetch("/api/settings").then(r => r.json()).catch(() => ({ settings: {} })),
-        fetch("/api/folders").then(r => r.json()).catch(() => []),
+        VFColl.load(),
       ]);
       if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
       if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
       if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
+      if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
 
       globalSettings = settingsRes.settings || {};
       const defInterval = Math.max(2, Math.min(10, parseInt(globalSettings.default_timebox_interval || "10", 10)));
@@ -196,16 +197,10 @@
       }
       syncExtraLangs();
 
-      const dl = document.getElementById("folders-list");
-      folders.forEach(f => {
-        const clean = f.replace(/^(RAW|4k|1080p|720p)\/?/, "");
-        if (clean) {
-          const opt = document.createElement("option");
-          opt.value = clean;
-          dl.appendChild(opt);
-        }
-      });
+      fillColl();
     }
+
+    const fillColl = () => VFColl.fill(document.getElementById("folder-input"), { empty: "coll.none" });
 
     function syncExtraLangs() {
       const primary = document.getElementById("primary-lang").value;
@@ -223,7 +218,7 @@
       const el = document.getElementById("frames-estimate");
       if (uploadedVideo && uploadedVideo.duration) {
         const frames = Math.max(1, Math.ceil(uploadedVideo.duration / sec));
-        el.textContent = `Estimativa: ~${frames} frames analisados pelo Ollama (duração ${Math.round(uploadedVideo.duration)}s).`;
+        el.textContent = t("up.estimate", { n: frames, d: Math.round(uploadedVideo.duration) });
       } else {
         el.textContent = "";
       }
@@ -247,7 +242,9 @@
     function selectFile(file) {
       selectedFile = file;
       currentUpload = null;
-      document.getElementById("file-summary").textContent = `${file.name} (${fmtBytes(file.size)})`;
+      const summary = document.getElementById("file-summary");
+      summary.removeAttribute("data-i18n");   // trocar o idioma não apaga o nome do arquivo
+      summary.textContent = `${file.name} (${fmtBytes(file.size)})`;
       document.getElementById("start-upload-btn").disabled = false;
       document.getElementById("resume-upload-btn").classList.add("hidden");
     }
@@ -269,11 +266,11 @@
             body: JSON.stringify({
               filename: selectedFile.name,
               total_size: selectedFile.size,
-              folder: document.getElementById("folder-input").value.trim(),
+              folder: document.getElementById("folder-input").value,
             }),
           });
           const data = await r.json();
-          if (!r.ok) throw new Error(data.error || "Falha ao iniciar upload");
+          if (!r.ok) throw new Error(data.error || t("up.initFail"));
           currentUpload = data.upload;
         } else {
           const st = await fetch(`/api/uploads/${currentUpload.id}`).then(r => r.json());
@@ -296,25 +293,27 @@
             method: "PATCH",
             body: blob,
           });
-          if (!res.ok) throw new Error(`Falha ao enviar bloco ${idx + 1}/${totalChunks}`);
+          if (!res.ok) throw new Error(t("up.chunkFail", { i: idx + 1, n: totalChunks }));
           sentBytes += (end - start);
           const pct = Math.min(100, (sentBytes / selectedFile.size) * 100);
           const elapsed = Math.max(0.1, (Date.now() - t0) / 1000);
           const speed = sentBytes / elapsed;
           document.getElementById("upload-bar").style.width = pct.toFixed(1) + "%";
           document.getElementById("upload-pct-text").textContent = `${pct.toFixed(1)}% · ${fmtBytes(speed)}/s`;
-          document.getElementById("upload-status-text").textContent = `Bloco ${idx + 1} de ${totalChunks} (${fmtBytes(sentBytes)} / ${fmtBytes(selectedFile.size)})`;
+          const status = document.getElementById("upload-status-text");
+          status.removeAttribute("data-i18n");
+          status.textContent = t("up.chunk", { i: idx + 1, n: totalChunks, sent: fmtBytes(sentBytes), total: fmtBytes(selectedFile.size) });
         }
 
-        document.getElementById("upload-status-text").textContent = "Finalizando e analisando resolução (ffprobe)…";
+        document.getElementById("upload-status-text").textContent = t("up.finishing");
         const comp = await fetch(`/api/uploads/${currentUpload.id}/complete`, { method: "POST" });
         const compData = await comp.json();
-        if (!comp.ok) throw new Error(compData.error || "Falha ao finalizar upload");
+        if (!comp.ok) throw new Error(compData.error || t("up.completeFail"));
 
         uploadedVideo = compData.video;
         renderOptionsStep(compData);
       } catch (err) {
-        showMsg("Erro no upload: " + err.message + ". Você pode clicar em Retomar Upload.", true);
+        showMsg(t("up.error", { error: err.message }), true);
         resumeBtn.classList.remove("hidden");
         startBtn.disabled = false;
       }
@@ -324,12 +323,13 @@
       const v = data.video;
       const probe = data.probe || {};
       const vinfo = probe.video || {};
-      const resLabel = vinfo.width && vinfo.height ? `${vinfo.width}×${vinfo.height}` : "Resolução desconhecida";
+      const resLabel = vinfo.width && vinfo.height ? `${vinfo.width}×${vinfo.height}` : t("up.unknownRes");
       const durLabel = v.duration ? `${Math.round(v.duration)}s` : "—";
       document.getElementById("probe-summary").innerHTML =
-        `<strong>${v.name}</strong> salvo em <code>RAW/</code> · ${resLabel} · Duração: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
+        `<strong>${v.name}</strong> ${t("up.saved")} <code>RAW/</code> · ${resLabel} · ${t("up.duration")}: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
 
-      conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: data.web_safe });
+      webSafe = data.web_safe;
+      conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe });
 
       // Vídeo mudo: legenda não faz sentido; avisa e desmarca (cenas seguem).
       const subs = document.getElementById("opt-subs");
@@ -375,14 +375,14 @@
           body: JSON.stringify(payload),
         });
         const data = await r.json();
-        if (!r.ok) throw new Error(data.error || "Falha ao criar job");
+        if (!r.ok) throw new Error(data.error || t("up.jobFail"));
 
         document.getElementById("open-video-link").href = `/video?path=${encodeURIComponent(uploadedVideo.play_path)}`;
         document.getElementById("step-options").classList.add("hidden");
         document.getElementById("step-done").classList.remove("hidden");
-        showMsg(`Job #${data.job.id} criado com sucesso!`, false);
+        showMsg(t("up.jobOk", { id: data.job.id }), false);
       } catch (err) {
-        showMsg("Erro ao iniciar pipeline: " + err.message, true);
+        showMsg(t("up.pipelineFail", { error: err.message }), true);
         btn.disabled = false;
       }
     });
@@ -392,6 +392,19 @@
       window.location.href = "/login";
     });
 
+    function renderStatic() {
+      VFI18N.applyStatic();
+      VFI18N.switcher(document.getElementById("ui-lang"));
+    }
+    VFI18N.init();
+    VFI18N.onChange(async () => {
+      renderStatic(); fillColl(); updateFrameEstimate();
+      if (conv) {   // remonta o seletor de perfis sem perder o que foi marcado
+        const chosen = conv.selected();
+        conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe, selected: chosen });
+      }
+    });
+    renderStatic();
     init();
   </script>
 </body>

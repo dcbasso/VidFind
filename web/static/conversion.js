@@ -11,6 +11,8 @@
     if (!r.ok) throw new Error(t("conv.err." + (ERRORS.includes(d.error) ? d.error : "failed")));
     return d;
   }
+  // o único nome em português entre os perfis do sistema
+  const title = (p) => (p.system ? p.name.replace(/^Economia /, t("conv.sys.economy") + " ") : p.name);
   const height = (h) => (h ? t("conv.upTo", { h }) : t("conv.original"));
   /* "cpu" ou "gpu": onde o perfil vai rodar neste servidor (mesma regra de resolve_device). */
   function runsOn(s, server) {
@@ -44,7 +46,7 @@
     const on = opts.selected || (Array.isArray(saved) ? saved.filter((i) => known.includes(i)) : data.default_ids);
     box.innerHTML = `<div class="conv-list">${data.profiles.map((p) => `
       <label class="conv-item"><input type="checkbox" value="${p.id}" ${on.includes(p.id) ? "checked" : ""}>
-        <span><b>${esc(p.name)}</b><small>${esc(summary(p.spec, data.server))}</small></span></label>`).join("")}</div>
+        <span><b>${esc(title(p))}</b><small>${esc(summary(p.spec, data.server))}</small></span></label>`).join("")}</div>
       <div class="conv-hint" role="status"></div>
       <a class="conv-link" href="/profile#conversion" target="_blank" rel="noopener">${t("conv.manage")}</a>`;
     const hint = box.querySelector(".conv-hint");
@@ -91,7 +93,7 @@
     }
 
     function render(msg) {
-      box.innerHTML = data.profiles.map((p) => `<div class="conv-row"><span><b>${esc(p.name)}</b><small>${esc(summary(p.spec, data.server))}</small></span>
+      box.innerHTML = data.profiles.map((p) => `<div class="conv-row"><span><b>${esc(title(p))}</b><small>${esc(summary(p.spec, data.server))}</small></span>
           <span class="conv-acts">${p.system ? `<small>${t("conv.system")}</small>` : `<button class="btn" data-cv="edit" data-id="${p.id}">${t("conv.edit")}</button>
             <button class="btn" data-cv="delete" data-id="${p.id}">${t("conv.delete")}</button>`}
             <button class="btn" data-cv="copy" data-id="${p.id}">${t("conv.copy")}</button></span></div>`).join("")

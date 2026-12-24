@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VidFind — Login</title>
+  <title data-i18n="login.pageTitle">VidFind — Login</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
@@ -21,26 +21,27 @@
       <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
       <div>
         <div class="auth-title" id="brand-title">VidFind</div>
-        <div class="muted" id="mode-subtitle">Acesso ao acervo de vídeos</div>
+        <div class="muted" id="mode-subtitle" data-i18n="login.subtitle"></div>
       </div>
+      <select id="ui-lang" class="select" style="width:auto;margin-left:auto"></select>
     </div>
 
     <div id="err-box" class="alert alert-err hidden"></div>
 
     <form id="auth-form">
       <div class="field hidden" id="name-field">
-        <label for="name">Nome do Administrador</label>
-        <input class="input" id="name" type="text" placeholder="Seu nome">
+        <label for="name" data-i18n="login.adminName"></label>
+        <input class="input" id="name" type="text" data-i18n-ph="login.yourName">
       </div>
       <div class="field">
-        <label for="email">E-mail</label>
-        <input class="input" id="email" type="email" required autocomplete="email" placeholder="voce@empresa.com">
+        <label for="email" data-i18n="common.email"></label>
+        <input class="input" id="email" type="email" required autocomplete="email" data-i18n-ph="login.emailPh">
       </div>
       <div class="field">
-        <label for="password">Senha</label>
+        <label for="password" data-i18n="login.password"></label>
         <input class="input" id="password" type="password" required autocomplete="current-password" placeholder="••••••••">
       </div>
-      <button class="btn btn-primary" type="submit" id="submit-btn" style="width:100%;padding:10px">Entrar</button>
+      <button class="btn btn-primary" type="submit" id="submit-btn" style="width:100%;padding:10px" data-i18n="login.enter"></button>
     </form>
   </div>
 
@@ -56,6 +57,7 @@
         if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
         if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
         if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
+        if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       } catch (e) {}
 
       try {
@@ -66,9 +68,10 @@
         }
         needsSetup = !!st.needs_setup;
         if (needsSetup) {
-          document.getElementById("mode-subtitle").textContent = "Configuração inicial — crie o primeiro administrador";
+          document.getElementById("mode-subtitle").dataset.i18n = "login.setup";
           document.getElementById("name-field").classList.remove("hidden");
-          document.getElementById("submit-btn").textContent = "Criar Administrador e Entrar";
+          document.getElementById("submit-btn").dataset.i18n = "login.createAdmin";
+          renderStatic();
         }
       } catch (e) {}
     }
@@ -84,7 +87,7 @@
         email: document.getElementById("email").value.trim(),
         password: document.getElementById("password").value,
       };
-      if (needsSetup) payload.name = document.getElementById("name").value.trim() || "Administrador";
+      if (needsSetup) payload.name = document.getElementById("name").value.trim() || t("role.admin");
 
       try {
         const url = needsSetup ? "/api/auth/setup" : "/api/auth/login";
@@ -95,7 +98,7 @@
         });
         const data = await r.json();
         if (!r.ok) {
-          errBox.textContent = data.detail || (data.error === "invalid_credentials" ? "E-mail ou senha inválidos." : "Erro ao autenticar.");
+          errBox.textContent = data.detail || t(data.error === "invalid_credentials" ? "login.invalid" : "login.error");
           errBox.classList.remove("hidden");
           btn.disabled = false;
           return;
@@ -103,12 +106,19 @@
         const next = new URLSearchParams(window.location.search).get("next") || "/";
         window.location.href = next.startsWith("/") ? next : "/";
       } catch (err) {
-        errBox.textContent = "Erro de conexão com o servidor.";
+        errBox.textContent = t("login.network");
         errBox.classList.remove("hidden");
         btn.disabled = false;
       }
     });
 
+    function renderStatic() {
+      VFI18N.applyStatic();
+      VFI18N.switcher(document.getElementById("ui-lang"));
+    }
+    VFI18N.init();
+    VFI18N.onChange(renderStatic);
+    renderStatic();
     init();
   </script>
 </body>
