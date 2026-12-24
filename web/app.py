@@ -79,6 +79,8 @@ from ask_routes import bp as ask_bp
 from profile_routes import bp as profile_bp
 from skill_routes import bp as skills_bp
 from conversion_routes import bp as conversion_bp
+from collection_routes import bp as collections_bp
+from shared import collections_registry as collections
 from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
@@ -108,6 +110,7 @@ init_db()
 ensure_default_admin()
 ensure_default_ai_provider(os.environ.get("OLLAMA_URL", ""), os.environ.get("OLLAMA_CHAT_MODEL", ""))
 app.register_blueprint(ai_bp)
+app.register_blueprint(collections_bp)
 app.register_blueprint(ask_bp)
 app.register_blueprint(profile_bp)
 app.register_blueprint(skills_bp)
@@ -488,7 +491,7 @@ def _search_params():
         limit = 50
     filters = []
     if folder:
-        filters.append(f'folder = "{_meili_escape(folder)}"')
+        filters.append(collections.meili_filter(folder))
     if lang:
         filters.append(f'lang = "{_meili_escape(lang)}"')
     return q, " AND ".join(filters), mode, limit, reason
@@ -731,7 +734,7 @@ def system_info():
         pass
 
     return jsonify({
-        "folders": len(folders_set),
+        "folders": len({collections.key_of(f) for f in folders_set} - {""}),
         "videos": len(videos_set),
         "captions": captions,
         "scenes": scenes,

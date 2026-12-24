@@ -389,7 +389,29 @@ CREATE TABLE IF NOT EXISTS video_files (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_video_files_video ON video_files(video_id);
+
+CREATE TABLE IF NOT EXISTS collections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
+
+
+def _ensure_collection(conn, folder: str, created_by: int | None) -> None:
+    from shared.collections_registry import key_of
+    key = key_of(folder)
+    if not key or key.startswith((".", "_")):
+        return
+    now = utc_now()
+    conn.execute(
+        "INSERT OR IGNORE INTO collections (folder, name, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (key, key, created_by, now, now),
+    )
 
 
 def init_db(db_path: str | None = None) -> None:
@@ -415,6 +437,9 @@ def init_db(db_path: str | None = None) -> None:
                 "ON CONFLICT(slug) DO UPDATE SET name = excluded.name, spec_json = excluded.spec_json",
                 (slug, name, json.dumps(spec), now, now),
             )
+        # pastas que já existiam no acervo viram coleções
+        for row in conn.execute("SELECT DISTINCT folder FROM videos").fetchall():
+            _ensure_collection(conn, row["folder"], None)
     finally:
         conn.close()
 
@@ -1218,6 +1243,7 @@ def upsert_video(
                 size_bytes, primary_lang, created_by, now, now,
             ),
         )
+        _ensure_collection(conn, folder, created_by)
         row = conn.execute("SELECT * FROM videos WHERE raw_path = ?", (raw_path,)).fetchone()
         return dict(row)
     finally:

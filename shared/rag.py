@@ -13,6 +13,8 @@ import unicodedata
 
 import requests
 
+from shared import collections_registry as collections
+
 EMBEDDER_NAME = "default"
 SEMANTIC_RATIO = 0.5
 SEMANTIC_MIN_SCORE = 0.72
@@ -89,7 +91,7 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
     3) a pergunta inteira (híbrido).
     Cai para palavra-chave se o embedder falhar."""
     headers = {"Authorization": f"Bearer {meili_key}", "Content-Type": "application/json"}
-    flt = f'folder = "{_escape(folder)}"' if folder else ""
+    flt = collections.meili_filter(folder) if folder else ""
 
     def run(q: str, hybrid: bool, n: int):
         payload = {

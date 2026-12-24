@@ -219,6 +219,27 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Detalhe do download"}},
                 }
             },
+            "/api/collections": {
+                "get": {"summary": "Coleções do acervo (nome, descrição, pasta no disco, quantidade de vídeos)",
+                        "responses": {"200": {"description": "Lista de coleções"}}},
+                "post": {
+                    "summary": "Cria uma coleção; a pasta no disco é derivada do nome",
+                    "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                        "type": "object", "required": ["name"],
+                        "properties": {"name": {"type": "string", "maxLength": 200},
+                                       "description": {"type": "string", "maxLength": 500}}}}}},
+                    "responses": {"201": {"description": "Criada"}, "400": {"description": "Nome inválido"},
+                                  "409": {"description": "Já existe"}},
+                },
+            },
+            "/api/collections/{collection_id}": {
+                "patch": {"summary": "Renomeia ou descreve (admin ou criador); a pasta não muda",
+                          "parameters": [{"name": "collection_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                          "responses": {"200": {"description": "Atualizada"}, "403": {"description": "Sem permissão"}}},
+                "delete": {"summary": "Apaga uma coleção sem vídeos (admin ou criador)",
+                           "parameters": [{"name": "collection_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                           "responses": {"200": {"description": "Apagada"}, "409": {"description": "Tem vídeos"}}},
+            },
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

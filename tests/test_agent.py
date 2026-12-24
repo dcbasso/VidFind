@@ -140,7 +140,7 @@ def test_list_videos_merges_catalog_and_index(monkeypatch):
     sent = {}
     monkeypatch.setattr(agent.requests, "post", lambda *a, **k: (sent.update(k["json"]), R())[1])
     only_b = agent._tool_list_videos(agent.Context("http://m", "k"), {"folder": "b"})
-    assert sent["filter"] == 'folder = "b"'          # o índice é filtrado; o catálogo também (a.mp4 do mock não conta p/ o catálogo)
+    assert sent["filter"] == 'folder IN ["b", "RAW/b", "4k/b", "1080p/b", "720p/b", "CONVERTED/b"]'          # o índice é filtrado; o catálogo também (a.mp4 do mock não conta p/ o catálogo)
     assert "mudo.mp4" in only_b and "novo.mp4" in only_b
 
 

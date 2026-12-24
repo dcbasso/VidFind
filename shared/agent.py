@@ -13,6 +13,7 @@ import json
 
 import requests
 
+from shared import collections_registry as collections
 from shared import rag, skills
 
 MAX_STEPS = 5
@@ -36,13 +37,13 @@ TOOLS = [
         "description": "Busca por significado e palavras nas falas e descrições de cenas. Devolve trechos numerados [n] com vídeo e tempo.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "O que procurar, em linguagem natural"},
-            "folder": {"type": "string", "description": "Opcional: restringe a uma pasta"}},
+            "folder": {"type": "string", "description": "Opcional: restringe a uma coleção"}},
             "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "list_videos",
         "description": "Lista os vídeos do acervo (nome e caminho), opcionalmente de uma pasta.",
         "parameters": {"type": "object", "properties": {
-            "folder": {"type": "string", "description": "Opcional: pasta"}}}}},
+            "folder": {"type": "string", "description": "Opcional: coleção"}}}}},
     {"type": "function", "function": {
         "name": "get_transcript",
         "description": "Lê a transcrição de um vídeo, opcionalmente só entre dois instantes (em segundos).",
@@ -93,7 +94,7 @@ def _catalog_videos(folder: str) -> dict[str, dict]:
     except Exception:
         return {}
     return {v["play_path"]: {"name": v["name"], "status": v.get("job_status")}
-            for v in rows if v.get("play_path") and (not folder or v.get("folder") == folder)}
+            for v in rows if v.get("play_path") and (not folder or collections.key_of(v.get("folder")) == collections.resolve(folder))}
 
 
 def _tool_list_videos(ctx: Context, args: dict) -> str:
@@ -101,7 +102,7 @@ def _tool_list_videos(ctx: Context, args: dict) -> str:
     folder = str(args.get("folder") or ctx.default_folder or "")
     body = {"q": "", "limit": 10000, "attributesToRetrieve": ["video_path", "video_name", "folder"]}
     if folder:
-        body["filter"] = f'folder = "{rag._escape(folder)}"'
+        body["filter"] = collections.meili_filter(folder)
     r = requests.post(f"{ctx.url}/indexes/videos/search", headers=_headers(ctx), json=body, timeout=30)
     r.raise_for_status()
     indexed: dict[str, str] = {}
