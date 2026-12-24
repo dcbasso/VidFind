@@ -104,3 +104,16 @@ def test_seedvr2_output_keeps_the_audio(service, monkeypatch, tmp_path):
     _, kinds = _probe(e["output_path"])
     assert kinds["video"]["height"] == 1080 and "audio" in kinds
     assert [p.name for p in Path(e["output_path"]).parent.iterdir()] == [Path(e["output_path"]).name]
+
+
+@pytest.mark.parametrize("engine", ["lanczos", "realesrgan"])
+def test_dvd_pixels_are_not_stretched(service, engine):
+    src = service[5]                  # 720x480 com pixel 32:27, como um DVD 16:9
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=720x480:rate=25:duration=2",
+                    "-vf", "setsar=32/27", "-pix_fmt", "yuv420p", str(src)], check=True)
+    op = {"op": "upscale", "engine": engine, "height": 1080, "sharpen": False}
+    cut = {"op": "cut", "segments": [{"start": 0, "end": 1}]}
+    e, job = _run(service, {"summary": "", "ops": [cut, op]})
+    assert job["status"] == "completed", job.get("error_message")
+    video = _probe(e["output_path"])[1]["video"]
+    assert video["height"] == 1080 and abs(video["width"] - 1920) <= 6

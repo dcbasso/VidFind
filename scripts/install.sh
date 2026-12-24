@@ -188,5 +188,7 @@ for m in $models; do
   done
 done
 
-ok "VidFind no ar: http://$(hostname -I 2>/dev/null | awk '{print $1}' || true):8080"
+# o IP da rota de saída; `hostname -I` pode começar por uma rede interna do Docker
+ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1 || true)"
+ok "VidFind no ar: http://${ip:-localhost}:8080"
 info "entre com o e-mail de administrador; em Admin > Configurações Globais confira os motores de upscaling"

@@ -270,6 +270,12 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     side = upscale["height"] if upscale else None
     # vertical + ampliar: recorta e redimensiona uma vez só, direto para o tamanho pedido
     out_w, out_h = (side, side * 16 // 9) if side else (OUT_W, OUT_H)
+    if upscale or prepare:
+        # DVD e gravação antiga: desentrelaça o que vier marcado e deixa o pixel quadrado. A IA lê quadros
+        # crus, que não levam o formato do pixel: sem isto a imagem sairia esticada.
+        g.append(f"[{cur}]bwdif=mode=send_frame:deint=interlaced,"
+                 "scale=w=trunc(iw*sar/2)*2:h=ih:flags=lanczos,setsar=1[sq]")
+        cur = "sq"
     if vertical == "crop" and prepare:
         g.append(f"[{cur}]crop=w=trunc(min(iw\\,ih*9/16)/2)*2:h=trunc(ih/2)*2,setsar=1[vv]")
         cur = "vv"
