@@ -697,10 +697,12 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     audio = has_audio_stream(src)
     vert = edits.op_of(plan, "vertical")
     up = edits.op_of(plan, "upscale")
+    out = edits.op_of(plan, "output")
+    device = _device_for(out["device"], out["codec"])[0] if out else "cpu"
+    info = (probe_video(Path(src)) or {}).get("video") or {}
     if up:
         if not upscaling.ENGINES[up["engine"]]["implemented"]:
             raise RuntimeError(f"motor de upscaling indisponível: {up['engine']}")
-        info = (probe_video(Path(src)) or {}).get("video") or {}
         side = upscaling.source_side(info.get("width"), info.get("height"), vert["mode"] if vert else None)
         if side >= up["height"]:
             raise RuntimeError(f"o vídeo já tem {side}p: não há o que ampliar para {up['height']}p")
@@ -743,17 +745,26 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     mode = vert["mode"] if vert else None
     srt = str(srt_file) if srt_file else None
     pre_path, big_path = out_dir / "pre.tmp.mp4", out_dir / "big.tmp.mp4"
+    def encode(source: str, parts, lo: float) -> None:
+        for dev in dict.fromkeys((device, "cpu")):
+            cmd = edits.build_ffmpeg(source, str(tmp_path), parts, audio, mode, srt, upscale=up, output=out,
+                                     device=dev, src_fps=info.get("fps"))
+            try:
+                return _edit_ffmpeg(job, step, cmd, total, worker_id, lo, 99)
+            except RuntimeError as exc:
+                if dev == "cpu":
+                    raise
+                print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+
     try:
         if up and upscaling.ENGINES[up["engine"]].get("service"):
             # 1) corta e recorta no tamanho original  2) a IA amplia  3) tamanho final, nitidez e legenda
             _edit_ffmpeg(job, step, edits.build_ffmpeg(src, str(pre_path), segments, audio, mode, prepare=True),
                          total, worker_id, 5, 15)
             _ai_upscale(job, step, up, pre_path, big_path, worker_id, 15, 85)
-            cmd = edits.build_ffmpeg(str(big_path), str(tmp_path), [(0.0, total + 1)], audio, mode, srt, upscale=up)
-            _edit_ffmpeg(job, step, cmd, total, worker_id, 85, 99)
+            encode(str(big_path), [(0.0, total + 1)], 85)
         else:
-            cmd = edits.build_ffmpeg(src, str(tmp_path), segments, audio, mode, srt, upscale=up)
-            _edit_ffmpeg(job, step, cmd, total, worker_id, 5, 99)
+            encode(src, segments, 5)
         os.replace(tmp_path, out_path)
     finally:
         for f in (tmp_path, pre_path, big_path, srt_file):

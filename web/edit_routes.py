@@ -122,6 +122,10 @@ def _cut_ops(d: dict, video: dict) -> tuple[list, str | None]:
         if upscaling.source_side(video.get("width"), video.get("height"), d.get("vertical")) >= up["height"]:
             return ops, "upscale_not_needed"
         ops.append({"op": "upscale", "engine": engine, "height": up["height"], "sharpen": up.get("sharpen")})
+    if d.get("output"):
+        if not isinstance(d["output"], dict):
+            return ops, "param_invalid"
+        ops.append({**d["output"], "op": "output"})
     return ops, None
 
 

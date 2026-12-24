@@ -5,6 +5,8 @@ video, and the original file is never changed.
 
 ## Where it is
 
+- **Adjust output…** (same tab): codec (H.264/H.265), quality or CRF, speed, fps, AAC bitrate and CPU/GPU, for this
+  cut or saved as a conversion profile. Without it: H.264, high quality and 256 kbps audio when upscaling.
 - **Video page > Cuts tab**: pick "Upscale to" (FHD 1080p, 2K 1440p, 4K 2160p or 8K 4320p, measured on the shorter side). It applies to a
   manual cut, to an AI suggested cut, or to the whole video ("Upscale the whole video").
 - **Admin > Global settings**: the state of every engine, the default engine and which ones are turned on.

@@ -106,12 +106,8 @@ def output_name(stem: str, video_id: int, name: str, eff: dict, pref: str = "aut
     return f"{stem}_{(slug or 'perfil')[:40]}_v{video_id}-{digest}.mp4"
 
 
-def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[str]:
-    # -2 e trunc: os codificadores exigem dimensões pares
-    deint = "bwdif=mode=send_frame:deint=interlaced,"      # só quadros marcados como entrelaçados (DVD, TV)
-    vf = f"scale=-2:'trunc(min({eff['height']},ih)/2)*2'" if eff["height"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'"
-    if eff["fps"]:
-        vf += f",fps={eff['fps']}"
+def video_args(eff: dict, device: str = "cpu") -> list[str]:
+    """Codificador de vídeo (CPU ou NVENC), comum às conversões e aos cortes."""
     if device == "nvidia":
         video = ["-c:v", NVENC[eff["codec"]], "-preset", NVENC_PRESET[eff["speed"]], "-rc", "vbr", "-b:v", "0",
                  "-cq", str(eff["crf"] + NVENC_CQ_OFFSET[eff["codec"]])]
@@ -121,7 +117,16 @@ def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[st
             video += ["-x265-params", "log-level=error"]
     if eff["codec"] == "h265":
         video += ["-tag:v", "hvc1"]      # exigido pela Apple
-    return ["ffmpeg", "-y", "-nostdin", "-i", src, "-vf", deint + vf, *video,
+    return video
+
+
+def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[str]:
+    # -2 e trunc: os codificadores exigem dimensões pares
+    deint = "bwdif=mode=send_frame:deint=interlaced,"      # só quadros marcados como entrelaçados (DVD, TV)
+    vf = f"scale=-2:'trunc(min({eff['height']},ih)/2)*2'" if eff["height"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'"
+    if eff["fps"]:
+        vf += f",fps={eff['fps']}"
+    return ["ffmpeg", "-y", "-nostdin", "-i", src, "-vf", deint + vf, *video_args(eff, device),
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{eff['audio_kbps']}k", "-movflags", "+faststart",
             "-progress", "pipe:1", "-nostats", dst]
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 
-from shared import upscaling
+from shared import conversion, upscaling
 
 MAX_SEGMENTS = 30
 MIN_SEGMENT = 0.5          # segundos
@@ -31,7 +31,8 @@ OPS = {
 }
 
 # Só a pessoa pede (não vai no prompt do planejador): ampliar a resolução.
-MANUAL_OPS = ("upscale",)
+MANUAL_OPS = ("upscale", "output")          # e escolher codec, qualidade e áudio do arquivo gerado
+OUTPUT_KEYS = ("codec", "quality", "crf", "speed", "fps", "audio_kbps", "device")
 
 
 class EditError(ValueError):
@@ -134,6 +135,12 @@ def validate_plan(raw, duration: float) -> dict:
             if isinstance(height, bool) or height not in upscaling.HEIGHTS or engine not in upscaling.ENGINES:
                 raise EditError("param_invalid")
             ops.append({"op": name, "engine": engine, "height": int(height), "sharpen": o.get("sharpen") is True})
+        elif name == "output":
+            try:
+                spec = conversion.clean_spec({**{k: o[k] for k in OUTPUT_KEYS if k in o}, "height": 0})
+            except conversion.ConversionError:
+                raise EditError("param_invalid")
+            ops.append({"op": name, **{k: spec[k] for k in OUTPUT_KEYS}})
         else:
             ops.append({"op": name})
     summary = raw.get("summary")
@@ -254,7 +261,8 @@ def cues_to_srt(cues: list[dict]) -> str:
 
 def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_audio: bool,
                  vertical: str | None = None, srt_path: str | None = None,
-                 upscale: dict | None = None, prepare: bool = False) -> list[str]:
+                 upscale: dict | None = None, prepare: bool = False, output: dict | None = None,
+                 device: str = "cpu", src_fps: float | None = None) -> list[str]:
     """Comando ffmpeg único: trim+concat dos trechos, depois vertical, depois legenda. Tudo montado aqui.
     `prepare`: entrada para a IA — só corta e recorta, sem redimensionar (ela amplia depois)."""
     if not segments:
@@ -292,6 +300,13 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     if upscale and upscale.get("sharpen"):
         g.append(f"[{cur}]unsharp=5:5:0.6:5:5:0.0[vn]")      # antes da legenda, para não realçar o texto
         cur = "vn"
+    # sem escolha da pessoa: ampliação sai em qualidade alta e áudio melhor
+    spec = output or {**conversion.DEFAULT_SPEC, "quality": "high" if upscale else "balanced",
+                      "audio_kbps": 256 if upscale else 128}
+    eff = conversion.effective({**spec, "height": 0}, None, src_fps)
+    if eff["fps"] and not prepare:
+        g.append(f"[{cur}]fps={eff['fps']}[vf]")
+        cur = "vf"
     if srt_path:
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", srt_path):      # caminho que o próprio worker gera; nada de aspas/dois-pontos
             raise EditError("srt_path_unsafe")
@@ -300,9 +315,11 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
         g.append(f"[{cur}]subtitles=filename={srt_path}:force_style='FontSize={size},Outline=1,MarginV=40'[vs]")
         cur = "vs"
     cmd = ["ffmpeg", "-y", "-i", src, "-filter_complex", ";".join(g), "-map", f"[{cur}]"]
+    if prepare:      # intermediário: áudio sem perdas, para só comprimir uma vez, no arquivo final
+        audio, video = ["alac"], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10"]
+    else:
+        audio, video = ["aac", "-b:a", f"{eff['audio_kbps']}k"], conversion.video_args(eff, device)
     if has_audio:
-        cmd += ["-map", "[ac]", "-c:a", "aac", "-b:a", "128k"]
-    quality = ["veryfast", "-crf", "10"] if prepare else ["medium", "-crf", "20" if upscale else "22"]
-    cmd += ["-c:v", "libx264", "-preset", *quality, "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
+        cmd += ["-map", "[ac]", "-c:a", *audio]
+    cmd += [*video, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
     return cmd

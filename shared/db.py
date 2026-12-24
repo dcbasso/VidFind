@@ -2521,16 +2521,19 @@ def delete_conversion_profile(profile_id: int, user_id: int, db_path: str | None
 
 
 def resolve_conversions(profile_ids: Any, user_id: int, db_path: str | None = None) -> list[dict]:
-    """ids escolhidos → cópias para o job. Perfil inexistente ou alheio é erro, nunca ignorado em silêncio."""
-    if not isinstance(profile_ids, list) or any(type(i) is not int for i in profile_ids):
+    """ids escolhidos → cópias para o job. Perfil inexistente ou alheio é erro, nunca ignorado em silêncio.
+    Um item pode ser `{name, spec}`: ajuste feito na hora, sem salvar perfil."""
+    if not isinstance(profile_ids, list) or any(type(i) not in (int, dict) for i in profile_ids):
         raise conversion.ConversionError("profiles_invalid")
-    ids = list(dict.fromkeys(profile_ids))
-    if len(ids) > conversion.MAX_PER_VIDEO:
+    ids = list(dict.fromkeys(i for i in profile_ids if type(i) is int))
+    custom = [{"id": None, "name": conversion.clean_name(i.get("name")), "spec": conversion.clean_spec(i.get("spec"))}
+              for i in profile_ids if type(i) is dict]
+    if len(ids) + len(custom) > conversion.MAX_PER_VIDEO:
         raise conversion.ConversionError("too_many_profiles")
     profiles = [get_conversion_profile(i, user_id, db_path=db_path) for i in ids]
     if not all(profiles):
         raise conversion.ConversionError("profile_not_found")
-    return conversion.snapshot(profiles)
+    return conversion.snapshot(profiles + custom)
 
 
 def register_video_file(video_id: int, path: str, label: str, codec: str, height: int | None, size_bytes: int,

@@ -58,3 +58,8 @@ Todas as versões aparecem no menu de download do vídeo.
 `GET/POST /api/conversion-profiles`, `PATCH/DELETE /api/conversion-profiles/<id>`, `POST /<id>/duplicate`.
 `POST /api/jobs`, `/api/inbox/import` e `/api/downloads` aceitam `profile_ids: [1, 4]`. Sem esse campo, vale o
 comportamento antigo de `resolutions`, que garante uma versão web.
+
+## One-off settings
+
+**Adjust output…** (upload, downloads, import and the Cuts tab) opens the same fields as a profile. Use them once or save
+them as a profile. In the API, `profile_ids` accepts ids or `{name, spec}` objects; edit plans accept an `output` object.

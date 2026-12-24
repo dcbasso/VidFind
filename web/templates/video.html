@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
   <script src="/static/upscaling.js"></script>
+  <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -473,6 +474,11 @@
           <button type="submit" class="action-btn" id="cut-submit" data-i18n="cut.generate">Gerar corte</button>
         </div>
         <div id="cut-upscale"></div>
+        <div class="cut-row">
+          <button type="button" class="action-btn" id="cut-output" data-i18n="conv.dlg.open">Ajustar saída</button>
+          <span class="cut-note" id="cut-output-sum"></span>
+          <button type="button" class="action-btn" id="cut-output-reset" data-i18n="conv.dlg.reset" hidden>Voltar ao padrão</button>
+        </div>
         <div class="cut-row" id="up-whole-row" hidden>
           <button type="button" class="action-btn" id="up-whole" data-i18n="up.whole">Ampliar o vídeo inteiro</button>
           <span class="cut-note" data-i18n="up.wholeHint"></span>
@@ -1036,6 +1042,20 @@
     if (!r.ok) throw Object.assign(new Error(data.error || String(r.status)), { reason: data.reason });
     return data;
   }
+  let cutOutput = null;       // codec, qualidade e áudio escolhidos; null = padrão
+  function showOutput() {
+    cutEl("cut-output-sum").textContent = cutOutput ? VFConv.describe(cutOutput) : t("conv.dlg.default");
+    cutEl("cut-output-reset").hidden = !cutOutput;
+  }
+  cutEl("cut-output").addEventListener("click", async () => {
+    try {
+      const r = await VFConv.dialog({ spec: cutOutput || { quality: upFields.value() ? "high" : "balanced", audio_kbps: upFields.value() ? 256 : 128 } });
+      if (!r) return;
+      cutOutput = r.profile ? r.profile.spec : r.spec;
+      showOutput();
+    } catch (e) { cutEl("cut-msg").textContent = e.message; }
+  });
+  cutEl("cut-output-reset").addEventListener("click", () => { cutOutput = null; showOutput(); });
   let upFields = { value: () => null, set() {}, redraw() {} };
   VFUp.fields(cutEl("cut-upscale"), (on) => { cutEl("up-whole-row").hidden = !on; VFI18N.applyStatic(); }).then((f) => { upFields = f; });
 
@@ -1057,7 +1077,7 @@
         video_path: videoPath, start: r[0], end: r[1], title: cutEl("cut-title").value,
         vertical: cutEl("cut-vertical").value || null,
         burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
-        upscale: upFields.value(),
+        upscale: upFields.value(), output: cutOutput,
       });
       msg.textContent = t("cut.queued");
       cutEl("cut-title").value = "";
@@ -1072,7 +1092,7 @@
     btn.disabled = true;
     try {
       await cutApi("/api/edits/manual", "POST", {
-        video_path: videoPath, title: cutEl("cut-title").value, upscale: upFields.value(),
+        video_path: videoPath, title: cutEl("cut-title").value, upscale: upFields.value(), output: cutOutput,
         vertical: cutEl("cut-vertical").value || null, burn_subtitles: cutEl("cut-subs").checked,
       });
       msg.textContent = t("cut.queued");
@@ -1207,6 +1227,7 @@
     if (o.op === "cut") return o.segments.map(s => `${cutClock(s.start)}–${cutClock(s.end)}`).join(", ");
     if (o.op === "remove_silence") return t("cut.silence");
     if (o.op === "vertical") return t("rcp.op.vertical." + o.mode);
+    if (o.op === "output") return VFConv.describe(o);
     if (o.op === "upscale") return t("up.line", { size: VFUp.size(o.height), name: t("up.e." + o.engine) });
     return t("rcp.op." + o.op);
   }
@@ -1214,6 +1235,7 @@
   function renderCuts() {
     if (!cuts) return;
     showCutLength();
+    showOutput();
     const box = cutEl("cut-list");
     if (!cuts.length) { box.innerHTML = `<div class="state-msg"><p>${t("cut.empty")}</p></div>`; return; }
     // um prompt aberto continua aberto quando a lista é redesenhada
@@ -1263,6 +1285,8 @@
     cutEl("cut-silence").checked = !!op("remove_silence");
     cutEl("cut-title").value = c.title || "";
     upFields.set(op("upscale"));
+    cutOutput = op("output") || null;
+    showOutput();
     cutEl("cut-msg").textContent = segs.length > 1 ? t("cut.manySegments") : "";
     showCutLength();
     cutEl("pane-cuts").scrollTop = 0;
@@ -1283,7 +1307,7 @@
         await cutApi(`/api/edits/${c.id}/approve`, "POST", {
           start: a, end: b, vertical: cutEl("cut-vertical").value || null,
           burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
-          upscale: upFields.value(),
+          upscale: upFields.value(), output: cutOutput,
         });
         cutEl("cut-msg").textContent = t("cut.queued");
       } catch (err) { cutEl("cut-msg").textContent = cutError(err); }
