@@ -23,6 +23,7 @@ SYSTEM_PROMPT = """Você é um assistente que responde sobre um acervo de vídeo
 
 Regras:
 - Use as ferramentas para descobrir o que há no acervo; não responda de memória sobre o conteúdo dos vídeos.
+- Para contar ou listar vídeos ("quantos", "quais existem") use list_videos e informe o "Total" que ele devolve; não conte linhas.
 - Comece por search_archive para perguntas sobre o que foi dito/mostrado; use list_videos para "quais vídeos existem" e get_transcript para ler um trecho de um vídeo específico.
 - Cite os trechos que usou com [n] (os números vêm do resultado de search_archive). Nunca invente números.
 - Se não encontrar, diga exatamente: "Não encontrei isso no acervo."
@@ -84,20 +85,44 @@ def _tool_search(ctx: Context, args: dict) -> str:
     return rag.format_context(snippets) if snippets else "(nenhum trecho encontrado)"
 
 
+def _catalog_videos(folder: str) -> dict[str, dict]:
+    """Vídeos do catálogo SQLite (inclui os em processamento). Falha do banco não derruba a ferramenta."""
+    try:
+        from shared.db import list_catalog_videos
+        rows = list_catalog_videos()
+    except Exception:
+        return {}
+    return {v["play_path"]: {"name": v["name"], "status": v.get("job_status")}
+            for v in rows if v.get("play_path") and (not folder or v.get("folder") == folder)}
+
+
 def _tool_list_videos(ctx: Context, args: dict) -> str:
+    """Mesma lista da tela: catálogo + índice. Assim a contagem bate (vídeo sem fala ou ainda processando também conta)."""
     folder = str(args.get("folder") or ctx.default_folder or "")
     body = {"q": "", "limit": 10000, "attributesToRetrieve": ["video_path", "video_name", "folder"]}
     if folder:
         body["filter"] = f'folder = "{rag._escape(folder)}"'
     r = requests.post(f"{ctx.url}/indexes/videos/search", headers=_headers(ctx), json=body, timeout=30)
     r.raise_for_status()
-    seen: dict[str, str] = {}
+    indexed: dict[str, str] = {}
     for h in r.json().get("hits", []):
-        seen.setdefault(h["video_path"], h.get("video_name") or h["video_path"])
-    items = sorted(seen.items(), key=lambda kv: kv[1])
-    lines = [f"{name} — {path}" for path, name in items[:MAX_VIDEOS_LISTED]]
-    extra = f"\n(+{len(items) - MAX_VIDEOS_LISTED} vídeos não listados)" if len(items) > MAX_VIDEOS_LISTED else ""
-    return ("\n".join(lines) + extra) if lines else "(nenhum vídeo)"
+        indexed.setdefault(h["video_path"], h.get("video_name") or h["video_path"])
+    catalog = _catalog_videos(folder)
+    items = {}
+    for path, name in indexed.items():
+        items[path] = (name, "")
+    for path, v in catalog.items():
+        if path in items:
+            continue
+        status = v["status"]
+        note = " [em processamento]" if status in ("queued", "running", "paused") else \
+               " [falhou]" if status == "failed" else " [sem fala indexada]"
+        items[path] = (v["name"], note)
+    ordered = sorted(items.items(), key=lambda kv: kv[1][0])
+    lines = [f"{name}{note} — {path}" for path, (name, note) in ordered[:MAX_VIDEOS_LISTED]]
+    extra = f"\n(+{len(ordered) - MAX_VIDEOS_LISTED} vídeos não listados)" if len(ordered) > MAX_VIDEOS_LISTED else ""
+    head = f"Total: {len(ordered)} vídeos ({len(indexed)} com transcrição indexada).\n"
+    return head + "\n".join(lines) + extra if lines else "(nenhum vídeo)"
 
 
 def _tool_transcript(ctx: Context, args: dict) -> str:

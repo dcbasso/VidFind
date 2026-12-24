@@ -624,7 +624,7 @@
         d.items.slice(0, 20).map(x => `<tr><td>${esc((x.created_at || "").slice(0, 19).replace("T", " "))}</td><td>${esc(x.kind)}</td><td>${esc(x.model || "")}</td>
           <td>${n1(x.total_ms / 1000)}</td><td>${x.ttft_ms == null ? "—" : n1(x.ttft_ms / 1000)}</td><td>${x.prompt_tokens ?? "—"}</td>
           <td>${x.completion_tokens ?? "—"}${x.estimated ? "*" : ""}</td><td>${n1(x.tokens_per_sec)}</td><td>${x.queue_busy ? "sim" : "não"}</td><td>${esc(x.status)}</td></tr>`).join("") +
-        `</tbody></table><p class="muted" style="margin-top:6px">* tokens estimados pelos pedaços recebidos (o servidor não informou o uso).</p>` : "";
+        `</tbody></table>` + (d.items.slice(0, 20).some(x => x.estimated) ? `<p class="muted" style="margin-top:6px">* tokens estimados pelos pedaços recebidos (o servidor não informou o uso).</p>` : "") : "";
     }
     document.getElementById("mt-period").addEventListener("change", loadMetrics);
     document.getElementById("mt-csv").addEventListener("click", () => {

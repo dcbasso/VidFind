@@ -1345,6 +1345,12 @@
       return `<a class="cite" href="/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}" title="${escHtml(s.video_name)} @ ${escHtml(s.timestamp)}">${n}</a>`;
     });
   }
+  // Sem o Modo agente o modelo só vê os trechos da busca: perguntas sobre o acervo em si (quantos, quais) ficam sem resposta.
+  function askAgentHint(answer) {
+    return /^\s*n[aã]o encontrei|^\s*i (could not|couldn't|did not) find/i.test(answer || "")
+      ? `<div class="ask-metrics">${escHtml(t("ask.agentTip"))}</div>` : "";
+  }
+
   function askMetricsHtml(m) {
     if (!m) return "";
     const bits = [(m.total_ms / 1000).toFixed(1) + " s"];
@@ -1467,7 +1473,7 @@
             draw(loading());
           } else if (ev === "sources") sources = data.sources;
           else if (ev === "token") { text += data.text; draw(askCiteHtml(text, sources, !skill)); }
-          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources) + askMetricsHtml(data.metrics) + askDebugHtml(data));
+          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources) + askMetricsHtml(data.metrics) + askDebugHtml(data) + (!agentOn && !skill ? askAgentHint(data.answer) : ""));
           else if (ev === "error") { bubble.className = "ask-msg error"; bubble.textContent = t(data.error === "search_failed" ? "ask.errSearch" : "ask.errModel"); }
           document.getElementById("ask-log").scrollTop = 1e9;
         }
