@@ -259,11 +259,13 @@
     .cut-form, .cut-item { padding: 14px 32px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
     .cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.82rem; }
     .cut-row label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-    .cut-row input[type=text], .cut-row select {
+    .cut-row input[type=text], .cut-row input[type=number], .cut-row select {
       background: var(--surface); color: var(--text); border: 1px solid var(--border2);
       border-radius: 4px; padding: 4px 8px; font: inherit;
     }
     .cut-time { width: 92px; }
+    .cut-form[hidden] { display: none; }
+    .cut-wide { flex: 1; min-width: 200px; }
     #cut-title { flex: 1; min-width: 200px; }
     .cut-note { font-size: 0.78rem; color: var(--muted); }
     .cut-note a, .cut-row a:not(.action-btn) { color: var(--accent); }
@@ -434,6 +436,18 @@
     </div>
 
     <div class="detail-pane hidden" id="pane-cuts">
+      <form class="cut-form" id="suggest-form" hidden>
+        <div class="cut-row">
+          <input type="text" class="cut-wide" id="suggest-instruction" maxlength="1000" data-i18n-ph="sug.ph">
+        </div>
+        <div class="cut-row">
+          <label><span data-i18n="sug.count">Quantos</span><input type="number" class="cut-time" id="suggest-count" min="1" max="8" value="3"></label>
+          <label><span data-i18n="sug.max">Duração máx. (s)</span><input type="number" class="cut-time" id="suggest-max" min="10" max="180" value="60"></label>
+          <select id="suggest-model" hidden></select>
+          <button type="submit" class="action-btn" id="suggest-submit" data-i18n="sug.run">Sugerir com IA</button>
+        </div>
+        <div class="cut-note" id="suggest-msg" role="status"></div>
+      </form>
       <form class="cut-form" id="cut-form">
         <div class="cut-row">
           <label><span data-i18n="cut.start">Início</span><input type="text" class="cut-time" id="cut-start" placeholder="0:00"></label>
@@ -1080,6 +1094,38 @@
   });
   initDelete();
 
+  // ── Sugestões de cortes por IA ─────────────────────────────────────────
+  fetch("/api/ai/models").then(r => r.json()).then(d => {
+    const models = d.models || [];
+    if (!models.length) return;                      // sem modelo liberado, o bloco nem aparece
+    const sel = cutEl("suggest-model");
+    sel.innerHTML = models.map(m => `<option value="${m.id}">${escHtml(m.label || m.model)}</option>`).join("");
+    sel.hidden = models.length < 2;
+    cutEl("suggest-form").hidden = false;
+  }).catch(() => {});
+  cutEl("suggest-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = cutEl("suggest-msg"), btn = cutEl("suggest-submit");
+    const instruction = cutEl("suggest-instruction").value.trim();
+    if (!instruction) { msg.textContent = t("sug.needText"); return; }
+    btn.disabled = true;
+    msg.textContent = t("sug.thinking");
+    try {
+      const r = await cutApi("/api/edits/suggest", "POST", {
+        video_path: videoPath, instruction, model_id: Number(cutEl("suggest-model").value),
+        count: Number(cutEl("suggest-count").value), max_seconds: Number(cutEl("suggest-max").value),
+      });
+      msg.textContent = t("sug.done", { n: r.edits.length }) + (r.truncated ? " " + t("sug.truncated") : "");
+      await loadCuts();
+      cutEl("cut-list").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      msg.textContent = err.reason === "no_transcript" ? t("cut.err.noTranscript")
+        : err.message === "model_failed" ? t("sug.modelFailed")
+        : err.message === "plan_rejected" ? t("sug.none") : t("cut.err.generic");
+    }
+    btn.disabled = false;
+  });
+
   // ── Tags ───────────────────────────────────────────────────────────────
   function renderTags(list) {
     cutEl("tag-list").innerHTML = list.map(tg => `<span class="tag-chip">${escHtml(tg.name)}<button type="button" data-tag="${tg.id}" title="${escHtml(t("tags.remove"))}">×</button></span>`).join("");
@@ -1144,23 +1190,32 @@
     if (!cuts.length) { box.innerHTML = `<div class="state-msg"><p>${t("cut.empty")}</p></div>`; return; }
     // um prompt aberto continua aberto quando a lista é redesenhada
     const open = new Map([...box.querySelectorAll(".cut-prompt")].map(p => [p.closest(".cut-item").dataset.id, p]));
+    // tempos já ajustados nas sugestões também sobrevivem ao redesenho
+    const typed = new Map([...box.querySelectorAll("[data-sug]")].map(i => [i.id, i.value]));
     box.innerHTML = cuts.map(c => {
       const st = c.status === "proposed" ? "proposed" : (c.job_status || "queued");
       const kind = c.origin === "manual" ? "manual" : c.recipe_name ? "recipe" : "ai";
       const name = c.title || c.recipe_name || c.instruction || t("cut.untitled");
       const pct = st === "running" ? ` ${Math.round(c.job_progress || 0)}%` : "";
+      const suggestion = st === "proposed" && c.batch_id;
+      const seg = suggestion ? c.plan.ops[0].segments[0] : null;
+      const time = (id, label, sec) => `<label><span>${label}</span><input type="text" class="cut-time" data-sug id="${id}-${c.id}" value="${escHtml(typed.get(`${id}-${c.id}`) ?? cutClock(sec))}"></label>`;
       return `<div class="cut-item" data-id="${c.id}">
         <div class="cut-row"><b>${escHtml(name)}</b><span class="cut-badge">${t("cut.origin." + kind)}</span>
           <span class="cut-badge">${t("rcp.st." + st)}${pct}</span></div>
-        <div class="cut-note">${c.plan.ops.map(o => escHtml(cutOpLine(o))).join(" · ")}</div>
+        ${suggestion ? `<div class="cut-note">${escHtml(c.reason || "")}</div>
+        <div class="cut-row">${time("sug-start", t("cut.start"), seg.start)}${time("sug-end", t("cut.end"), seg.end)}
+          <button type="button" class="action-btn" data-act="listen">▶ ${t("cut.preview")}</button>
+          <button type="button" class="action-btn" data-act="generate">${t("cut.generate")}</button></div>`
+        : `<div class="cut-note">${c.plan.ops.map(o => escHtml(cutOpLine(o))).join(" · ")}</div>`}
         ${st === "failed" && c.job_error ? `<div class="cut-note">${escHtml(c.job_error)}</div>` : ""}
         <div class="cut-row">
-          ${st === "proposed" ? `<button type="button" class="action-btn" data-act="approve">${t("rcp.approve")}</button>` : ""}
+          ${st === "proposed" && !suggestion ? `<button type="button" class="action-btn" data-act="approve">${t("rcp.approve")}</button>` : ""}
           ${c.output_ready ? `<a class="action-btn" target="_blank" href="/api/edits/${c.id}/download">${t("rcp.watch")}</a>
             <a class="action-btn" href="/api/edits/${c.id}/download?download=1">↓ ${t("rcp.download")}</a>` : ""}
           ${c.output_ready ? `<button type="button" class="action-btn" data-act="promote">${t("cut.promote")}</button>` : ""}
           ${c.promoted_path ? `<span class="cut-note">${t("cut.promoted")} ${videoLink({ name: c.promoted_name, video_path: c.promoted_path })}</span>` : ""}
-          <button type="button" class="action-btn" data-act="reuse">${t("cut.reuse")}</button>
+          ${suggestion ? "" : `<button type="button" class="action-btn" data-act="reuse">${t("cut.reuse")}</button>`}
           ${c.origin === "manual" ? "" : `<button type="button" class="action-btn" data-act="prompt">${t("cut.prompt")}</button>`}
           ${["queued", "running", "paused", "canceling"].includes(st) ? "" : `<button type="button" class="action-btn" data-act="delete">${t("rcp.delete")}</button>`}
         </div>
@@ -1190,6 +1245,20 @@
     const item = btn.closest(".cut-item"), c = cuts.find(x => x.id === Number(item.dataset.id));
     const act = btn.dataset.act;
     if (act === "reuse") return reuseCut(c);
+    if (act === "listen" || act === "generate") {
+      const a = cutSeconds(cutEl("sug-start-" + c.id).value), b = cutSeconds(cutEl("sug-end-" + c.id).value);
+      if (!(b - a >= 0.5)) { cutEl("cut-msg").textContent = t("cut.err.range"); return; }
+      if (act === "listen") return playRange(a, b);
+      btn.disabled = true;
+      try {
+        await cutApi(`/api/edits/${c.id}/approve`, "POST", {
+          start: a, end: b, vertical: cutEl("cut-vertical").value || null,
+          burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
+        });
+        cutEl("cut-msg").textContent = t("cut.queued");
+      } catch (err) { cutEl("cut-msg").textContent = cutError(err); }
+      return loadCuts();
+    }
     try {
       if (act === "prompt") {
         const shown = item.querySelector(".cut-prompt");

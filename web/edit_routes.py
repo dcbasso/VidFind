@@ -11,14 +11,16 @@ import os
 import re
 import shutil
 import unicodedata
+import uuid
 from pathlib import Path
 
 from flask import jsonify, Blueprint, request, send_file
 
-from shared import ai, edits, recipes, rag, skills
+from shared import ai, cut_suggest, edits, recipes, rag, skills
 from shared.collections_registry import key_of
 from shared.media import probe_video, sanitize_rel_folder
 from shared.db import (
+    adjust_edit_proposal,
     approve_edit_plan,
     claim_edit_output,
     create_job,
@@ -54,6 +56,7 @@ def _body() -> dict:
 def _view(p: dict) -> dict:
     p = dict(p)
     p.pop("user_id", None)
+    p["reason"] = json.loads(p["proposal_json"]).get("reason", "") if p.get("proposal_json") else ""
     for k in ("prompt_json", "proposal_json"):     # grande demais para listas; o prompt sai só no detalhe
         p.pop(k, None)
     p["output_ready"] = bool(p.get("output_path")) and p.get("job_status") == "completed"
@@ -174,6 +177,78 @@ def edits_plan():
     return jsonify({"edit": _view(saved), "queue_busy": busy}), 201
 
 
+def _ask_cuts(provider, model_name, messages, duration, segs, max_seconds):
+    """Uma chamada por bloco, com uma segunda tentativa. Devolve (candidatos, {"messages", "response"})."""
+    error = ""
+    for _ in range(2):
+        text = ai.message_text(ai.chat(provider, model_name, messages, temperature=0.2))
+        try:
+            return cut_suggest.parse(text, duration, segs, max_seconds), {"messages": messages, "response": text}
+        except edits.EditError as e:
+            error = str(e)
+            messages = messages + [{"role": "assistant", "content": text[:2000]},
+                                   {"role": "user", "content": f"Resposta recusada ({error}). Responda só o JSON válido."}]
+    raise edits.EditError(error)
+
+
+@bp.post("/api/edits/suggest")
+@scope_required("write")
+def edits_suggest():
+    """O modelo propõe vários cortes; nada é gerado até a pessoa aprovar cada um."""
+    me = load_current_user()
+    d = _body()
+    instruction = str(d.get("instruction") or "").strip()[:MAX_INSTRUCTION]
+    if not instruction:
+        return jsonify({"error": "instruction_required"}), 400
+    try:
+        count = min(cut_suggest.MAX_COUNT, max(1, int(d.get("count") or 3)))
+        max_seconds = min(cut_suggest.MAX_SECONDS, max(cut_suggest.MIN_SECONDS, int(d.get("max_seconds") or 60)))
+    except (TypeError, ValueError):
+        return jsonify({"error": "param_invalid"}), 400
+    video = _video_from(d)
+    if not video:
+        return jsonify({"error": "video_not_found"}), 404
+    duration = float(video.get("duration") or 0)
+    if duration <= 0:
+        return jsonify({"error": "video_duration_unknown"}), 422
+    model = _pick_model(me, d.get("model_id"))
+    if not model:
+        return jsonify({"error": "no_model"}), 400
+    segs = _transcript_of(video)
+    blocks, truncated = cut_suggest.windows(segs, ai.ai_params()["ai_num_ctx"])
+    if not blocks:
+        return jsonify({"error": "plan_rejected", "reason": "no_transcript"}), 422
+
+    full = get_ai_model(model["id"])
+    provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
+    per_block = max(1, -(-count // len(blocks)))
+    groups, rejected = [], ""
+    for block in blocks:
+        msgs = cut_suggest.messages(instruction, video["name"], duration, block, per_block, max_seconds)
+        try:
+            found, prompt = _ask_cuts(provider, full["model"], msgs, duration, segs, max_seconds)
+        except edits.EditError as e:       # um bloco ruim não derruba os outros
+            rejected = str(e)
+            continue
+        except Exception:
+            return jsonify({"error": "model_failed"}), 502
+        groups.append([{**c, "prompt": prompt} for c in found])
+
+    chosen = cut_suggest.pick(groups, count)
+    if not chosen:
+        return jsonify({"error": "plan_rejected", "reason": rejected or "no_cuts"}), 422
+    batch = uuid.uuid4().hex
+    saved = []
+    for c in reversed(chosen):       # a lista mostra o mais novo primeiro: assim sai na ordem do vídeo
+        prompt = c.pop("prompt")
+        plan = edits.validate_plan({"summary": c["reason"], "ops": [
+            {"op": "cut", "segments": [{"start": c["start"], "end": c["end"]}]}]}, duration)
+        saved.append(create_edit_plan(me["id"], video["id"], plan, instruction, None, model["id"],
+                                      title=c["title"], model_name=full["model"], prompt=prompt,
+                                      proposal=c, batch_id=batch))
+    return jsonify({"batch_id": batch, "edits": [_view(p) for p in reversed(saved)], "truncated": truncated}), 201
+
+
 @bp.get("/api/edits")
 @scope_required("read")
 def edits_list():
@@ -207,6 +282,22 @@ def edits_approve(pid: int):
     cur = get_edit_plan(pid, me["id"])
     if not cur:
         return jsonify({"error": "not_found"}), 404
+    d = _body()
+    if cur["batch_id"] and cur["status"] == "proposed" and d:
+        # candidato de sugestão: a pessoa pode ajustar o trecho e escolher o formato antes de gerar
+        ops = [{"op": "cut", "segments": [{"start": d.get("start"), "end": d.get("end")}]}]
+        if d.get("remove_silence"):
+            ops.append({"op": "remove_silence"})
+        if d.get("vertical"):
+            ops.append({"op": "vertical", "mode": d["vertical"]})
+        if d.get("burn_subtitles"):
+            ops.append({"op": "burn_subtitles"})
+        try:
+            plan = edits.validate_plan({"summary": cur["plan"].get("summary"), "ops": ops},
+                                       float(cur.get("video_duration") or 0))
+        except edits.EditError as e:
+            return jsonify({"error": "plan_rejected", "reason": str(e)}), 422
+        adjust_edit_proposal(pid, me["id"], plan)
     p = approve_edit_plan(pid, me["id"])
     if not p:
         return jsonify({"error": "already_decided"}), 409

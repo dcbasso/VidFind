@@ -209,7 +209,7 @@ def fetch_transcript(meili_url: str, meili_key: str, video_path: str) -> list[di
     headers = {"Authorization": f"Bearer {meili_key}", "Content-Type": "application/json"}
     body = {
         "q": "", "limit": 10000, "filter": f'video_path = "{_escape(video_path)}"',
-        "sort": ["start:asc"], "attributesToRetrieve": ["start", "timestamp", "text", "video_name"],
+        "sort": ["start:asc"], "attributesToRetrieve": ["start", "end", "timestamp", "text", "video_name"],
     }
     r = requests.post(f"{meili_url}/indexes/videos/search", headers=headers, json=body, timeout=30)
     r.raise_for_status()
