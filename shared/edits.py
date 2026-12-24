@@ -265,7 +265,8 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     if srt_path:
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", srt_path):      # caminho que o próprio worker gera; nada de aspas/dois-pontos
             raise EditError("srt_path_unsafe")
-        size = 18 if vertical else 14
+        # o libass escala a fonte pela altura (base 288): em 1920 px, 9 dá ~60 px
+        size = 9 if vertical else 14
         g.append(f"[{cur}]subtitles=filename={srt_path}:force_style='FontSize={size},Outline=1,MarginV=40'[vs]")
         cur = "vs"
     cmd = ["ffmpeg", "-y", "-i", src, "-filter_complex", ";".join(g), "-map", f"[{cur}]"]
