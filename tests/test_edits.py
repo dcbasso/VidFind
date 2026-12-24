@@ -420,3 +420,50 @@ def test_delete_video_refuses_api_key(delenv):
     raw = key["key"]
     r = app_.app.test_client().delete("/api/video", query_string=query, headers={"Authorization": f"Bearer {raw}"})
     assert r.status_code == 403 and files["raw"].exists()
+
+
+# ── Sugestão de cortes ──────────────────────────────────────────────────────
+
+def test_parse_and_pick_suggestions():
+    from shared import cut_suggest
+    segs = [{"start": 0, "end": 9.8, "text": "a"}, {"start": 10, "end": 29.5, "text": "b"}, {"start": 30, "end": 58, "text": "c"}]
+    text = json.dumps({"cuts": [{"start": 10.6, "end": 30, "title": "T", "reason": "R"},
+                                {"start": 0, "end": 500}, {"start": 5, "end": 6}, {"start": "x", "end": 9}]})
+    assert cut_suggest.parse(text, 60.0, segs, 30) == [{"start": 10, "end": 29.5, "title": "T", "reason": "R"}]
+    with pytest.raises(edits.EditError):
+        cut_suggest.parse('{"cuts": [{"start": 1, "end": 2}]}', 60.0, segs, 30)
+    a, b, c = ({"start": s, "end": e} for s, e in ((0, 20), (5, 22), (40, 55)))
+    assert cut_suggest.pick([[a, b], [c]], 3) == [a, c]
+    blocks, cut = cut_suggest.windows([{"start": i, "text": "palavra " * 50} for i in range(100)], 2048)
+    assert len(blocks) == cut_suggest.MAX_WINDOWS and cut
+
+
+def test_suggest_creates_private_proposals_and_approval_keeps_the_original(env, monkeypatch):
+    app_, db_mod, er, vid, _ = env
+    monkeypatch.setattr(er.rag, "fetch_transcript", lambda *a, **k: [{"start": 0, "end": 19, "text": "oi"},
+                                                                      {"start": 20, "end": 44, "text": "tchau"}])
+    calls = _fake_model(monkeypatch, er, json.dumps({"cuts": [
+        {"start": 0, "end": 20, "title": "Abertura", "reason": "começo"},
+        {"start": 20, "end": 44, "title": "Fim", "reason": "fecho"}]}))
+    ana, bia = _client(app_, "ana@x.com"), _client(app_, "bia@x.com")
+    r = ana.post("/api/edits/suggest", json={"video_id": vid["id"], "instruction": "melhores momentos", "count": 2})
+    assert r.status_code == 201, r.get_json()
+    first, second = r.get_json()["edits"]
+    assert first["status"] == "proposed" and first["job_id"] is None and first["reason"] == "começo"
+    assert first["batch_id"] == second["batch_id"] and "prompt_json" not in first
+    assert ana.get(f"/api/edits/{first['id']}").get_json()["edit"]["prompt"]["messages"] == calls[0]
+    assert bia.post(f"/api/edits/{first['id']}/approve", json={}).status_code == 404
+
+    assert ana.post(f"/api/edits/{first['id']}/approve", json={"start": 5, "end": 5.1}).status_code == 422
+    ok = ana.post(f"/api/edits/{first['id']}/approve", json={"start": 2, "end": 18, "vertical": "crop"}).get_json()["edit"]
+    assert ok["status"] == "approved" and ok["job_status"] == "queued"
+    assert ok["plan"]["ops"][0]["segments"] == [{"start": 2.0, "end": 18.0}] and ok["plan"]["ops"][1]["op"] == "vertical"
+    assert json.loads(db_mod.get_edit_plan(first["id"], None)["proposal_json"])["end"] == 19.0
+
+
+@pytest.mark.parametrize("reply,status", [("não sei", 422), ('{"cuts": []}', 422)])
+def test_suggest_with_nothing_usable(env, monkeypatch, reply, status):
+    app_, _, er, vid, _ = env
+    _fake_model(monkeypatch, er, reply, reply)
+    r = _client(app_, "ana@x.com").post("/api/edits/suggest", json={"video_id": vid["id"], "instruction": "x"})
+    assert r.status_code == status

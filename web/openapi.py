@@ -295,6 +295,8 @@ def build_openapi_spec(server_url: str = "") -> dict:
                 "post": {"summary": "Marcar o vídeo (cria a tag se preciso): {video_path, name}", "responses": {"200": {"description": "Tags do vídeo"}}},
                 "delete": {"summary": "Desmarcar (video_path, tag_id)", "responses": {"200": {"description": "Tags do vídeo"}}},
             },
+            "/api/edits/suggest": {"post": {"summary": "IA propõe vários cortes (status proposed): {video_path, instruction, count?, max_seconds?, model_id?}",
+                                             "responses": {"201": {"description": "Candidatos"}, "422": {"description": "Sem transcrição ou sem trecho válido"}}}},
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

@@ -2159,16 +2159,18 @@ def _edit_dict(row) -> dict:
 
 def create_edit_plan(user_id: int, video_id: int, plan: dict, instruction: str = "", recipe: dict | None = None,
                      model_id: int | None = None, db_path: str | None = None, *, origin: str = "ai",
-                     title: str = "", model_name: str = "", prompt: dict | None = None) -> dict:
+                     title: str = "", model_name: str = "", prompt: dict | None = None,
+                     proposal: dict | None = None, batch_id: str = "") -> dict:
     conn = get_db(db_path)
     try:
         cur = conn.execute(
             "INSERT INTO ai_edit_plans (user_id, video_id, recipe_id, recipe_version, recipe_name, instruction, "
-            "model_id, plan_json, created_at, origin, title, model_name, prompt_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "model_id, plan_json, created_at, origin, title, model_name, prompt_json, proposal_json, batch_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (user_id, video_id, recipe["id"] if recipe else None, recipe["version"] if recipe else None,
              recipe["name"] if recipe else "", instruction, model_id, json.dumps(plan, ensure_ascii=False), utc_now(),
-             origin, title, model_name, json.dumps(prompt, ensure_ascii=False) if prompt else ""))
+             origin, title, model_name, json.dumps(prompt, ensure_ascii=False) if prompt else "",
+             json.dumps(proposal, ensure_ascii=False) if proposal else "", batch_id))
         pid = cur.lastrowid
     finally:
         conn.close()
@@ -2197,6 +2199,16 @@ def list_edit_plans(user_id: int, limit: int = 50, db_path: str | None = None,
             sql += "AND p.video_id = ? "; args.append(video_id)
         rows = conn.execute(sql + "ORDER BY p.id DESC LIMIT ?", (*args, limit)).fetchall()
         return [_edit_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def adjust_edit_proposal(plan_id: int, user_id: int, plan: dict, db_path: str | None = None) -> None:
+    """Ajuste da pessoa antes de aprovar; `proposal_json` continua com o que o modelo propôs."""
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE ai_edit_plans SET plan_json = ? WHERE id = ? AND user_id = ? AND status = 'proposed'",
+                     (json.dumps(plan, ensure_ascii=False), plan_id, user_id))
     finally:
         conn.close()
 
