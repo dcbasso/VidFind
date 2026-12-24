@@ -7,6 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/conversion.js"></script>
   <style>
     .job-card {
       border: 1px solid var(--color-divider); border-radius: var(--radius-md);
@@ -111,12 +112,8 @@
           </div>
         </div>
         <div class="field">
-          <label>Resoluções (downscale)</label>
-          <div class="chip-group" id="inbox-resolutions">
-            <label class="chip"><input type="checkbox" value="720p" checked> 720p</label>
-            <label class="chip"><input type="checkbox" value="1080p"> 1080p</label>
-            <label class="chip"><input type="checkbox" value="4k"> 4K</label>
-          </div>
+          <label>Perfis de conversão</label>
+          <div id="inbox-conv"></div>
         </div>
       </div>
       <div class="grid-2">
@@ -363,7 +360,7 @@
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
-        if (activeTab === "inbox") loadInbox();
+        if (activeTab === "inbox") { loadInbox(); if (!inboxConv) VFConv.picker(document.getElementById("inbox-conv")).then(c => { inboxConv = c; }); }
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();
         if (activeTab === "ai") loadAI();
@@ -395,6 +392,8 @@
           const reason = (s.checkpoint || {}).reason;
           const ckpt = reason === "no_audio" ? ` — ${t("job.stepNoAudio")}`
             : reason === "no_speech" ? ` — ${t("job.stepNoSpeech")}`
+            : reason === "duplicate" ? ` — ${t("job.stepDuplicate")}`
+            : s.status === "failed" ? ` — ${t("job.stepFailed")}`
             : s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
           return `<div class="step-item">
             <span>${esc(s.label)}${ckpt}</span>
@@ -472,12 +471,13 @@
         </tbody></table>`;
     }
 
+    let inboxConv = null;
     async function importInboxSelected() {
+      if (!inboxConv) return;
       const files = [...document.querySelectorAll(".inbox-cb:checked")].map(el => el.value);
       if (!files.length) { flash("Selecione ao menos um arquivo pronto.", true); return; }
       const primary_lang = document.getElementById("inbox-primary-lang").value;
       const extra_langs = [...document.querySelectorAll("#inbox-extra-langs input:checked")].map(el => el.value).filter(l => l !== primary_lang);
-      const resolutions = [...document.querySelectorAll("#inbox-resolutions input:checked")].map(el => el.value);
 
       const r = await fetch("/api/inbox/import", {
         method: "POST",
@@ -487,7 +487,7 @@
           folder: document.getElementById("inbox-folder").value.trim(),
           primary_lang,
           extra_langs,
-          resolutions,
+          profile_ids: inboxConv.selected(),
           timebox_interval: parseInt(document.getElementById("inbox-interval").value, 10),
           priority: parseInt(document.getElementById("inbox-priority").value, 10),
           generate_subtitles: document.getElementById("inbox-subs").checked,

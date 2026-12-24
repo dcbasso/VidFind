@@ -272,6 +272,7 @@ footer (48px)
 | `POST` | `/api/edits/plan`, `/api/edits/<id>/approve` | Receitas → "Aplicar a um vídeo": mostra o plano proposto, só enfileira ao aprovar; "Minhas edições" (`GET /api/edits`, atualiza sozinha enquanto há job ativo) com Assistir/Baixar (`/api/edits/<id>/download`) |
 | `GET/POST/PATCH/DELETE` | `/api/recipes[/<id>]` | Aba Receitas (tecla `6`): lista (minhas + compartilhadas), editor com 7 campos, versões (`/versions`, `/restore/<v>`), cópia (`/duplicate`), compartilhar (`/shares`, `/people`), Markdown (`?format=md`) |
 | `GET/POST/DELETE` | `/api/downloads[/<id>]`, `/<id>/cancel`, `/<id>/retry` | Aba Downloader (tecla `7`): links, qualidade, pasta; lista "Meus downloads" atualiza sozinha (2 s) enquanto há item ativo. Últimas opções em `localStorage["vf-dl-form"]` |
+| `GET/POST/PATCH/DELETE` | `/api/conversion-profiles[/<id>]`, `/<id>/duplicate` | `web/static/conversion.js`: `VFConv.picker(el, {rawSafe})` (Downloader, Upload, importação; última escolha em `localStorage["vf-conv"]`) e `VFConv.manager(el)` (`/profile#conversion`) |
 | `GET/PUT/DELETE` | `/api/downloads/cookies` | `/admin` > Configurações Globais: envia/remove o `cookies.txt` (a API devolve só os domínios) |
 | `GET` | `/api/transcript?video_path=` | Modal de legenda (index), aba Legenda (video.html) |
 | `GET` | `/api/scenes?video_path=` | Aba Cenas (video.html) |

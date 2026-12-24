@@ -4,7 +4,7 @@
 
 from flask import Blueprint, jsonify, request
 
-from shared import downloads
+from shared import conversion, downloads
 from shared.db import (
     cancel_download,
     create_download,
@@ -12,6 +12,7 @@ from shared.db import (
     get_download,
     get_setting,
     list_downloads,
+    resolve_conversions,
     retry_download,
 )
 from auth import admin_required, load_current_user, scope_required
@@ -57,7 +58,9 @@ def downloads_create():
         urls = downloads.clean_urls(b.get("urls") or b.get("url"))
         options = downloads.clean_options(b, get_setting("default_language", "pt-BR"),
                                           get_setting("default_timebox_interval", "10"))
-    except downloads.DownloadError as e:
+        if "profile_ids" in b:      # só o que foi escolhido; lista vazia = guardar só o original
+            options.update(conversions=resolve_conversions(b["profile_ids"], me["id"]), resolutions=[])
+    except (downloads.DownloadError, conversion.ConversionError) as e:
         return jsonify({"error": str(e)}), 400
     results = [create_download(me["id"], u, options) for u in urls]
     return jsonify({"downloads": [_view(d) for d, _ in results],

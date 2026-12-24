@@ -15,7 +15,7 @@ docker compose up -d --build downloader web
 3. O arquivo pronto vai para `RAW/<pasta>` (padrão `Downloads`), entra no catálogo e ganha um job normal:
    conversões, legendas e cenas. O download não espera a fila de indexação.
 
-Na tela, o usuário escolhe a qualidade do original (RAW), as conversões (720p, 1080p, 4K) e a indexação (idioma,
+Na tela, o usuário escolhe a qualidade do original (RAW), os [perfis de conversão](CONVERSION.md) e a indexação (idioma,
 traduções, legendas, cenas). A lista acompanha cada link até **Pronto para busca**.
 
 Um link baixa um vídeo. Marque "Playlist ou carrossel" para baixar todos (até 25).

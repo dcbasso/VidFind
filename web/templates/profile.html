@@ -6,6 +6,8 @@
   <title>VidFind — Meu perfil</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/conversion.js"></script>
   <style>
     .pref { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; }
     .pref input[type="checkbox"] { margin-top: 3px; accent-color: var(--color-accent); width: 16px; height: 16px; }
@@ -46,6 +48,12 @@
         <div class="field"><label>Nova senha (mínimo 6 caracteres)</label><input class="input" type="password" id="pw-new" minlength="6" required autocomplete="new-password"></div>
         <button class="btn btn-primary" type="submit">Trocar senha</button>
       </form>
+    </div>
+
+    <div class="card box" id="conversion" style="margin-bottom:16px">
+      <div class="section-title" data-i18n="conv.title">Perfis de conversão</div>
+      <p class="muted" data-i18n="conv.intro"></p>
+      <div id="conv-manager"></div>
     </div>
 
     <div class="card box">
@@ -107,6 +115,8 @@
       await fetch("/api/auth/logout", { method: "POST" });
       window.location.href = "/login";
     });
+    VFI18N.applyStatic();
+    VFConv.manager($("conv-manager"));
     init();
   </script>
 </body>

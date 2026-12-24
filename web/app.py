@@ -3,13 +3,12 @@
 
 import os
 import sys
-import re
+import hashlib
 import json
 import math
 import time
 import uuid
 import shutil
-import subprocess
 from pathlib import Path
 
 # Allow importing shared/ both in repo layout and in Docker (/app/shared)
@@ -47,6 +46,8 @@ from shared.db import (
     list_api_keys,
     revoke_api_key,
     get_all_settings,
+    list_video_files,
+    resolve_conversions,
     get_setting,
     set_setting,
     upsert_video,
@@ -63,6 +64,7 @@ from shared.db import (
     mark_upload_chunk,
     complete_upload_record,
 )
+from shared.conversion import CODEC_LABEL, ConversionError, web_safe
 from shared.media import (
     available_downscales as _available_downscales,
     ensure_proxy_resolution as _ensure_proxy_resolution,
@@ -76,6 +78,7 @@ from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
 from profile_routes import bp as profile_bp
 from skill_routes import bp as skills_bp
+from conversion_routes import bp as conversion_bp
 from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
@@ -111,6 +114,7 @@ app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)
 app.register_blueprint(downloads_bp)
+app.register_blueprint(conversion_bp)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -1011,7 +1015,18 @@ def resolutions():
     video_path = request.args.get("video_path", "").strip()
     if not video_path:
         abort(400)
-    return jsonify({"variants": _resolution_variants(video_path)})
+    # o player pode estar usando uma conversão; as pastas espelhadas partem sempre do RAW
+    known = get_video_by_path(video_path)
+    variants = _resolution_variants(known["raw_path"] if known else video_path)
+    seen = {v["path"] for v in variants}
+    for f in list_video_files(known["id"]) if known else []:
+        if f["path"] in seen or not Path(f["path"]).is_file():
+            continue
+        height = f" {f['height']}p" if f["height"] else ""
+        variants.append({"token": f"file-{hashlib.sha1(f['path'].encode()).hexdigest()[:10]}",
+                         "label": f"{f['label']} · {CODEC_LABEL.get(f['codec'], f['codec'])}{height}",
+                         "path": f["path"], "size": f["size_bytes"]})
+    return jsonify({"variants": variants})
 
 
 @app.route("/api/scenes")
@@ -1209,6 +1224,7 @@ def upload_complete(upload_id: str):
         return jsonify({
             "video": video,
             "probe": probe,
+            "web_safe": web_safe(rec["raw_path"], ((probe or {}).get("video") or {}).get("codec")),
             "available_resolutions": _available_downscales(h),
         })
 
@@ -1253,6 +1269,7 @@ def upload_complete(upload_id: str):
     return jsonify({
         "video": video,
         "probe": probe,
+        "web_safe": web_safe(str(dest_file), vinfo.get("codec")),
         "available_resolutions": _available_downscales(height),
         "default_proxy": get_setting("default_proxy_resolution", "720p"),
     })
@@ -1319,6 +1336,10 @@ def inbox_import():
     req_resolutions = data.get("resolutions") or []
     gen_subs = bool(data.get("generate_subtitles", True))
     gen_scenes = bool(data.get("generate_scenes", True))
+    try:
+        conversions = resolve_conversions(data["profile_ids"], me["id"]) if "profile_ids" in data else None
+    except ConversionError as e:
+        return jsonify({"error": str(e)}), 400
 
     created_jobs = []
     errors = []
@@ -1342,7 +1363,7 @@ def inbox_import():
             probe = _probe_video(dest_file)
             vinfo = (probe.get("video") or {}) if probe else {}
             height = vinfo.get("height")
-            final_res = _ensure_proxy_resolution(req_resolutions, height)
+            final_res = _ensure_proxy_resolution(req_resolutions, height) if conversions is None else []
 
             folder_display = f"RAW/{sub_parent}" if sub_parent else "RAW"
             video = upsert_video(
@@ -1365,6 +1386,7 @@ def inbox_import():
                 "generate_scenes": gen_scenes,
                 "timebox_interval": interval,
                 "resolutions": final_res,
+                "conversions": conversions or [],
             }
             job = create_job(
                 video_id=video["id"],
@@ -1410,7 +1432,12 @@ def jobs_collection():
     priority = max(1, min(10, int(data.get("priority") or 5)))
     req_resolutions = data.get("resolutions") or []
     enforce_proxy = bool(data.get("enforce_proxy", True))
-    final_res = (
+    try:
+        conversions = resolve_conversions(data["profile_ids"], me["id"]) if "profile_ids" in data else None
+    except ConversionError as e:
+        return jsonify({"error": str(e)}), 400
+    # com `profile_ids` vale só o que foi escolhido (lista vazia = guardar só o original)
+    final_res = [] if conversions is not None else (
         _ensure_proxy_resolution(req_resolutions, video.get("height"))
         if enforce_proxy
         else [r for r in req_resolutions if r in _available_downscales(video.get("height"))]
@@ -1423,6 +1450,7 @@ def jobs_collection():
         "generate_scenes": bool(data.get("generate_scenes", True)),
         "timebox_interval": interval,
         "resolutions": final_res,
+        "conversions": conversions or [],
     }
     job = create_job(
         video_id=video["id"],

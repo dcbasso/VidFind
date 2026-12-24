@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
+  <script src="/static/conversion.js"></script>
   <style>
     /* ── Theme tokens: 5 roles per theme; ramps derived by formula ─────────── */
     :root, [data-theme="nocturne"] {
@@ -1833,7 +1834,7 @@
   const dlActive = (d) => d.status === "queued" || d.status === "running";
   const dlForm = () => { try { return JSON.parse(localStorage.getItem("vf-dl-form") || "{}"); } catch (e) { return {}; } };
 
-  const DL_STEPS = { transcode: "transcode", subtitle: "subtitle", translate_sub: "translate", scenes: "scenes", translate_scenes: "translate" };
+  const DL_STEPS = { convert: "transcode", transcode: "transcode", subtitle: "subtitle", translate_sub: "translate", scenes: "scenes", translate_scenes: "translate" };
   const jobActive = (j) => !!j && ["queued", "running", "canceling"].includes(j.status);
 
   // Um só estado por linha: do link na fila até o vídeo pronto para busca.
@@ -1847,7 +1848,7 @@
         done: jobs.filter((j) => j.status === "completed").length, active: true };
     }
     const failed = jobs.find((j) => j.status === "failed");
-    if (failed) return { key: "jobFailed", retryJob: failed.id };
+    if (failed) return { key: failed.indexed ? "convertFailed" : "jobFailed", retryJob: failed.id };
     if (jobs.some((j) => j.status === "paused")) return { key: "paused" };
     if (jobs.some((j) => j.status === "canceled")) return { key: "jobCanceled" };
     return { key: jobs.length && (d.options.generate_subtitles || d.options.generate_scenes) ? "ready" : "completed" };
@@ -1890,7 +1891,7 @@
     contentEl.innerHTML = loading();
     try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { dl.data = null; }
     if (activeTab !== "downloader") return;
-    const f = Object.assign({ quality: "1080", folder: "", resolutions: ["720p"], primary_lang: "pt-BR", extra_langs: [], subs: true, scenes: true, interval: 10 }, dlForm());
+    const f = Object.assign({ quality: "1080", folder: "", primary_lang: "pt-BR", extra_langs: [], subs: true, scenes: true, interval: 10 }, dlForm());
     const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${label}</option>`;
     const check = (attrs, label, on) => `<label><input type="checkbox" ${attrs} ${on ? "checked" : ""}> ${label}</label>`;
     const folders = [...new Set(foldersCaptions.map(dispFolder).filter((x) => x && x !== "."))];
@@ -1907,8 +1908,7 @@
           </div>
           <div class="dl-checks">${check('id="dl-all"', t("dl.all", { n: (dl.data && dl.data.max_items) || 25 }), false)}</div></div>
         <div class="dl-block"><b><span>2</span>${t("dl.step2")}</b>
-          <div class="dl-checks" id="dl-res">${["720p", "1080p", "4k"].map((r) => check(`value="${r}"`, r === "4k" ? "4K" : r, f.resolutions.includes(r))).join("")}</div>
-          <div class="rcp-ro">${t("dl.convHelp")}</div></div>
+          <div id="dl-conv"></div></div>
         <div class="dl-block"><b><span>3</span>${t("dl.step3")}</b>
           <div class="dl-checks">${check('id="dl-subs"', t("dl.subs"), f.subs)}${check('id="dl-scenes"', t("dl.scenes"), f.scenes)}</div>
           <div class="dl-grid">
@@ -1931,15 +1931,17 @@
     };
     $("dl-lang").onchange = $("dl-scenes").onchange = sync;
     sync();
+    const conv = await VFConv.picker($("dl-conv"));
+    if (activeTab !== "downloader" || !$("dl-form")) return;
     $("dl-form").onsubmit = async (ev) => {
       ev.preventDefault();
       const urls = $("dl-urls").value.split(/\s+/).filter(Boolean);
-      const form = { quality: $("dl-quality").value, folder: $("dl-folder").value.trim(), resolutions: checked("dl-res"), primary_lang: $("dl-lang").value,
+      const form = { quality: $("dl-quality").value, folder: $("dl-folder").value.trim(), primary_lang: $("dl-lang").value,
         extra_langs: checked("dl-extra"), subs: $("dl-subs").checked, scenes: $("dl-scenes").checked, interval: Number($("dl-interval").value) };
       localStorage.setItem("vf-dl-form", JSON.stringify(form));
       $("dl-go").disabled = true; $("dl-msg").textContent = "";
       try {
-        const r = await rcpJson("/api/downloads", "POST", { urls, quality: form.quality, folder: form.folder, resolutions: form.resolutions,
+        const r = await rcpJson("/api/downloads", "POST", { urls, quality: form.quality, folder: form.folder, profile_ids: conv.selected(),
           primary_lang: form.primary_lang, extra_langs: form.extra_langs, generate_subtitles: form.subs, generate_scenes: form.scenes,
           timebox_interval: form.interval, all_items: $("dl-all").checked });
         $("dl-urls").value = ""; $("dl-msg").textContent = r.created ? t("dl.queued", { n: r.created }) : t("dl.already");

@@ -18,6 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from shared import conversion
+
 DB_PATH_DEFAULT = "/data/vidfind.db"
 
 SUPPORTED_LANGUAGES = ("pt-BR", "en", "es")
@@ -360,6 +362,28 @@ CREATE TABLE IF NOT EXISTS downloads (
 );
 CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status, id);
 CREATE INDEX IF NOT EXISTS idx_downloads_user ON downloads(user_id, id);
+
+CREATE TABLE IF NOT EXISTS conversion_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,   -- NULL = perfil do sistema
+    slug TEXT UNIQUE,                                          -- só nos do sistema
+    name TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conversion_profiles_owner ON conversion_profiles(owner_id);
+
+CREATE TABLE IF NOT EXISTS video_files (
+    path TEXT PRIMARY KEY,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    codec TEXT NOT NULL,
+    height INTEGER,
+    size_bytes INTEGER,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_files_video ON video_files(video_id);
 """
 
 
@@ -375,6 +399,12 @@ def init_db(db_path: str | None = None) -> None:
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
                 (key, val, now),
+            )
+        for slug, (name, spec) in conversion.SYSTEM_PROFILES.items():
+            conn.execute(
+                "INSERT INTO conversion_profiles (slug, name, spec_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(slug) DO UPDATE SET name = excluded.name, spec_json = excluded.spec_json",
+                (slug, name, json.dumps(spec), now, now),
             )
     finally:
         conn.close()
@@ -1252,7 +1282,11 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
         if l in SUPPORTED_LANGUAGES and l != primary_lang
     ]
 
-    # 1. Transcoding steps (resolutions to generate from RAW)
+    # 1. Conversões: uma etapa por perfil escolhido (options.conversions guarda a cópia da configuração)
+    for i, c in enumerate(options.get("conversions") or []):
+        steps.append((f"convert:{i}", f"Convertendo vídeo ({c['name']})"))
+
+    # API antiga: resoluções fixas geradas do RAW
     resolutions = options.get("resolutions") or []
     # Keep deterministic order: proxy first (720p or 1080p) so playback is ready quickly
     order_pref = ["720p", "1080p", "4k"]
@@ -2155,7 +2189,10 @@ def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         jobs = {r["video_id"]: dict(r) for r in conn.execute(
             f"""SELECT j.video_id, j.id, j.status, j.progress_pct,
                        (SELECT s.step_type FROM job_steps s WHERE s.job_id = j.id
-                          AND s.status NOT IN ('completed','skipped') ORDER BY s.step_order LIMIT 1) AS step
+                          AND s.status NOT IN ('completed','skipped') ORDER BY s.step_order LIMIT 1) AS step,
+                       NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j.id
+                          AND s.status NOT IN ('completed','skipped')
+                          AND s.step_type NOT LIKE 'convert:%' AND s.step_type NOT LIKE 'transcode:%') AS indexed
                 FROM jobs j WHERE j.id IN (
                     SELECT MAX(id) FROM jobs WHERE video_id IN ({marks})
                       AND json_extract(options_json, '$.edit_plan_id') IS NULL GROUP BY video_id)""", ids).fetchall()}
@@ -2163,6 +2200,7 @@ def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
             v["job"] = jobs.get(v["id"])
             if v["job"]:
                 v["job"].pop("video_id")
+                v["job"]["indexed"] = bool(v["job"]["indexed"])
     return d
 
 
@@ -2289,5 +2327,112 @@ def delete_download(download_id: int, user_id: int, db_path: str | None = None) 
         return conn.execute(
             "DELETE FROM downloads WHERE id = ? AND user_id = ? AND status NOT IN ('queued','running')",
             (download_id, user_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+# ── Perfis de conversão e arquivos gerados ────────────────────────────────────
+
+def _profile_dict(row: sqlite3.Row) -> dict:
+    return {"id": row["id"], "name": row["name"], "system": row["owner_id"] is None, "spec": json.loads(row["spec_json"])}
+
+
+def list_conversion_profiles(user_id: int, db_path: str | None = None) -> list[dict]:
+    """Os do sistema primeiro, depois os do usuário."""
+    conn = get_db(db_path)
+    try:
+        return [_profile_dict(r) for r in conn.execute(
+            "SELECT * FROM conversion_profiles WHERE owner_id IS NULL OR owner_id = ? "
+            "ORDER BY owner_id IS NOT NULL, CASE WHEN owner_id IS NULL THEN id END, name COLLATE NOCASE", (user_id,)).fetchall()]
+    finally:
+        conn.close()
+
+
+def get_conversion_profile(profile_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM conversion_profiles WHERE id = ? AND (owner_id IS NULL OR owner_id = ?)",
+                           (profile_id, user_id)).fetchone()
+        return _profile_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def create_conversion_profile(user_id: int, name: str, spec: dict, db_path: str | None = None) -> dict:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        n = conn.execute("SELECT COUNT(*) FROM conversion_profiles WHERE owner_id = ?", (user_id,)).fetchone()[0]
+        if n >= conversion.MAX_PROFILES_PER_USER:
+            conn.execute("ROLLBACK")
+            raise conversion.ConversionError("too_many_profiles")
+        cur = conn.execute("INSERT INTO conversion_profiles (owner_id, name, spec_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                           (user_id, name, json.dumps(spec), now, now))
+        conn.execute("COMMIT")
+        return {"id": cur.lastrowid, "name": name, "system": False, "spec": spec}
+    finally:
+        conn.close()
+
+
+def update_conversion_profile(profile_id: int, user_id: int, name: str, spec: dict, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE conversion_profiles SET name = ?, spec_json = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
+                     (name, json.dumps(spec), utc_now(), profile_id, user_id))
+    finally:
+        conn.close()
+    return get_conversion_profile(profile_id, user_id, db_path=db_path)
+
+
+def delete_conversion_profile(profile_id: int, user_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM conversion_profiles WHERE id = ? AND owner_id = ?",
+                            (profile_id, user_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def resolve_conversions(profile_ids: Any, user_id: int, db_path: str | None = None) -> list[dict]:
+    """ids escolhidos → cópias para o job. Perfil inexistente ou alheio é erro, nunca ignorado em silêncio."""
+    if not isinstance(profile_ids, list) or any(type(i) is not int for i in profile_ids):
+        raise conversion.ConversionError("profiles_invalid")
+    ids = list(dict.fromkeys(profile_ids))
+    if len(ids) > conversion.MAX_PER_VIDEO:
+        raise conversion.ConversionError("too_many_profiles")
+    profiles = [get_conversion_profile(i, user_id, db_path=db_path) for i in ids]
+    if not all(profiles):
+        raise conversion.ConversionError("profile_not_found")
+    return conversion.snapshot(profiles)
+
+
+def register_video_file(video_id: int, path: str, label: str, codec: str, height: int | None, size_bytes: int,
+                        db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("INSERT OR REPLACE INTO video_files (path, video_id, label, codec, height, size_bytes, created_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (path, video_id, label, codec, height, size_bytes, utc_now()))
+    finally:
+        conn.close()
+
+
+def list_video_files(video_id: int | None = None, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        where, args = ("WHERE video_id = ?", (video_id,)) if video_id is not None else ("", ())
+        return [dict(r) for r in conn.execute(
+            f"SELECT * FROM video_files {where} ORDER BY height DESC, codec, path", args).fetchall()]
+    finally:
+        conn.close()
+
+
+def video_indexing_started(video_id: int, db_path: str | None = None) -> bool:
+    """O índice identifica o vídeo pelo play_path: depois da primeira legenda/cena, ele não pode mais mudar."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "SELECT 1 FROM job_steps s JOIN jobs j ON j.id = s.job_id WHERE j.video_id = ? AND s.started_at IS NOT NULL "
+            "AND (s.step_type LIKE 'subtitle:%' OR s.step_type LIKE 'scenes:%') LIMIT 1", (video_id,)).fetchone() is not None
     finally:
         conn.close()

@@ -183,7 +183,8 @@ def ingest(path: Path, d: dict) -> int | None:
         "generate_subtitles": opts["generate_subtitles"],
         "generate_scenes": opts["generate_scenes"],
         "timebox_interval": opts["timebox_interval"],
-        "resolutions": ensure_proxy_resolution(opts["resolutions"], info.get("height")),
+        "conversions": opts.get("conversions") or [],
+        "resolutions": [] if "conversions" in opts else ensure_proxy_resolution(opts["resolutions"], info.get("height")),
     })
     return video["id"]
 

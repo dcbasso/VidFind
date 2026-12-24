@@ -129,6 +129,7 @@ http://localhost:8080
 | Download transcript (.txt) | "↓ TXT" button — speech only, no timestamps |
 | Download video | "↓ Video" button |
 | Import from YouTube, Instagram, TikTok… | "Downloader" tab — paste the links ([docs](docs/DOWNLOADER.md)); requires `docker compose up -d --build downloader web` |
+| Choose conversion formats (H.264, H.265…) | Profile > "Perfis de conversão" ([docs](docs/CONVERSION.md)) |
 
 ---
 

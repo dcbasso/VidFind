@@ -7,6 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/conversion.js"></script>
   <style>
     .dropzone {
       border: 2px dashed var(--color-divider); border-radius: var(--radius-lg);
@@ -104,11 +105,8 @@
 
       <div class="grid-2">
         <div class="field">
-          <label>Resoluções de conversão (downscale do RAW)</label>
-          <div class="chip-group" id="resolutions-group"></div>
-          <div class="muted" style="margin-top:4px;font-size:12px">
-            Pelo menos uma versão web (720p ou 1080p) será gerada para streaming fluido. O arquivo RAW permanece intacto.
-          </div>
+          <label>Perfis de conversão</label>
+          <div id="conv-picker"></div>
         </div>
         <div class="field">
           <label for="priority-select">Prioridade na fila</label>
@@ -163,6 +161,7 @@
     let selectedFile = null;
     let currentUpload = null;
     let uploadedVideo = null;
+    let conv = null;      // seletor de perfis de conversão
     let globalSettings = {};
 
     function fmtBytes(b) {
@@ -321,7 +320,7 @@
       }
     }
 
-    function renderOptionsStep(data) {
+    async function renderOptionsStep(data) {
       const v = data.video;
       const probe = data.probe || {};
       const vinfo = probe.video || {};
@@ -330,17 +329,7 @@
       document.getElementById("probe-summary").innerHTML =
         `<strong>${v.name}</strong> salvo em <code>RAW/</code> · ${resLabel} · Duração: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
 
-      const group = document.getElementById("resolutions-group");
-      group.innerHTML = "";
-      const avail = data.available_resolutions || ["720p"];
-      const defProxy = data.default_proxy || "720p";
-      avail.forEach(tok => {
-        const lbl = document.createElement("label");
-        lbl.className = "chip";
-        const checked = tok === defProxy || (tok === "720p" && !avail.includes(defProxy));
-        lbl.innerHTML = `<input type="checkbox" value="${tok}" ${checked ? "checked" : ""}> ${tok.toUpperCase()}`;
-        group.appendChild(lbl);
-      });
+      conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: data.web_safe });
 
       // Vídeo mudo: legenda não faz sentido; avisa e desmarca (cenas seguem).
       const subs = document.getElementById("opt-subs");
@@ -366,14 +355,13 @@
       const btn = document.getElementById("start-job-btn");
       btn.disabled = true;
 
-      const resolutions = [...document.querySelectorAll("#resolutions-group input:checked")].map(el => el.value);
       const extra_langs = [...document.querySelectorAll("#extra-langs-group input:checked")].map(el => el.value);
 
       const payload = {
         video_id: uploadedVideo.id,
         primary_lang: document.getElementById("primary-lang").value,
         extra_langs,
-        resolutions,
+        profile_ids: conv.selected(),
         generate_subtitles: document.getElementById("opt-subs").checked,
         generate_scenes: document.getElementById("opt-scenes").checked,
         timebox_interval: parseInt(document.getElementById("interval-slider").value, 10),

@@ -170,7 +170,7 @@ shutil.copy({str(src)!r}, dst); print('@F|' + dst)
     assert [s["step_type"] for s in job["steps"]] == ["transcode:720p", "subtitle:pt-BR", "translate_sub:en"]
     assert job["options"]["timebox_interval"] == 4
     seen = lambda: ana.get(f"/api/downloads/{did}").get_json()["download"]["videos"][0]["job"]
-    assert seen() == {"id": job["id"], "status": "queued", "progress_pct": 0.0, "step": "transcode:720p"}
+    assert seen() == {"id": job["id"], "status": "queued", "progress_pct": 0.0, "step": "transcode:720p", "indexed": False}
     db.update_step(job["steps"][0]["id"], status="completed", progress_pct=100.0)
     assert seen()["step"] == "subtitle:pt-BR"
     db.create_job(video_id=d["videos"][0]["id"], created_by=None, options={"edit_plan_id": 1})
