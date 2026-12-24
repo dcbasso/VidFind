@@ -129,4 +129,8 @@ Calibração do `paraphrase-multilingual` (mesmo teste, nº de resultados na bus
 - Com `OLLAMA_MAX_LOADED_MODELS=1`, o modelo de embeddings disputa memória com o
   modelo de cenas/tradução: durante a indexação o Ollama troca de modelo com
   frequência. Funciona, só fica mais lento. Com RAM sobrando, use `2`.
+- **Assistente (Perguntar):** cada pergunta vetoriza a busca (embeddings) e depois chama o modelo de
+  chat. Com `OLLAMA_MAX_LOADED_MODELS=1` os dois se expulsam da memória e o 1º token leva ~6 s toda
+  vez; com `2` (e `OLLAMA_KEEP_ALIVE` maior) cai para dezenas de ms. Veja o painel Admin > Medições de IA.
+  Depois de reiniciar o Ollama, a 1ª pergunta paga o carregamento a frio (na VM de teste, ~70 s).
 - A primeira vetorização de um acervo grande pode levar horas — rode overnight.

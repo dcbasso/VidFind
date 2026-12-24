@@ -37,6 +37,7 @@ from shared.db import (
     LANG_LABELS,
     init_db,
     ensure_default_admin,
+    ensure_default_ai_provider,
     has_any_user,
     authenticate_user,
     create_user,
@@ -64,6 +65,12 @@ from shared.db import (
 )
 from auth import load_current_user, login_required, scope_required, admin_required
 from openapi import build_openapi_spec
+from ai_routes import bp as ai_bp
+from ask_routes import bp as ask_bp
+from profile_routes import bp as profile_bp
+from skill_routes import bp as skills_bp
+from recipe_routes import bp as recipes_bp
+from edit_routes import bp as edits_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -88,6 +95,13 @@ HEADERS = {
 # Initialize SQLite schema and bootstrap admin if configured via env
 init_db()
 ensure_default_admin()
+ensure_default_ai_provider(os.environ.get("OLLAMA_URL", ""), os.environ.get("OLLAMA_CHAT_MODEL", ""))
+app.register_blueprint(ai_bp)
+app.register_blueprint(ask_bp)
+app.register_blueprint(profile_bp)
+app.register_blueprint(skills_bp)
+app.register_blueprint(recipes_bp)
+app.register_blueprint(edits_bp)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

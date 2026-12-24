@@ -31,7 +31,7 @@
       <span id="brand-title">VidFind</span>
     </a>
     <div class="topbar-right">
-      <span id="user-pill" class="badge"></span>
+      <a href="/profile" id="user-pill" class="badge" title="Meu perfil"></a>
       <a href="/" class="btn">← Acervo</a>
       <a href="/upload" class="btn btn-primary">+ Enviar Vídeo</a>
       <button class="btn" id="logout-btn">Sair</button>
@@ -49,6 +49,9 @@
       <button class="tab-btn" data-tab="inbox">Importar (Samba)</button>
       <button class="tab-btn" data-tab="keys">API Keys (Agentes IA)</button>
       <button class="tab-btn admin-only hidden" data-tab="users">Usuários</button>
+      <button class="tab-btn admin-only hidden" data-tab="ai">Modelos de IA</button>
+      <button class="tab-btn admin-only hidden" data-tab="metrics">Medições de IA</button>
+      <button class="tab-btn admin-only hidden" data-tab="skills">Skills</button>
       <button class="tab-btn admin-only hidden" data-tab="settings">Configurações Globais</button>
     </div>
 
@@ -194,6 +197,84 @@
       </table>
     </div>
 
+    <!-- TAB: Modelos de IA (Admin only) -->
+    <div id="pane-ai" class="card hidden">
+      <div class="section-title">Modelos de IA</div>
+      <p class="muted" style="margin-bottom:14px">
+        Aponte para um servidor de IA <b>local</b> (Ollama, LM Studio, vLLM, llama.cpp) e escolha quais modelos
+        cada perfil pode usar. Provedores remotos (Claude, OpenAI, Gemini) virão em seguida.
+      </p>
+      <form id="ai-provider-form" class="grid-2" style="margin-bottom:18px">
+        <div class="field"><label>Nome</label><input class="input" id="ai-p-name" required placeholder="ex: Ollama (GPU)"></div>
+        <div class="field"><label>Tipo</label>
+          <select class="select" id="ai-p-type">
+            <option value="ollama">Ollama</option>
+            <option value="openai_compat">OpenAI-compatível (LM Studio, vLLM, llama.cpp)</option>
+          </select>
+        </div>
+        <div class="field"><label>URL do servidor</label>
+          <input class="input" id="ai-p-url" required placeholder="http://ollama:11434  ou  http://host:1234/v1"></div>
+        <div class="field" style="align-self:end"><button class="btn btn-primary" type="submit">Adicionar provedor</button></div>
+      </form>
+      <div id="ai-providers"></div>
+
+      <div class="section-title" style="margin-top:22px">Parâmetros dos modelos</div>
+      <p class="muted" style="margin-bottom:12px">Valem para todos os modelos e provedores e entram em vigor na próxima pergunta.</p>
+      <form id="ai-params-form" class="grid-2">
+        <div class="field"><label>Janela de contexto (num_ctx, só Ollama)</label><input class="input" type="number" id="prm-ai_num_ctx" step="1024">
+          <span class="muted" id="prm-hint-ai_num_ctx"></span></div>
+        <div class="field"><label>Máx. de passos do agente</label><input class="input" type="number" id="prm-ai_agent_max_steps">
+          <span class="muted" id="prm-hint-ai_agent_max_steps"></span></div>
+        <div class="field"><label>Temperatura — perguntas</label><input class="input" type="number" step="0.05" id="prm-ai_temperature_ask">
+          <span class="muted" id="prm-hint-ai_temperature_ask"></span></div>
+        <div class="field"><label>Temperatura — skills</label><input class="input" type="number" step="0.05" id="prm-ai_temperature_skill">
+          <span class="muted" id="prm-hint-ai_temperature_skill"></span></div>
+        <div class="field" style="align-self:end"><button class="btn btn-primary" type="submit">Salvar parâmetros</button></div>
+      </form>
+    </div>
+
+    <!-- TAB: Medições de IA (Admin only) -->
+    <div id="pane-metrics" class="card hidden">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div class="section-title" style="margin:0">Medições de IA</div>
+        <div class="row" style="gap:8px">
+          <select class="select" id="mt-period" style="width:auto">
+            <option value="1">Hoje</option><option value="7" selected>7 dias</option><option value="30">30 dias</option><option value="0">Tudo</option>
+          </select>
+          <button class="btn" id="mt-csv" type="button">Baixar CSV</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-bottom:12px">Cada pergunta, agente ou skill grava tempo e tokens (nunca o texto). Tokens/s só existe nas respostas com streaming
+        (perguntas e skills de instruções); no agente fica vazio. A mediana resiste melhor a uma resposta atípica.</p>
+      <div id="mt-summary"></div>
+      <div class="section-title" style="margin-top:18px">Últimas chamadas</div>
+      <div id="mt-recent"></div>
+    </div>
+
+    <!-- TAB: Skills (Admin only) -->
+    <div id="pane-skills" class="card hidden">
+      <div class="section-title">Skills de conteúdo</div>
+      <p class="muted" style="margin-bottom:14px">
+        Importe skills no formato <code>SKILL.md</code> (resumo, capítulos, posts…). O texto da skill vira a instrução enviada
+        ao modelo junto com a transcrição do vídeo, então <b>revise e enxugue antes de ativar</b>: skills de mercado trazem
+        passos de instalação de outras plataformas que atrapalham modelos locais. Skills com <b>scripts</b> (.py/.sh num .zip)
+        só rodam no container isolado <code>skill-runner</code> e exigem que você leia o código e confirme na ativação.
+      </p>
+      <form id="skill-import-form" style="margin-bottom:18px">
+        <div class="grid-2">
+          <div class="field"><label>URL do SKILL.md (https; aceita link do GitHub)</label>
+            <input class="input" id="skill-url" placeholder="https://github.com/org/repo/blob/main/skill/SKILL.md"></div>
+          <div class="field"><label>ou arquivo .zip da skill</label>
+            <input class="input" id="skill-file" type="file" accept=".zip"></div>
+        </div>
+        <div class="field"><label>ou cole o conteúdo do SKILL.md</label>
+          <textarea class="input" id="skill-text" rows="5" placeholder="---&#10;name: minha-skill&#10;description: ...&#10;---&#10;Instruções…"></textarea></div>
+        <button class="btn btn-primary" type="submit">Importar (fica pendente de revisão)</button>
+      </form>
+      <div id="skills-list"></div>
+      <div id="skill-editor"></div>
+    </div>
+
     <!-- TAB: Settings (Admin only) -->
     <div id="pane-settings" class="card hidden">
       <div class="section-title">Configurações Globais</div>
@@ -277,13 +358,16 @@
       btn.addEventListener("click", () => {
         activeTab = btn.dataset.tab;
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-        ["queue", "inbox", "keys", "users", "settings"].forEach(t => {
+        ["queue", "inbox", "keys", "users", "ai", "metrics", "skills", "settings"].forEach(t => {
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
         if (activeTab === "inbox") loadInbox();
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();
+        if (activeTab === "ai") loadAI();
+        if (activeTab === "metrics") loadMetrics();
+        if (activeTab === "skills") loadSkills();
         if (activeTab === "settings") loadSettings();
       });
     });
@@ -494,6 +578,253 @@
         body: JSON.stringify({ active }),
       });
       loadUsers();
+    }
+
+    // Modelos de IA (Admin)
+    const aiJson = (method, url, body) => fetch(url, {
+      method, headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+
+    // ── Medições e parâmetros de IA ──
+    const PRM = ["ai_num_ctx", "ai_agent_max_steps", "ai_temperature_ask", "ai_temperature_skill"];
+    async function loadParams() {
+      const d = await fetch("/api/ai/params").then(r => r.json());
+      PRM.forEach(k => {
+        const el = document.getElementById("prm-" + k), lim = d.limits[k];
+        el.value = d.params[k]; el.min = lim.min; el.max = lim.max;
+        document.getElementById("prm-hint-" + k).textContent = `padrão ${lim.default} · de ${lim.min} a ${lim.max}`;
+      });
+    }
+    document.getElementById("ai-params-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = {}; PRM.forEach(k => body[k] = document.getElementById("prm-" + k).value);
+      const r = await fetch("/api/ai/params", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const d = await r.json();
+      if (!r.ok) return flash(`Valor fora do limite em ${d.param || "parâmetro"}.`, true);
+      flash("Parâmetros salvos.", false); loadParams();
+    });
+
+    function mtSince() {
+      const days = parseInt(document.getElementById("mt-period").value, 10);
+      return days ? new Date(Date.now() - days * 864e5).toISOString().slice(0, 19) + "Z" : "";
+    }
+    const n1 = (v) => v == null ? "—" : (Math.round(v * 10) / 10).toLocaleString("pt-BR");
+    async function loadMetrics() {
+      const since = mtSince();
+      const d = await fetch("/api/ai/metrics?limit=1000" + (since ? "&since=" + encodeURIComponent(since) : "")).then(r => r.json());
+      document.getElementById("mt-summary").innerHTML = d.summary.length ? `<table class="table"><thead><tr>
+        <th>Modelo</th><th>Pedidos</th><th>Tempo médio (s)</th><th>Mediana (s)</th><th>1º token (s)</th><th>Tokens/s médio</th><th>Tokens/s mediana</th><th>Tokens de saída (média)</th></tr></thead><tbody>` +
+        d.summary.map(x => `<tr><td>${esc(x.model)}</td><td>${x.requests}</td><td>${n1(x.total_ms_avg / 1000)}</td><td>${n1(x.total_ms_median / 1000)}</td>
+          <td>${x.ttft_ms_avg == null ? "—" : n1(x.ttft_ms_avg / 1000)}</td><td>${n1(x.tokens_per_sec_avg)}</td><td>${n1(x.tokens_per_sec_median)}</td><td>${n1(x.completion_tokens_avg)}</td></tr>`).join("") +
+        `</tbody></table>` + (d.errors ? `<p class="muted" style="margin-top:8px">${d.errors} chamada(s) com erro no período (fora das médias).</p>` : "")
+        : '<div class="muted">Sem medições no período.</div>';
+      document.getElementById("mt-recent").innerHTML = d.items.length ? `<table class="table"><thead><tr>
+        <th>Quando (UTC)</th><th>Tipo</th><th>Modelo</th><th>Total (s)</th><th>1º token (s)</th><th>Tokens in</th><th>Tokens out</th><th>Tok/s</th><th>Fila</th><th>Estado</th></tr></thead><tbody>` +
+        d.items.slice(0, 20).map(x => `<tr><td>${esc((x.created_at || "").slice(0, 19).replace("T", " "))}</td><td>${esc(x.kind)}</td><td>${esc(x.model || "")}</td>
+          <td>${n1(x.total_ms / 1000)}</td><td>${x.ttft_ms == null ? "—" : n1(x.ttft_ms / 1000)}</td><td>${x.prompt_tokens ?? "—"}</td>
+          <td>${x.completion_tokens ?? "—"}${x.estimated ? "*" : ""}</td><td>${n1(x.tokens_per_sec)}</td><td>${x.queue_busy ? "sim" : "não"}</td><td>${esc(x.status)}</td></tr>`).join("") +
+        `</tbody></table>` + (d.items.slice(0, 20).some(x => x.estimated) ? `<p class="muted" style="margin-top:6px">* tokens estimados pelos pedaços recebidos (o servidor não informou o uso).</p>` : "") : "";
+    }
+    document.getElementById("mt-period").addEventListener("change", loadMetrics);
+    document.getElementById("mt-csv").addEventListener("click", () => {
+      const since = mtSince();
+      window.location.href = "/api/ai/metrics?limit=5000&format=csv" + (since ? "&since=" + encodeURIComponent(since) : "");
+    });
+
+    async function loadAI() {
+      loadParams();
+      const data = await fetch("/api/ai/providers").then(r => r.json());
+      const box = document.getElementById("ai-providers");
+      const provs = data.providers || [];
+      if (!provs.length) { box.innerHTML = '<div class="muted">Nenhum provedor configurado.</div>'; return; }
+      box.innerHTML = provs.map(p => `
+        <div class="card" style="margin-bottom:14px">
+          <div class="row" style="justify-content:space-between;align-items:center">
+            <div>
+              <b>${esc(p.name)}</b>
+              <span class="badge">${p.kind === "local" ? "Local" : "Remote"}</span>
+              <span class="badge">${esc(p.api_type)}</span>
+              <span class="muted">${esc(p.base_url)}</span>
+            </div>
+            <div>
+              <button class="btn btn-sm" onclick="aiToggleProvider(${p.id}, ${!p.enabled})">${p.enabled ? "Desativar" : "Ativar"}</button>
+              <button class="btn btn-sm" onclick="aiDiscover(${p.id})">Buscar modelos</button>
+              <button class="btn btn-sm" onclick="aiDeleteProvider(${p.id})">Remover</button>
+            </div>
+          </div>
+          <div id="ai-discover-${p.id}" class="chip-group" style="margin:10px 0"></div>
+          <table class="table">
+            <thead><tr><th>Modelo</th><th>Rótulo</th><th>Perfis</th><th>Padrão</th><th>Ativo</th><th></th></tr></thead>
+            <tbody>${(p.models || []).map(m => `
+              <tr>
+                <td>${esc(m.model)}</td>
+                <td>${esc(m.label)}</td>
+                <td>
+                  <label class="chip"><input type="checkbox" ${m.roles.includes("admin") ? "checked" : ""} onchange="aiRoles(${m.id}, this)" data-role="admin"> admin</label>
+                  <label class="chip"><input type="checkbox" ${m.roles.includes("editor") ? "checked" : ""} onchange="aiRoles(${m.id}, this)" data-role="editor"> editor</label>
+                </td>
+                <td>${m.is_default ? '<span class="badge badge-completed">Padrão</span>' : `<button class="btn btn-sm" onclick="aiDefault(${m.id})">Tornar padrão</button>`}</td>
+                <td><input type="checkbox" ${m.enabled ? "checked" : ""} onchange="aiModelEnabled(${m.id}, this.checked)"></td>
+                <td>
+                  <button class="btn btn-sm" onclick="aiTest(${m.id}, this)">Testar</button>
+                  <button class="btn btn-sm" onclick="aiDeleteModel(${m.id})">Remover</button>
+                </td>
+              </tr>`).join("") || '<tr><td colspan="6" class="muted">Nenhum modelo adicionado. Use "Buscar modelos".</td></tr>'}
+            </tbody>
+          </table>
+        </div>`).join("");
+    }
+    document.getElementById("ai-provider-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await aiJson("POST", "/api/ai/providers", {
+        name: document.getElementById("ai-p-name").value.trim(),
+        api_type: document.getElementById("ai-p-type").value,
+        base_url: document.getElementById("ai-p-url").value.trim(),
+      });
+      if (r.status === 409) { flash("Já existe um provedor com esse nome.", true); return; }
+      if (!r.ok) { flash("Dados do provedor inválidos (a URL deve começar com http:// ou https://).", true); return; }
+      e.target.reset(); flash("Provedor adicionado.", false); loadAI();
+    });
+    async function aiToggleProvider(id, enabled) { await aiJson("PATCH", `/api/ai/providers/${id}`, { enabled }); loadAI(); }
+    async function aiDeleteProvider(id) {
+      if (!confirm("Remover o provedor e todos os seus modelos?")) return;
+      await aiJson("DELETE", `/api/ai/providers/${id}`); loadAI();
+    }
+    async function aiDiscover(id) {
+      const box = document.getElementById("ai-discover-" + id);
+      box.textContent = "Consultando servidor…";
+      const r = await aiJson("POST", `/api/ai/providers/${id}/discover`);
+      const d = await r.json();
+      if (!r.ok) { box.innerHTML = ""; flash("Servidor inacessível: " + (d.detail || ""), true); return; }
+      box.innerHTML = d.models.length
+        ? d.models.map(m => `<button class="chip" onclick="aiAddModel(${id}, this.dataset.m)" data-m="${esc(m)}">+ ${esc(m)}</button>`).join("")
+        : '<span class="muted">O servidor não listou modelos.</span>';
+    }
+    async function aiAddModel(pid, model) {
+      const r = await aiJson("POST", `/api/ai/providers/${pid}/models`, { model });
+      if (r.status === 409) flash("Esse modelo já foi adicionado.", true);
+      loadAI();
+    }
+    async function aiRoles(id, el) {
+      const tr = el.closest("td");
+      const roles = [...tr.querySelectorAll("input[data-role]")].filter(i => i.checked).map(i => i.dataset.role);
+      await aiJson("PATCH", `/api/ai/models/${id}`, { roles });
+    }
+    async function aiDefault(id) { await aiJson("PATCH", `/api/ai/models/${id}`, { is_default: true }); loadAI(); }
+    async function aiModelEnabled(id, enabled) { await aiJson("PATCH", `/api/ai/models/${id}`, { enabled }); }
+    async function aiDeleteModel(id) { await aiJson("DELETE", `/api/ai/models/${id}`); loadAI(); }
+    async function aiTest(id, btn) {
+      btn.disabled = true; btn.textContent = "Testando…";
+      const r = await aiJson("POST", `/api/ai/models/${id}/test`);
+      const d = await r.json();
+      btn.disabled = false; btn.textContent = "Testar";
+      if (d.ok) flash(`OK em ${d.seconds}s — resposta: ${d.reply}`, false);
+      else flash("Falhou: " + (d.error || "erro desconhecido"), true);
+    }
+
+    // Skills (Admin)
+    const SKILL_STATUS = { pending: "Pendente de revisão", active: "Ativa", disabled: "Desativada" };
+    async function loadSkills() {
+      const data = await fetch("/api/skills/all").then(r => r.json());
+      const box = document.getElementById("skills-list");
+      const list = data.skills || [];
+      if (!list.length) { box.innerHTML = '<div class="muted">Nenhuma skill importada.</div>'; return; }
+      box.innerHTML = `<table class="table"><thead><tr><th>Nome</th><th>Descrição</th><th>Licença</th><th>Estado</th><th></th></tr></thead><tbody>` +
+        list.map(s => `<tr>
+          <td><b>${esc(s.name)}</b></td>
+          <td>${esc((s.description || "").slice(0, 140))}</td>
+          <td>${esc(s.license || "—")}</td>
+          <td>${s.has_scripts ? '<span class="badge badge-failed">Tem scripts</span> ' : ""}<span class="badge ${s.status === "active" ? "badge-completed" : ""}">${SKILL_STATUS[s.status]}</span></td>
+          <td><button class="btn btn-sm" onclick="skillEdit(${s.id})">Revisar</button>
+              <button class="btn btn-sm" onclick="skillDelete(${s.id})">Remover</button></td></tr>`).join("") + `</tbody></table>`;
+    }
+    document.getElementById("skill-import-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = document.getElementById("skill-url").value.trim();
+      const file = document.getElementById("skill-file").files[0];
+      const text = document.getElementById("skill-text").value.trim();
+      let r;
+      if (file) { const fd = new FormData(); fd.append("file", file); r = await fetch("/api/skills/import", { method: "POST", body: fd }); }
+      else if (url) r = await aiJson("POST", "/api/skills/import", { url });
+      else if (text) r = await aiJson("POST", "/api/skills/import", { text });
+      else { flash("Informe uma URL, um .zip ou cole o SKILL.md.", true); return; }
+      const d = await r.json();
+      if (r.status === 409) { flash("Já existe uma skill com esse nome.", true); return; }
+      if (!r.ok) { flash("Não foi possível importar: " + (d.detail || d.error), true); return; }
+      e.target.reset(); flash("Skill importada. Revise antes de ativar.", false);
+      await loadSkills(); skillEdit(d.skill.id);
+    });
+    function skillScriptsHtml(s) {
+      const run = s.scripts || [];
+      const other = (s.files || []).filter(f => (/\.(py|sh|bash|js|mjs|ts|rb|pl|ps1|bat)$/i.test(f) || f.startsWith("scripts/")) && !run.includes(f));
+      return `<div class="card" style="margin:10px 0;border:1px solid var(--color-accent-2)">
+        <div class="section-title" style="font-size:14px">Scripts desta skill <span id="sk-sandbox" class="badge">verificando sandbox…</span></div>
+        <p class="muted">Scripts de terceiros. <b>Leia o código antes de ativar.</b> Eles só rodam no container <code>skill-runner</code>:
+          sem internet, sem acesso ao acervo nem ao banco, sem pacotes extras (só a biblioteca padrão do Python/sh),
+          como usuário sem privilégios e com limite de tempo (20 s), memória e processos. O modelo só escolhe qual script rodar.</p>
+        ${run.length ? run.map(n => `<details style="margin:6px 0"><summary><code>${esc(n)}</code> — executável no sandbox</summary>
+          <pre style="max-height:260px;overflow:auto;font-size:12px;background:var(--color-surface);padding:8px;border-radius:6px">${esc((s.script_files || {})[n] || "")}</pre></details>`).join("") : '<p class="muted">Nenhum script executável (.py/.sh).</p>'}
+        ${other.length ? `<p class="muted">Sem suporte (não serão executados): ${other.map(f => "<code>" + esc(f) + "</code>").join(", ")}</p>` : ""}
+      </div>`;
+    }
+    async function skillEdit(id) {
+      const s = (await fetch("/api/skills/" + id).then(r => r.json())).skill;
+      const ed = document.getElementById("skill-editor");
+      ed.innerHTML = `<div class="card" style="margin-top:14px">
+        <div class="section-title">Revisar: ${esc(s.name)}</div>
+        ${s.has_scripts ? skillScriptsHtml(s) : ""}
+        <div class="field"><label>Descrição</label><input class="input" id="sk-desc" value="${esc(s.description)}"></div>
+        <div class="field"><label>Instruções enviadas ao modelo (edite à vontade)</label>
+          <textarea class="input" id="sk-body" rows="16" style="font-family:monospace;font-size:12px">${esc(s.body)}</textarea></div>
+        <div class="field"><label>Perfis</label>
+          <label class="chip"><input type="checkbox" class="sk-role" value="admin" ${s.roles.includes("admin") ? "checked" : ""}> admin</label>
+          <label class="chip"><input type="checkbox" class="sk-role" value="editor" ${s.roles.includes("editor") ? "checked" : ""}> editor</label></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" onclick="skillSuggest(${s.id})">Sugerir versão enxuta</button>
+          <button class="btn btn-sm" onclick="skillSave(${s.id}, null)">Salvar</button>
+          ${s.status === "active"
+            ? `<button class="btn btn-sm" onclick="skillSave(${s.id}, 'disabled')">Desativar</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="skillSave(${s.id}, 'active', ${s.has_scripts})">Salvar e ativar</button>`}
+          <button class="btn btn-sm" onclick="document.getElementById('skill-editor').innerHTML=''">Fechar</button>
+        </div></div>`;
+      ed.scrollIntoView({ behavior: "smooth" });
+      const sb = document.getElementById("sk-sandbox");
+      if (sb) fetch("/api/sandbox/status").then(r => r.json()).then(d => {
+        sb.textContent = d.available ? "sandbox ativo" : "sandbox indisponível";
+        sb.className = "badge " + (d.available ? "badge-completed" : "badge-failed");
+      }).catch(() => { sb.textContent = "sandbox indisponível"; });
+    }
+    async function skillSuggest(id) {
+      const d = await aiJson("POST", `/api/skills/${id}/suggest`).then(r => r.json());
+      document.getElementById("sk-body").value = d.body;
+      flash("Sugestão aplicada no campo. Revise e salve.", false);
+    }
+    async function skillSave(id, status, hasScripts) {
+      const body = {
+        description: document.getElementById("sk-desc").value,
+        body: document.getElementById("sk-body").value,
+        roles: [...document.querySelectorAll(".sk-role")].filter(i => i.checked).map(i => i.value),
+      };
+      if (status) body.status = status;
+      if (status === "active" && hasScripts) {
+        if (!confirm("Esta skill executa scripts de terceiros no sandbox.\nVocê leu o código mostrado acima e aceita ativá-la?")) return;
+        body.confirm_scripts = true;
+      }
+      const r = await aiJson("PATCH", `/api/skills/${id}`, body);
+      if (r.status === 409) {
+        const e = (await r.json()).error;
+        flash(e === "sandbox_unavailable" ? "O sandbox (container skill-runner) não está rodando. Suba-o e tente de novo." : "É preciso confirmar a leitura dos scripts.", true);
+        return;
+      }
+      if (!r.ok) { flash("Não foi possível salvar.", true); return; }
+      flash(status === "active" ? "Skill ativada." : "Skill salva.", false);
+      await loadSkills(); skillEdit(id);
+    }
+    async function skillDelete(id) {
+      if (!confirm("Remover esta skill?")) return;
+      await aiJson("DELETE", "/api/skills/" + id);
+      document.getElementById("skill-editor").innerHTML = ""; loadSkills();
     }
 
     // Settings (Admin)

@@ -203,6 +203,143 @@ CREATE INDEX IF NOT EXISTS idx_jobs_video_id ON jobs(video_id);
 CREATE INDEX IF NOT EXISTS idx_job_steps_job_id ON job_steps(job_id, step_order ASC);
 CREATE INDEX IF NOT EXISTS idx_videos_play_path ON videos(play_path);
 CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+
+CREATE TABLE IF NOT EXISTS ai_providers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind TEXT NOT NULL DEFAULT 'local' CHECK(kind IN ('local', 'remote')),
+    api_type TEXT NOT NULL CHECK(api_type IN ('ollama', 'openai_compat')),
+    base_url TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ai_models (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id INTEGER NOT NULL REFERENCES ai_providers(id) ON DELETE CASCADE,
+    model TEXT NOT NULL,
+    label TEXT NOT NULL,
+    roles TEXT NOT NULL DEFAULT 'admin,editor',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    UNIQUE(provider_id, model)
+);
+
+CREATE TABLE IF NOT EXISTS ai_conversations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_conv_user ON ai_conversations(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+    content TEXT NOT NULL,
+    model_id INTEGER,
+    sources TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, id);
+
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS ai_metrics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    user_id INTEGER,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    model_id INTEGER,
+    model TEXT,
+    conversation_id INTEGER,
+    total_ms INTEGER,
+    ttft_ms INTEGER,
+    prompt_tokens INTEGER,
+    completion_tokens INTEGER,
+    tokens_per_sec REAL,
+    estimated INTEGER NOT NULL DEFAULT 0,
+    calls INTEGER NOT NULL DEFAULT 0,
+    queue_busy INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_ai_metrics_created ON ai_metrics(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_skills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    license TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'paste',
+    source_url TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    original_body TEXT NOT NULL,
+    has_scripts INTEGER NOT NULL DEFAULT 0,
+    files TEXT NOT NULL DEFAULT '[]',
+    script_files TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','disabled')),
+    roles TEXT NOT NULL DEFAULT 'admin,editor',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_recipes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '{}',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_recipes_owner ON ai_recipes(owner_id);
+
+CREATE TABLE IF NOT EXISTS ai_recipe_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id INTEGER NOT NULL REFERENCES ai_recipes(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '{}',
+    note TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    UNIQUE(recipe_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS ai_recipe_shares (
+    recipe_id INTEGER NOT NULL REFERENCES ai_recipes(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    access TEXT NOT NULL DEFAULT 'use' CHECK(access IN ('use','edit')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (recipe_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_recipe_shares_user ON ai_recipe_shares(user_id);
+CREATE TABLE IF NOT EXISTS ai_edit_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    recipe_id INTEGER REFERENCES ai_recipes(id) ON DELETE SET NULL,
+    recipe_version INTEGER,
+    recipe_name TEXT NOT NULL DEFAULT '',
+    instruction TEXT NOT NULL DEFAULT '',
+    model_id INTEGER,
+    plan_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed' CHECK(status IN ('proposed','approved','discarded')),
+    job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+    output_path TEXT,
+    created_at TEXT NOT NULL,
+    approved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ai_edit_plans_user ON ai_edit_plans(user_id, id);
 """
 
 
@@ -210,6 +347,9 @@ def init_db(db_path: str | None = None) -> None:
     conn = get_db(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
+        if "script_files" not in cols:        # bancos criados antes do passo 8
+            conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -535,6 +675,446 @@ def set_setting(key: str, value: str, db_path: str | None = None) -> None:
         conn.close()
 
 
+# ── AI providers & models ─────────────────────────────────────────────────────
+
+AI_API_TYPES = ("ollama", "openai_compat")   # remotos (Claude/OpenAI/Gemini) entram depois
+AI_ROLES = ("admin", "editor")
+
+
+def _provider_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["enabled"] = bool(d["enabled"])
+    return d
+
+
+def _model_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["enabled"] = bool(d["enabled"])
+    d["is_default"] = bool(d["is_default"])
+    d["roles"] = [r for r in (d.get("roles") or "").split(",") if r]
+    return d
+
+
+def _clean_roles(roles) -> str:
+    if isinstance(roles, str):
+        roles = roles.split(",")
+    clean = [r.strip() for r in (roles or []) if r.strip() in AI_ROLES]
+    return ",".join(dict.fromkeys(clean))
+
+
+def create_ai_provider(name: str, api_type: str, base_url: str, kind: str = "local",
+                       db_path: str | None = None) -> dict:
+    if api_type not in AI_API_TYPES:
+        raise ValueError("api_type inválido")
+    if kind not in ("local", "remote"):
+        raise ValueError("kind inválido")
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_providers (name, kind, api_type, base_url, enabled, created_at) "
+            "VALUES (?, ?, ?, ?, 1, ?)",
+            (name.strip(), kind, api_type, base_url.strip().rstrip("/"), utc_now()),
+        )
+        row = conn.execute("SELECT * FROM ai_providers WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _provider_dict(row)
+    finally:
+        conn.close()
+
+
+def get_ai_provider(provider_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM ai_providers WHERE id = ?", (provider_id,)).fetchone()
+        return _provider_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_ai_providers(db_path: str | None = None) -> list[dict]:
+    """Provedores com seus modelos aninhados (visão do admin)."""
+    conn = get_db(db_path)
+    try:
+        out = []
+        for p in conn.execute("SELECT * FROM ai_providers ORDER BY id").fetchall():
+            d = _provider_dict(p)
+            d["models"] = [
+                _model_dict(m) for m in conn.execute(
+                    "SELECT * FROM ai_models WHERE provider_id = ? ORDER BY id", (p["id"],)
+                ).fetchall()
+            ]
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def update_ai_provider(provider_id: int, name: str | None = None, base_url: str | None = None,
+                       enabled: bool | None = None, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        sets, args = [], []
+        if name is not None:
+            sets.append("name = ?"); args.append(name.strip())
+        if base_url is not None:
+            sets.append("base_url = ?"); args.append(base_url.strip().rstrip("/"))
+        if enabled is not None:
+            sets.append("enabled = ?"); args.append(1 if enabled else 0)
+        if sets:
+            conn.execute(f"UPDATE ai_providers SET {', '.join(sets)} WHERE id = ?", (*args, provider_id))
+        row = conn.execute("SELECT * FROM ai_providers WHERE id = ?", (provider_id,)).fetchone()
+        return _provider_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def delete_ai_provider(provider_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM ai_providers WHERE id = ?", (provider_id,))
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def add_ai_model(provider_id: int, model: str, label: str | None = None,
+                 roles=("admin", "editor"), is_default: bool = False,
+                 db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        if is_default:
+            conn.execute("UPDATE ai_models SET is_default = 0")
+        has_any = conn.execute("SELECT 1 FROM ai_models LIMIT 1").fetchone()
+        cur = conn.execute(
+            "INSERT INTO ai_models (provider_id, model, label, roles, is_default, enabled, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?)",
+            (provider_id, model.strip(), (label or model).strip(), _clean_roles(roles),
+             1 if (is_default or not has_any) else 0, utc_now()),
+        )
+        return _model_dict(conn.execute("SELECT * FROM ai_models WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
+        conn.close()
+
+
+def get_ai_model(model_id: int, db_path: str | None = None) -> dict | None:
+    """Modelo + dados do provedor (prefixo `provider_`), para executar uma chamada."""
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            """SELECT m.*, p.name AS provider_name, p.kind AS provider_kind,
+                      p.api_type AS provider_api_type, p.base_url AS provider_base_url,
+                      p.enabled AS provider_enabled
+               FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id WHERE m.id = ?""",
+            (model_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = _model_dict(row)
+        d["provider_enabled"] = bool(row["provider_enabled"])
+        return d
+    finally:
+        conn.close()
+
+
+def update_ai_model(model_id: int, label: str | None = None, roles=None,
+                    is_default: bool | None = None, enabled: bool | None = None,
+                    db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        sets, args = [], []
+        if label is not None:
+            sets.append("label = ?"); args.append(label.strip())
+        if roles is not None:
+            sets.append("roles = ?"); args.append(_clean_roles(roles))
+        if enabled is not None:
+            sets.append("enabled = ?"); args.append(1 if enabled else 0)
+        if is_default:
+            conn.execute("UPDATE ai_models SET is_default = 0")
+            sets.append("is_default = 1")
+        elif is_default is False:
+            sets.append("is_default = 0")
+        if sets:
+            conn.execute(f"UPDATE ai_models SET {', '.join(sets)} WHERE id = ?", (*args, model_id))
+        row = conn.execute("SELECT * FROM ai_models WHERE id = ?", (model_id,)).fetchone()
+        return _model_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def delete_ai_model(model_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM ai_models WHERE id = ?", (model_id,)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_ai_models_for_role(role: str, db_path: str | None = None) -> list[dict]:
+    """Modelos que um perfil pode usar (modelo e provedor ativos). Padrão primeiro."""
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            """SELECT m.id, m.model, m.label, m.roles, m.is_default,
+                      p.name AS provider, p.kind
+               FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+               WHERE m.enabled = 1 AND p.enabled = 1
+               ORDER BY m.is_default DESC, p.id, m.id"""
+        ).fetchall()
+        out = []
+        for r in rows:
+            roles = [x for x in r["roles"].split(",") if x]
+            if role in roles:
+                out.append({"id": r["id"], "model": r["model"], "label": r["label"],
+                            "provider": r["provider"], "kind": r["kind"],
+                            "is_default": bool(r["is_default"])})
+        return out
+    finally:
+        conn.close()
+
+
+def ensure_default_ai_provider(base_url: str, default_model: str = "",
+                               db_path: str | None = None) -> None:
+    """Primeira subida: aponta para o Ollama do compose (só se não houver provedor)."""
+    if not base_url:
+        return
+    conn = get_db(db_path)
+    try:
+        if conn.execute("SELECT 1 FROM ai_providers LIMIT 1").fetchone():
+            return
+    finally:
+        conn.close()
+    prov = create_ai_provider("Ollama (local)", "ollama", base_url, "local", db_path)
+    if default_model:
+        add_ai_model(prov["id"], default_model, default_model, is_default=True, db_path=db_path)
+
+
+# ── AI conversations (isoladas por usuário) ───────────────────────────────────
+# Toda leitura exige o user_id: a conversa de outro usuário simplesmente "não existe".
+
+def create_ai_conversation(user_id: int, title: str, db_path: str | None = None) -> dict:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_conversations (user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (user_id, title.strip()[:120] or "Conversa", now, now),
+        )
+        return dict(conn.execute("SELECT * FROM ai_conversations WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
+        conn.close()
+
+
+def list_ai_conversations(user_id: int, limit: int = 50, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT * FROM ai_conversations WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (user_id, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_ai_conversation(conv_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    """Conversa com mensagens; None se não existir OU não for do usuário."""
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM ai_conversations WHERE id = ? AND user_id = ?", (conv_id, user_id)
+        ).fetchone()
+        if not row:
+            return None
+        conv = dict(row)
+        msgs = []
+        for m in conn.execute(
+            "SELECT * FROM ai_messages WHERE conversation_id = ? ORDER BY id", (conv_id,)
+        ).fetchall():
+            d = dict(m)
+            d["sources"] = json.loads(d["sources"]) if d.get("sources") else []
+            msgs.append(d)
+        conv["messages"] = msgs
+        return conv
+    finally:
+        conn.close()
+
+
+def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None = None,
+                   sources: list | None = None, db_path: str | None = None) -> None:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO ai_messages (conversation_id, role, content, model_id, sources, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (conv_id, role, content, model_id, json.dumps(sources) if sources else None, now),
+        )
+        conn.execute("UPDATE ai_conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
+    finally:
+        conn.close()
+
+
+USER_PREF_KEYS = ("debug",)     # preferências aceitas (valores "0"/"1")
+
+
+def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
+        saved = {r["key"]: r["value"] for r in rows}
+        return {"debug": saved.get("debug") == "1"}
+    finally:
+        conn.close()
+
+
+def set_user_pref(user_id: int, key: str, value: bool, db_path: str | None = None) -> None:
+    if key not in USER_PREF_KEYS:
+        raise ValueError("invalid pref")
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+            (user_id, key, "1" if value else "0"),
+        )
+    finally:
+        conn.close()
+
+
+_METRIC_COLS = ("user_id", "kind", "status", "model_id", "model", "conversation_id", "total_ms", "ttft_ms",
+                "prompt_tokens", "completion_tokens", "tokens_per_sec", "estimated", "calls", "queue_busy")
+
+
+def add_ai_metric(m: dict, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            f"INSERT INTO ai_metrics (created_at, {', '.join(_METRIC_COLS)}) "
+            f"VALUES (?, {', '.join('?' * len(_METRIC_COLS))})",
+            (utc_now(), *[(m.get(c) or 0) if c in ("estimated", "calls", "queue_busy") else m.get(c) for c in _METRIC_COLS]),
+        )
+    finally:
+        conn.close()
+
+
+def list_ai_metrics(limit: int = 200, since: str | None = None, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        where, args = ("WHERE created_at >= ?", [since]) if since else ("", [])
+        rows = conn.execute(
+            f"SELECT * FROM ai_metrics {where} ORDER BY id DESC LIMIT ?", (*args, max(1, min(limit, 5000)))
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def delete_ai_conversation(conv_id: int, user_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?", (conv_id, user_id))
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+# ── AI skills (instruções importadas; execução em shared/skills.py) ───────────
+
+def _skill_dict(row: sqlite3.Row, full: bool = False) -> dict:
+    d = dict(row)
+    d["has_scripts"] = bool(d["has_scripts"])
+    d["files"] = json.loads(d.get("files") or "[]")
+    scripts = json.loads(d.get("script_files") or "{}")
+    d["scripts"] = sorted(scripts)               # nomes dos scripts executáveis no sandbox
+    if full:
+        d["script_files"] = scripts              # conteúdo: só no detalhe (revisão do admin)
+    else:
+        d.pop("script_files", None)
+    d["roles"] = [r for r in (d.get("roles") or "").split(",") if r]
+    if not full:
+        d.pop("original_body", None)
+    return d
+
+
+def create_ai_skill(name: str, description: str, body: str, license: str = "", source: str = "paste",
+                    source_url: str = "", has_scripts: bool = False, files: list | None = None,
+                    script_files: dict | None = None, db_path: str | None = None) -> dict:
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_skills (name, description, license, source, source_url, body, original_body, "
+            "has_scripts, files, script_files, status, roles, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'admin,editor', ?, ?)",
+            (name, description, license, source, source_url, body, body, int(has_scripts),
+             json.dumps(files or []), json.dumps(script_files or {}), now, now),
+        )
+        row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _skill_dict(row, full=True)
+    finally:
+        conn.close()
+
+
+def get_ai_skill(skill_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (skill_id,)).fetchone()
+        return _skill_dict(row, full=True) if row else None
+    finally:
+        conn.close()
+
+
+def list_ai_skills(role: str | None = None, db_path: str | None = None) -> list[dict]:
+    """Sem `role`: todas (admin). Com `role`: só as ativas liberadas para o perfil."""
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM ai_skills ORDER BY name").fetchall()
+        out = [_skill_dict(r) for r in rows]
+        if role is not None:
+            out = [s for s in out if s["status"] == "active" and role in s["roles"]]
+        return out
+    finally:
+        conn.close()
+
+
+def update_ai_skill(skill_id: int, description: str | None = None, body: str | None = None,
+                    roles=None, status: str | None = None, db_path: str | None = None) -> dict | None:
+    sets, args = [], []
+    if description is not None:
+        sets.append("description = ?"); args.append(description)
+    if body is not None:
+        sets.append("body = ?"); args.append(body)
+    if roles is not None:
+        sets.append("roles = ?"); args.append(_clean_roles(roles))
+    if status is not None:
+        sets.append("status = ?"); args.append(status)
+    conn = get_db(db_path)
+    try:
+        if sets:
+            sets.append("updated_at = ?"); args.append(utc_now())
+            conn.execute(f"UPDATE ai_skills SET {', '.join(sets)} WHERE id = ?", (*args, skill_id))
+        row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (skill_id,)).fetchone()
+        return _skill_dict(row, full=True) if row else None
+    finally:
+        conn.close()
+
+
+def delete_ai_skill(skill_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM ai_skills WHERE id = ?", (skill_id,)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def count_running_jobs(db_path: str | None = None) -> int:
+    """Jobs de indexação em andamento (usado para avisar que a IA local pode ficar lenta)."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM jobs WHERE status = 'running'").fetchone()[0]
+    finally:
+        conn.close()
+
+
 # ── Videos catalog ────────────────────────────────────────────────────────────
 
 def upsert_video(
@@ -644,6 +1224,8 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
 def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
     """Build ordered (step_type, label) pairs from job options."""
     steps: list[tuple[str, str]] = []
+    if options.get("edit_plan_id"):   # job de edição aprovado: uma única etapa, nada de reindexar
+        return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
     primary_lang = options.get("primary_lang", "pt-BR")
     extra_langs = [
         l for l in options.get("extra_langs", [])
@@ -1231,3 +1813,305 @@ def complete_upload_record(
     finally:
         conn.close()
     return get_upload(upload_id, db_path=db_path)
+
+
+# ── Receitas (pedidos de edição reutilizáveis) ────────────────────────────────
+
+def _recipe_dict(row, access: str = "owner") -> dict:
+    d = dict(row)
+    d["content"] = json.loads(d.get("content") or "{}")
+    d["access"] = access
+    return d
+
+
+def _recipe_access(conn, recipe_id: int, user_id: int) -> tuple[sqlite3.Row | None, str | None]:
+    """(linha, acesso) do usuário: 'owner' | 'edit' | 'use' | None. Não existe 'admin vê tudo': isolamento por usuário."""
+    row = conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (recipe_id,)).fetchone()
+    if not row:
+        return None, None
+    if row["owner_id"] == user_id:
+        return row, "owner"
+    sh = conn.execute("SELECT access FROM ai_recipe_shares WHERE recipe_id = ? AND user_id = ?",
+                      (recipe_id, user_id)).fetchone()
+    return (row, sh["access"]) if sh else (row, None)
+
+
+def _snapshot(conn, recipe_id: int, version: int, name: str, description: str, content: dict,
+              note: str, user_id: int | None) -> None:
+    conn.execute(
+        "INSERT INTO ai_recipe_versions (recipe_id, version, name, description, content, note, created_by, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (recipe_id, version, name, description, json.dumps(content, ensure_ascii=False), note, user_id, utc_now()),
+    )
+
+
+def create_ai_recipe(owner_id: int, name: str, description: str = "", content: dict | None = None,
+                     note: str = "", db_path: str | None = None) -> dict:
+    now = utc_now()
+    content = content or {}
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_recipes (owner_id, name, description, content, version, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (owner_id, name, description, json.dumps(content, ensure_ascii=False), now, now),
+        )
+        _snapshot(conn, cur.lastrowid, 1, name, description, content, note, owner_id)
+        row = conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _recipe_dict(row)
+    finally:
+        conn.close()
+
+
+def get_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    """None se não existe OU se o usuário não tem acesso (o chamador responde 404 nos dois casos)."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or not access:
+            return None
+        d = _recipe_dict(row, access)
+        d["owner_name"] = (get_user_by_id(row["owner_id"], db_path) or {}).get("name", "")
+        return d
+    finally:
+        conn.close()
+
+
+def list_ai_recipes(user_id: int, db_path: str | None = None) -> list[dict]:
+    """Minhas receitas + as compartilhadas comigo."""
+    conn = get_db(db_path)
+    try:
+        mine = conn.execute("SELECT * FROM ai_recipes WHERE owner_id = ? ORDER BY name COLLATE NOCASE",
+                            (user_id,)).fetchall()
+        shared = conn.execute(
+            "SELECT r.*, s.access AS _access, u.name AS owner_name FROM ai_recipes r "
+            "JOIN ai_recipe_shares s ON s.recipe_id = r.id AND s.user_id = ? "
+            "JOIN users u ON u.id = r.owner_id ORDER BY r.name COLLATE NOCASE", (user_id,)).fetchall()
+        out = [_recipe_dict(r) for r in mine]
+        for r in shared:
+            d = _recipe_dict(r, r["_access"])
+            d.pop("_access", None)
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def update_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, description: str | None = None,
+                     content: dict | None = None, note: str = "", db_path: str | None = None) -> dict | None:
+    """Dono ou quem tem 'edit'. Cada alteração real grava uma nova versão. None = sem permissão/inexistente."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access not in ("owner", "edit"):
+            return None
+        new_name = row["name"] if name is None else name
+        new_desc = row["description"] if description is None else description
+        old_content = json.loads(row["content"] or "{}")
+        new_content = old_content if content is None else content
+        if (new_name, new_desc, new_content) != (row["name"], row["description"], old_content):
+            version = row["version"] + 1
+            conn.execute(
+                "UPDATE ai_recipes SET name = ?, description = ?, content = ?, version = ?, updated_at = ? WHERE id = ?",
+                (new_name, new_desc, json.dumps(new_content, ensure_ascii=False), version, utc_now(), recipe_id))
+            _snapshot(conn, recipe_id, version, new_name, new_desc, new_content, note, user_id)
+        return _recipe_dict(conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (recipe_id,)).fetchone(), access)
+    finally:
+        conn.close()
+
+
+def delete_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> bool:
+    """Só o dono."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM ai_recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_ai_recipe_versions(recipe_id: int, user_id: int, db_path: str | None = None) -> list[dict] | None:
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or not access:
+            return None
+        rows = conn.execute(
+            "SELECT v.*, u.name AS author FROM ai_recipe_versions v LEFT JOIN users u ON u.id = v.created_by "
+            "WHERE v.recipe_id = ? ORDER BY v.version DESC", (recipe_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["content"] = json.loads(d["content"] or "{}")
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def restore_ai_recipe_version(recipe_id: int, user_id: int, version: int, db_path: str | None = None) -> dict | None:
+    """Volta ao conteúdo de uma versão antiga criando uma versão NOVA (o histórico nunca é reescrito)."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access not in ("owner", "edit"):
+            return None
+        v = conn.execute("SELECT * FROM ai_recipe_versions WHERE recipe_id = ? AND version = ?",
+                         (recipe_id, version)).fetchone()
+        if not v:
+            return None
+    finally:
+        conn.close()
+    return update_ai_recipe(recipe_id, user_id, name=v["name"], description=v["description"],
+                            content=json.loads(v["content"] or "{}"), note=f"restaurada da v{version}", db_path=db_path)
+
+
+def duplicate_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, db_path: str | None = None) -> dict | None:
+    """Qualquer um com acesso copia; a cópia é do usuário (sem compartilhamentos, versão 1)."""
+    src = get_ai_recipe(recipe_id, user_id, db_path)
+    if not src:
+        return None
+    return create_ai_recipe(user_id, name or f"{src['name']} (cópia)", src["description"], src["content"],
+                            note=f"cópia de #{recipe_id} v{src['version']}", db_path=db_path)
+
+
+def get_ai_recipe_shares(recipe_id: int, user_id: int, db_path: str | None = None) -> list[dict] | None:
+    """Só o dono vê/gerencia quem tem acesso."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access != "owner":
+            return None
+        rows = conn.execute(
+            "SELECT s.user_id, s.access, u.name, u.email FROM ai_recipe_shares s JOIN users u ON u.id = s.user_id "
+            "WHERE s.recipe_id = ? ORDER BY u.name", (recipe_id,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def set_ai_recipe_shares(recipe_id: int, user_id: int, shares: list[dict], db_path: str | None = None) -> list[dict] | None:
+    """Substitui a lista de compartilhamentos (só o dono). Ignora o próprio dono e usuários inexistentes/inativos."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access != "owner":
+            return None
+        wanted = {}
+        for s in shares:
+            uid = int(s.get("user_id") or 0)
+            acc = s.get("access") if s.get("access") in ("use", "edit") else "use"
+            if uid and uid != user_id:
+                wanted[uid] = acc
+        valid = {r["id"] for r in conn.execute("SELECT id FROM users WHERE active = 1").fetchall()}
+        conn.execute("DELETE FROM ai_recipe_shares WHERE recipe_id = ?", (recipe_id,))
+        now = utc_now()
+        for uid, acc in wanted.items():
+            if uid in valid:
+                conn.execute("INSERT INTO ai_recipe_shares (recipe_id, user_id, access, created_at) VALUES (?, ?, ?, ?)",
+                             (recipe_id, uid, acc, now))
+    finally:
+        conn.close()
+    return get_ai_recipe_shares(recipe_id, user_id, db_path)
+
+
+# ── Planos de edição (plano → aprovação → fila) ──────────────────────────────
+
+_EDIT_SELECT = (
+    "SELECT p.*, v.name AS video_name, v.duration AS video_duration, "
+    "j.status AS job_status, j.progress_pct AS job_progress, j.error_message AS job_error "
+    "FROM ai_edit_plans p JOIN videos v ON v.id = p.video_id LEFT JOIN jobs j ON j.id = p.job_id "
+)
+
+
+def _edit_dict(row) -> dict:
+    d = dict(row)
+    d["plan"] = json.loads(d.pop("plan_json"))
+    return d
+
+
+def create_edit_plan(user_id: int, video_id: int, plan: dict, instruction: str = "", recipe: dict | None = None,
+                     model_id: int | None = None, db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_edit_plans (user_id, video_id, recipe_id, recipe_version, recipe_name, instruction, "
+            "model_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, video_id, recipe["id"] if recipe else None, recipe["version"] if recipe else None,
+             recipe["name"] if recipe else "", instruction, model_id, json.dumps(plan, ensure_ascii=False), utc_now()))
+        pid = cur.lastrowid
+    finally:
+        conn.close()
+    return get_edit_plan(pid, user_id, db_path=db_path)
+
+
+def get_edit_plan(plan_id: int, user_id: int | None, db_path: str | None = None) -> dict | None:
+    """`user_id=None` só para o worker; a API sempre passa o usuário (plano alheio = None)."""
+    conn = get_db(db_path)
+    try:
+        sql, args = _EDIT_SELECT + "WHERE p.id = ?", [plan_id]
+        if user_id is not None:
+            sql += " AND p.user_id = ?"; args.append(user_id)
+        row = conn.execute(sql, args).fetchone()
+        return _edit_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_edit_plans(user_id: int, limit: int = 50, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(_EDIT_SELECT + "WHERE p.user_id = ? AND p.status != 'discarded' ORDER BY p.id DESC LIMIT ?",
+                            (user_id, limit)).fetchall()
+        return [_edit_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def approve_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    """proposed -> approved e cria o job na fila. Só o dono; só uma vez (aprovar de novo devolve None)."""
+    conn = get_db(db_path)
+    try:
+        n = conn.execute("UPDATE ai_edit_plans SET status = 'approved', approved_at = ? "
+                         "WHERE id = ? AND user_id = ? AND status = 'proposed'", (utc_now(), plan_id, user_id)).rowcount
+    finally:
+        conn.close()
+    if not n:
+        return None
+    plan = get_edit_plan(plan_id, user_id, db_path=db_path)
+    try:
+        job = create_job(video_id=plan["video_id"], created_by=user_id, options={"edit_plan_id": plan_id},
+                         priority=5, db_path=db_path)
+    except Exception:
+        conn = get_db(db_path)
+        try:
+            conn.execute("UPDATE ai_edit_plans SET status = 'proposed', approved_at = NULL WHERE id = ?", (plan_id,))
+        finally:
+            conn.close()
+        raise
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE ai_edit_plans SET job_id = ? WHERE id = ?", (job["id"], plan_id))
+    finally:
+        conn.close()
+    return get_edit_plan(plan_id, user_id, db_path=db_path)
+
+
+def set_edit_output(plan_id: int, output_path: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE ai_edit_plans SET output_path = ? WHERE id = ?", (output_path, plan_id))
+    finally:
+        conn.close()
+
+
+def delete_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> tuple[bool, str | None]:
+    """(removido, caminho do arquivo a apagar). Recusa enquanto o job está na fila/rodando."""
+    plan = get_edit_plan(plan_id, user_id, db_path=db_path)
+    if not plan or plan.get("job_status") in ("queued", "running", "paused", "canceling"):
+        return False, None
+    conn = get_db(db_path)
+    try:
+        conn.execute("DELETE FROM ai_edit_plans WHERE id = ? AND user_id = ?", (plan_id, user_id))
+    finally:
+        conn.close()
+    return True, plan.get("output_path")

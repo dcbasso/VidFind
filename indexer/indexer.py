@@ -52,6 +52,8 @@ from shared.db import (
     upsert_video,
     create_job,
     get_video_by_path,
+    get_edit_plan,
+    set_edit_output,
 )
 
 VIDEOS_PATH            = os.environ.get("VIDEOS_PATH", "/videos")
@@ -547,6 +549,94 @@ def run_transcode_step(job: dict, step: dict, res_token: str, worker_id: str) ->
     return str(out_path)
 
 
+# ── Edição por plano aprovado ────────────────────────────────────────────────
+
+def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None:
+    """Executa um plano de edição JÁ APROVADO. O comando ffmpeg é montado por shared.edits a partir
+    de um catálogo fechado; nada do que o modelo escreveu vira linha de comando. O original não é tocado."""
+    from shared import edits
+
+    row = get_edit_plan(int(plan_id_s), None)
+    if not row or row["status"] != "approved":
+        raise RuntimeError("plano de edição não aprovado")
+    raw = job["raw_path"]
+    src = raw if Path(raw).exists() else (job.get("play_path") or raw)
+    if not Path(src).exists():
+        raise RuntimeError("vídeo de origem não encontrado")
+    duration = job.get("duration") or get_video_duration(src) or 0.0
+    plan = edits.validate_plan(row["plan"], duration)     # revalida: a duração pode ter mudado desde o plano
+    segments = edits.base_segments(plan, duration)
+    audio = has_audio_stream(src)
+
+    out_dir = Path(VIDEOS_PATH) / ".edits" / str(row["id"])     # pasta oculta: o scanner não reindexa
+    out_dir.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(src).stem).strip("_")[:60] or "video"
+    out_path = out_dir / f"{slug}_edit.mp4"
+    if out_path.exists() and out_path.stat().st_size > 0:        # retomada: já ficou pronto
+        set_edit_output(row["id"], str(out_path))
+        update_step(step["id"], status="completed", progress_pct=100.0)
+        return
+    tmp_path = out_path.with_suffix(".tmp.mp4")
+
+    sil = edits.op_of(plan, "remove_silence")
+    if sil and audio:
+        update_step(step["id"], progress_pct=3.0)
+        r = subprocess.run(["ffmpeg", "-nostats", "-vn", "-i", src, "-af",
+                            f"silencedetect=noise={sil['threshold_db']}dB:d={sil['min_silence']}", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=3600)
+        segments = edits.drop_silences(segments, edits.parse_silences(r.stderr))
+    total = sum(e - s for s, e in segments)
+    if total < edits.MIN_SEGMENT:
+        raise RuntimeError("nada sobrou depois de remover os silêncios")
+
+    srt_file = None
+    if edits.op_of(plan, "burn_subtitles"):
+        cues = None
+        for cand in (job.get("play_path"), raw):
+            if cand:
+                dest = _srt_dest_for_video(cand, "", is_primary=True)
+                if dest.exists():
+                    cues = parse_srt(dest.read_text(encoding="utf-8", errors="replace"))
+                    break
+        if not cues:
+            raise RuntimeError("o vídeo não tem legenda para gravar na imagem")
+        srt_file = out_dir / "sub.srt"
+        srt_file.write_text(edits.cues_to_srt(edits.remap_cues(cues, segments)), encoding="utf-8")
+
+    vert = edits.op_of(plan, "vertical")
+    cmd = edits.build_ffmpeg(src, str(tmp_path), segments, audio, vert["mode"] if vert else None,
+                             str(srt_file) if srt_file else None)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    last = 0.0
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            now = time.monotonic()
+            if now - last >= 1.5:
+                check_interrupt(job["id"])
+                update_heartbeat(job["id"], worker_id)
+                last = now
+            if line.startswith("out_time_us="):
+                try:
+                    pct = min(99.0, max(5.0, int(line.split("=", 1)[1]) / 1_000_000.0 / total * 100.0))
+                    update_step(step["id"], progress_pct=pct)
+                except ValueError:
+                    pass
+        rc = proc.wait()
+        if rc != 0 or not tmp_path.exists():
+            raise RuntimeError(f"ffmpeg falhou na edição (rc={rc})")
+        os.replace(tmp_path, out_path)
+    except BaseException:
+        proc.kill()
+        tmp_path.unlink(missing_ok=True)
+        raise
+    finally:
+        if srt_file:
+            srt_file.unlink(missing_ok=True)
+    set_edit_output(row["id"], str(out_path))
+    update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"output": str(out_path)})
+
+
 # ── Whisper & Translation ────────────────────────────────────────────────────
 
 def _srt_dest_for_video(video_path: str, lang: str, is_primary: bool) -> Path:
@@ -992,6 +1082,8 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
                 run_translate_sub_step(job, step, arg, sub_index, worker_id)
             elif kind == "scenes":
                 run_scenes_step(job, step, arg, vis_index, worker_id)
+            elif kind == "edit":
+                run_edit_step(job, step, arg, worker_id)
             elif kind == "translate_scenes":
                 run_translate_scenes_step(job, step, arg, vis_index, worker_id)
             else:

@@ -186,7 +186,7 @@ legendas/cenas/vídeos, clicável → diálogo **Dados do sistema**) e o `.theme
 (botão + `.theme-pop`, popover de 4 temas com swatches).
 
 ### `.sidebar` — Navegação vertical redimensionável
-Substitui as antigas abas horizontais. Contém `.nav-item` (Busca geral/Legendas/Cenas/Vídeos,
+Substitui as antigas abas horizontais. Contém `.nav-item` (Busca geral/Legendas/Cenas/Vídeos/Perguntar/Receitas,
 ícone + label + contador), divisória e o bloco **ATALHOS**.
 - Largura inicial `216px`, min `160px`, max `420px`; arrastada via `.resize-handle`,
   persistida em `localStorage["sidebar-w"]`. Inicializada por `initResize()` (IIFE).
@@ -265,6 +265,12 @@ footer (48px)
 | `GET` | `/api/search?q=&folder=&limit=` | Aba Legendas |
 | `GET` | `/api/search/scenes?q=&folder=&limit=` | Aba Cenas |
 | `GET` | `/api/videos` | Aba Vídeos |
+| `GET` | `/api/ai/models` | Aba Perguntar: seletor de modelo (badge Local/Remoto) |
+| `POST` | `/api/ask` | Aba Perguntar: resposta em SSE (`meta`/`sources`/`token`/`done`/`error`) com citações `[n]` clicáveis para `/video?path=&t=` |
+| `POST` | `/api/ask` com `agent:true` | Modo agente (checkbox na aba Perguntar): evento `tool` mostra cada consulta feita |
+| `GET/DELETE` | `/api/ai/conversations[/<id>]` | Aba Perguntar: histórico por usuário |
+| `POST` | `/api/edits/plan`, `/api/edits/<id>/approve` | Receitas → "Aplicar a um vídeo": mostra o plano proposto, só enfileira ao aprovar; "Minhas edições" (`GET /api/edits`, atualiza sozinha enquanto há job ativo) com Assistir/Baixar (`/api/edits/<id>/download`) |
+| `GET/POST/PATCH/DELETE` | `/api/recipes[/<id>]` | Aba Receitas (tecla `6`): lista (minhas + compartilhadas), editor com 7 campos, versões (`/versions`, `/restore/<v>`), cópia (`/duplicate`), compartilhar (`/shares`, `/people`), Markdown (`?format=md`) |
 | `GET` | `/api/transcript?video_path=` | Modal de legenda (index), aba Legenda (video.html) |
 | `GET` | `/api/scenes?video_path=` | Aba Cenas (video.html) |
 | `GET` | `/api/subtitle?video_path=` | Download SRT |
@@ -282,9 +288,9 @@ Todo estado vive em variáveis module-level no `<script>`:
 
 | Variável | Tipo | Descrição |
 |----------|------|-----------|
-| `activeTab` | string | Aba ativa (`geral`/`legendas`/`cenas`/`videos`; padrão `geral`) |
+| `activeTab` | string | Aba ativa (`geral`/`legendas`/`cenas`/`videos`/`perguntar`/`receitas`; padrão `geral`) |
 | `searchMode` | string | `hybrid`/`keyword`/`semantic`, `<select id=mode-select>`, persistido em `localStorage["vf-search-mode"]` |
-| `folderByTab` | object | Pasta ativa por aba `{ geral, legendas, cenas, videos }` |
+| `folderByTab` | object | Pasta ativa por aba `{ geral, legendas, cenas, videos, perguntar, receitas }` |
 | `foldersCaptions` | array | Pastas de `/api/folders` (Legendas/Cenas) |
 | `allVideos` | array | Cache de todos os vídeos (filtro client-side) |
 | `videosLoaded` | bool | Lazy load da aba Vídeos |
