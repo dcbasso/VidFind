@@ -25,10 +25,10 @@
       .filter(Boolean).join(" · ");
   }
   const PURPOSES = {
-    watch: { codec: "h264", height: 1080, quality: "balanced" },
-    phone: { codec: "h264", height: 720, quality: "economy" },
-    archive: { codec: "h265", height: 1080, quality: "balanced" },
-    deliver: { codec: "h265", height: 2160, quality: "high" },
+    watch: { codec: "h264", height: 1080, quality: "balanced", device: "auto" },
+    phone: { codec: "h264", height: 720, quality: "economy", device: "auto" },
+    archive: { codec: "h265", height: 1080, quality: "balanced", device: "cpu" },      // a GPU geraria arquivo maior
+    deliver: { codec: "h265", height: 2160, quality: "high", device: "auto" },
   };
 
   /* Seletor. `selected()` devolve os ids; a última escolha fica no navegador.
@@ -113,10 +113,10 @@
           if (p) {
             const auto = Object.keys(PURPOSES).map((x) => t("conv.p." + x));
             if (!$("name").value || auto.includes($("name").value)) $("name").value = t("conv.p." + k);
-            ["codec", "height", "quality"].forEach((x) => { $(x).value = p[x]; });
+            ["codec", "height", "quality", "device"].forEach((x) => { $(x).value = p[x]; });
             $("crf").value = "";
           }
-        } else if (["codec", "height", "quality"].includes(e.target.id.slice(3))) {
+        } else if (["codec", "height", "quality", "device"].includes(e.target.id.slice(3))) {
           const custom = f.querySelector('[name="cv-purpose"][value="custom"]');
           if (custom) custom.checked = true;
         }

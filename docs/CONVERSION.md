@@ -45,7 +45,8 @@ Cada conversão registra onde rodou, quanto levou e o tamanho (fila do Admin e m
 ## Criar um perfil
 
 Em **Perfil > Perfis de conversão**, "Para que é este vídeo?" preenche formato, resolução e qualidade: assistir no
-navegador, celular, guardar ocupando pouco ou entregar em 4K. Qualquer ajuste manual vira "Personalizado".
+navegador, celular, guardar ocupando pouco ou entregar em 4K. "Guardar ocupando pouco" pede a CPU, que gera o menor
+arquivo. Qualquer ajuste manual vira "Personalizado".
 
 ## Arquivos
 
