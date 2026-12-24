@@ -8,6 +8,7 @@ import http.cookiejar
 import ipaddress
 import os
 import re
+import socket
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -52,6 +53,16 @@ def clean_url(raw) -> str:
             or host.endswith((".local", ".localhost", ".internal", ".lan", ".home", ".arpa")):
         raise DownloadError("url_not_allowed")
     return url
+
+
+def check_public_host(url: str) -> None:
+    """Recusa domínio que aponta para a rede local: de lá, as portas publicadas do servidor são alcançáveis."""
+    try:
+        infos = socket.getaddrinfo(urlsplit(url).hostname, None)
+    except OSError:
+        return      # sem DNS: o yt-dlp devolve o erro de rede
+    if any(not ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos):
+        raise DownloadError("url_not_allowed")
 
 
 def clean_urls(raw) -> list[str]:

@@ -30,7 +30,7 @@ from shared.db import (
     update_download,
     upsert_video,
 )
-from shared.downloads import build_command, classify_error, cookies_path
+from shared.downloads import DownloadError, build_command, check_public_host, classify_error, cookies_path
 from shared.media import ensure_proxy_resolution, probe_video, sanitize_filename
 
 VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
@@ -198,6 +198,10 @@ def process(d: dict) -> None:
         work.mkdir(parents=True)
         if shutil.disk_usage(work).free < MIN_FREE_BYTES:
             raise Failed("disk_full")
+        try:
+            check_public_host(d["url"])
+        except DownloadError as e:
+            raise Failed(str(e))
         if cookies_path().is_file():
             # o yt-dlp regrava o arquivo de cookies: trabalha numa cópia, fora do acervo compartilhado
             cookies_copy = cookies_path().with_name(f"downloader-cookies-{d['id']}.run")

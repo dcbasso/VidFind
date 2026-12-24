@@ -39,7 +39,9 @@ O Vimeo exige login, e Instagram e YouTube pedem em parte dos vídeos. Um admini
 
 ## Segurança e limites
 
-- O serviço tem rede própria: não alcança Meilisearch, Ollama nem Whisper.
+- O serviço tem rede própria: não alcança Meilisearch, Ollama nem Whisper pela rede do Docker. Domínios que apontam para
+  a rede local são recusados. Isso não cobre um redirecionamento feito pelo próprio site: as portas que o servidor publica
+  na rede (7700, 9000, 11434) continuam alcançáveis pelo IP. Se elas não são usadas de fora, bloqueie-as no firewall.
 - Só aceita `http(s)` para domínios públicos e só sites conhecidos pelo yt-dlp (extrator genérico desligado).
 - Transmissões ao vivo e conteúdo com DRM não são baixados. Cada download tem limite de 3 h.
 - Exige 2 GB livres em disco para começar.

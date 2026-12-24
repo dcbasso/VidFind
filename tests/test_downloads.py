@@ -189,6 +189,17 @@ def test_worker_failure_and_missing_video(env, monkeypatch):
         assert (d["status"], d["error_code"]) == ("failed", code)
 
 
+def test_worker_refuses_domain_pointing_to_local_network(env, monkeypatch):
+    client, db, dl, worker, _ = env
+    ana = client("ana@x.com")
+    monkeypatch.setattr(worker, "run_ytdlp", lambda *a: pytest.fail("não deveria baixar"))
+    for ip in ("192.168.3.10", "127.0.0.1", "fd00::1", "fe80::1%eth0"):
+        monkeypatch.setattr(dl.socket, "getaddrinfo", lambda *a, ip=ip: [(2, 1, 6, "", ("8.8.8.8", 0)), (2, 1, 6, "", (ip, 0))])
+        did = ana.post("/api/downloads", json={"urls": [URL]}).get_json()["downloads"][0]["id"]
+        worker.process(db.claim_next_download())
+        assert ana.get(f"/api/downloads/{did}").get_json()["download"]["error_code"] == "url_not_allowed"
+
+
 def test_worker_cancel_kills_process(env, monkeypatch):
     client, db, _, worker, tmp = env
     ana = client("ana@x.com")
