@@ -86,6 +86,7 @@ from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
+from upscale_routes import bp as upscaling_bp
 from shared import tags
 
 app = Flask(__name__)
@@ -121,6 +122,7 @@ app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
+app.register_blueprint(upscaling_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
 

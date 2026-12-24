@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
+  <script src="/static/upscaling.js"></script>
   <script src="/static/collections.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -471,6 +472,11 @@
           <label><input type="checkbox" id="cut-silence"><span data-i18n="cut.silence">Remover silêncios</span></label>
           <button type="submit" class="action-btn" id="cut-submit" data-i18n="cut.generate">Gerar corte</button>
         </div>
+        <div id="cut-upscale"></div>
+        <div class="cut-row" id="up-whole-row" hidden>
+          <button type="button" class="action-btn" id="up-whole" data-i18n="up.whole">Ampliar o vídeo inteiro</button>
+          <span class="cut-note" data-i18n="up.wholeHint"></span>
+        </div>
         <div class="cut-note" id="cut-msg" role="status"></div>
       </form>
       <div id="cut-list"></div>
@@ -541,6 +547,7 @@
     VFI18N.setLang(ids[(ids.indexOf(VFI18N.lang) + 1) % ids.length]);
   });
   VFI18N.onChange(() => {
+    upFields.redraw();
     document.getElementById("lang-code").textContent = VFI18N.lang.toUpperCase();
     VFI18N.applyStatic();
     pollVideoJob();
@@ -1029,7 +1036,11 @@
     if (!r.ok) throw Object.assign(new Error(data.error || String(r.status)), { reason: data.reason });
     return data;
   }
+  let upFields = { value: () => null, set() {}, redraw() {} };
+  VFUp.fields(cutEl("cut-upscale"), (on) => { cutEl("up-whole-row").hidden = !on; VFI18N.applyStatic(); }).then((f) => { upFields = f; });
+
   function cutError(e) {
+    if (["upscale_not_needed", "engine_unavailable"].includes(e.reason)) return t("up.err." + e.reason);
     const code = e.reason === "no_transcript" ? "noTranscript"
       : ["segment_too_short", "param_out_of_range", "param_missing", "param_invalid"].includes(e.reason) ? "range"
       : e.reason === "video_duration_unknown" ? "duration" : "generic";
@@ -1046,9 +1057,25 @@
         video_path: videoPath, start: r[0], end: r[1], title: cutEl("cut-title").value,
         vertical: cutEl("cut-vertical").value || null,
         burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
+        upscale: upFields.value(),
       });
       msg.textContent = t("cut.queued");
       cutEl("cut-title").value = "";
+      await loadCuts();
+    } catch (err) { msg.textContent = cutError(err); }
+    btn.disabled = false;
+  });
+
+  // sem início e fim: o plano só tem a ampliação (e o formato/legenda marcados)
+  cutEl("up-whole").addEventListener("click", async () => {
+    const msg = cutEl("cut-msg"), btn = cutEl("up-whole");
+    btn.disabled = true;
+    try {
+      await cutApi("/api/edits/manual", "POST", {
+        video_path: videoPath, title: cutEl("cut-title").value, upscale: upFields.value(),
+        vertical: cutEl("cut-vertical").value || null, burn_subtitles: cutEl("cut-subs").checked,
+      });
+      msg.textContent = t("cut.queued");
       await loadCuts();
     } catch (err) { msg.textContent = cutError(err); }
     btn.disabled = false;
@@ -1180,6 +1207,7 @@
     if (o.op === "cut") return o.segments.map(s => `${cutClock(s.start)}–${cutClock(s.end)}`).join(", ");
     if (o.op === "remove_silence") return t("cut.silence");
     if (o.op === "vertical") return t("rcp.op.vertical." + o.mode);
+    if (o.op === "upscale") return t("up.line", { size: o.height === 2160 ? "4K" : o.height + "p", name: t("up.e." + o.engine) });
     return t("rcp.op." + o.op);
   }
 
@@ -1234,6 +1262,7 @@
     cutEl("cut-subs").checked = !!op("burn_subtitles");
     cutEl("cut-silence").checked = !!op("remove_silence");
     cutEl("cut-title").value = c.title || "";
+    upFields.set(op("upscale"));
     cutEl("cut-msg").textContent = segs.length > 1 ? t("cut.manySegments") : "";
     showCutLength();
     cutEl("pane-cuts").scrollTop = 0;
@@ -1254,6 +1283,7 @@
         await cutApi(`/api/edits/${c.id}/approve`, "POST", {
           start: a, end: b, vertical: cutEl("cut-vertical").value || null,
           burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
+          upscale: upFields.value(),
         });
         cutEl("cut-msg").textContent = t("cut.queued");
       } catch (err) { cutEl("cut-msg").textContent = cutError(err); }

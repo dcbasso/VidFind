@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import jsonify, Blueprint, request, send_file
 
-from shared import ai, cut_suggest, edits, recipes, rag, skills
+from shared import ai, cut_suggest, edits, recipes, rag, skills, upscaling
 from shared.collections_registry import key_of
 from shared.media import probe_video, sanitize_rel_folder
 from shared.db import (
@@ -41,6 +41,7 @@ from shared.db import (
 )
 from auth import load_current_user, scope_required
 from ask_routes import MEILI_KEY, MEILI_URL, _pick_model
+from upscale_routes import resolve_choice
 
 bp = Blueprint("edits", __name__)
 
@@ -98,6 +99,32 @@ def _transcript_of(video: dict) -> list:
         return []
 
 
+def _cut_ops(d: dict, video: dict) -> tuple[list, str | None]:
+    """Operações marcadas pela pessoa. Sem início e fim, com ampliação, vale o vídeo inteiro.
+    Devolve (ops, motivo da recusa)."""
+    up = d.get("upscale")
+    ops = []
+    if not (up and d.get("start") is None and d.get("end") is None):
+        ops.append({"op": "cut", "segments": [{"start": d.get("start"), "end": d.get("end")}]})
+    if d.get("remove_silence"):
+        ops.append({"op": "remove_silence"})
+    if d.get("vertical"):
+        ops.append({"op": "vertical", "mode": d["vertical"]})
+    if d.get("burn_subtitles"):
+        ops.append({"op": "burn_subtitles"})
+    if up:
+        if not isinstance(up, dict) or up.get("height") not in upscaling.HEIGHTS:
+            return ops, "param_invalid"
+        content = up.get("content") if up.get("content") in upscaling.CONTENTS else "real"
+        engine = resolve_choice(str(up.get("engine") or upscaling.AUTO), content)
+        if not engine:
+            return ops, "engine_unavailable"
+        if upscaling.source_side(video.get("width"), video.get("height"), d.get("vertical")) >= up["height"]:
+            return ops, "upscale_not_needed"
+        ops.append({"op": "upscale", "engine": engine, "height": up["height"], "sharpen": up.get("sharpen")})
+    return ops, None
+
+
 @bp.post("/api/edits/manual")
 @scope_required("write")
 def edits_manual():
@@ -109,13 +136,9 @@ def edits_manual():
     video = _video_from(d)
     if not video:
         return jsonify({"error": "video_not_found"}), 404
-    ops = [{"op": "cut", "segments": [{"start": d.get("start"), "end": d.get("end")}]}]
-    if d.get("remove_silence"):
-        ops.append({"op": "remove_silence"})
-    if d.get("vertical"):
-        ops.append({"op": "vertical", "mode": d["vertical"]})
-    if d.get("burn_subtitles"):
-        ops.append({"op": "burn_subtitles"})
+    ops, reason = _cut_ops(d, video)
+    if reason:
+        return jsonify({"error": "plan_rejected", "reason": reason}), 422
     try:
         plan = edits.validate_plan({"ops": ops}, float(video.get("duration") or 0))
     except edits.EditError as e:
@@ -285,13 +308,9 @@ def edits_approve(pid: int):
     d = _body()
     if cur["batch_id"] and cur["status"] == "proposed" and d:
         # candidato de sugestão: a pessoa pode ajustar o trecho e escolher o formato antes de gerar
-        ops = [{"op": "cut", "segments": [{"start": d.get("start"), "end": d.get("end")}]}]
-        if d.get("remove_silence"):
-            ops.append({"op": "remove_silence"})
-        if d.get("vertical"):
-            ops.append({"op": "vertical", "mode": d["vertical"]})
-        if d.get("burn_subtitles"):
-            ops.append({"op": "burn_subtitles"})
+        ops, reason = _cut_ops({**d, "start": d.get("start", 0)}, get_video_by_id(cur["video_id"]))
+        if reason:
+            return jsonify({"error": "plan_rejected", "reason": reason}), 422
         try:
             plan = edits.validate_plan({"summary": cur["plan"].get("summary"), "ops": ops},
                                        float(cur.get("video_duration") or 0))

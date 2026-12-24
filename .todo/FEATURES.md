@@ -272,10 +272,15 @@ Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op des
 Hoje a conversão nunca aumenta a resolução; só o corte vertical amplia (de um original 1080p, recorta
 608×1080 e estica para 1080×1920 com Lanczos).
 
-- [ ] **Simples** (ffmpeg, Lanczos + nitidez leve opcional; CPU ou GPU): opção explícita para gerar
-      uma versão maior que o original. Entrega a resolução pedida, mas não cria detalhe
-- [ ] **Com IA** (super-resolução, ex.: Real-ESRGAN ou um modelo específico de vídeo): primeiro só em
-      **cortes** (curtos), como job na fila, com o original intacto
+Vários motores, a pessoa escolhe; o que o servidor não roda aparece desativado com o motivo (`docs/UPSCALING.md`).
+
+- [x] Fase 1: catálogo de motores, detecção da placa, padrão global "Automático", tela no Admin e
+      **Lanczos** (cortes e vídeo inteiro, na aba Cortes)
+- [ ] Fase 2: Real-ESRGAN (geral e anime) e Real-CUGAN, em CPU e NVIDIA
+- [ ] Fase 3: SeedVR2, FlashVSR e RTX Video Super Resolution (licença do SDK a conferir), um de cada
+      vez, depois de medidos na VM
+- [ ] Ampliar também pelos perfis de conversão (Downloader e Upload)
+- [ ] Para as fases 2 e 3:
   - [ ] Antes de escolher o modelo, comparar na VM (RTX 3060 12GB): qualidade, tempo por minuto de
         vídeo, VRAM, tremulação entre frames, rostos artificiais e licença
   - [ ] Prévia antes/depois de um trecho antes de processar tudo

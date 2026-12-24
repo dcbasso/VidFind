@@ -250,6 +250,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         "parameters": [{"name": "edit_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                         "responses": {"200": {"description": "Edição"}, "404": {"description": "Não encontrada"}}},
             },
+            "/api/upscaling": {
+                "get": {"summary": "Motores de upscaling e o estado de cada um neste servidor (ready, disabled_admin, needs_gpu, low_vram, coming_soon)",
+                        "responses": {"200": {"description": "engines, default, auto, heights, hardware"}}},
+                "patch": {"summary": "Admin: motor padrão e motores desligados: {default?, disabled?: [id]}",
+                          "responses": {"200": {"description": "Configuração atual"}, "409": {"description": "Motor indisponível"}}},
+            },
             "/api/edits/manual": {
                 "post": {
                     "summary": "Corte manual, já enfileirado (só sessão de navegador)",

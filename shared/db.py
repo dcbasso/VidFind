@@ -44,6 +44,9 @@ DEFAULT_SETTINGS = {
     "conversion_device": "auto",
     "conversion_force_cpu": "0",
     "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
+    "upscale_default": "auto",     # motor padrão de upscaling (shared/upscaling.py)
+    "upscale_disabled": "[]",      # motores desligados pelo admin
+    "upscale_hardware": "",        # JSON da placa vista pelo worker ao iniciar
 }
 
 

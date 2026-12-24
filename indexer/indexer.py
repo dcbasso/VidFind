@@ -36,7 +36,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import conversion
+from shared import conversion, upscaling
 from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -519,6 +519,7 @@ def detect_nvidia() -> None:
     NVIDIA.clear()
     NVIDIA.update(conversion.test_nvidia())
     set_setting("conversion_gpu", json.dumps(NVIDIA))
+    set_setting("upscale_hardware", json.dumps(upscaling.detect_hardware()))
     print("🎞️  Conversão por GPU NVIDIA: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
 
 
@@ -633,6 +634,15 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     plan = edits.validate_plan(row["plan"], duration)     # revalida: a duração pode ter mudado desde o plano
     segments = edits.base_segments(plan, duration)
     audio = has_audio_stream(src)
+    vert = edits.op_of(plan, "vertical")
+    up = edits.op_of(plan, "upscale")
+    if up:
+        if not upscaling.ENGINES[up["engine"]]["implemented"]:
+            raise RuntimeError(f"motor de upscaling indisponível: {up['engine']}")
+        info = (probe_video(Path(src)) or {}).get("video") or {}
+        side = upscaling.source_side(info.get("width"), info.get("height"), vert["mode"] if vert else None)
+        if side >= up["height"]:
+            raise RuntimeError(f"o vídeo já tem {side}p: não há o que ampliar para {up['height']}p")
 
     out_dir = Path(VIDEOS_PATH) / ".edits" / str(row["id"])     # pasta oculta: o scanner não reindexa
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -669,9 +679,8 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
         srt_file = out_dir / "sub.srt"
         srt_file.write_text(edits.cues_to_srt(edits.remap_cues(cues, segments)), encoding="utf-8")
 
-    vert = edits.op_of(plan, "vertical")
     cmd = edits.build_ffmpeg(src, str(tmp_path), segments, audio, vert["mode"] if vert else None,
-                             str(srt_file) if srt_file else None)
+                             str(srt_file) if srt_file else None, upscale=up)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     last = 0.0
     try:

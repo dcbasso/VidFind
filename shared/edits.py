@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import re
 
+from shared import upscaling
+
 MAX_SEGMENTS = 30
 MIN_SEGMENT = 0.5          # segundos
 MAX_SUMMARY = 400
@@ -27,6 +29,9 @@ OPS = {
                 'ou "pad" (barras pretas).',
     "burn_subtitles": "Grava a legenda do vídeo na imagem (usa a transcrição já existente). Sem parâmetros.",
 }
+
+# Só a pessoa pede (não vai no prompt do planejador): ampliar a resolução.
+MANUAL_OPS = ("upscale",)
 
 
 class EditError(ValueError):
@@ -97,7 +102,7 @@ def validate_plan(raw, duration: float) -> dict:
         if not isinstance(o, dict):
             raise EditError("plan_invalid")
         name = o.get("op")
-        if name not in OPS:
+        if name not in OPS and name not in MANUAL_OPS:
             raise EditError("op_unknown")          # qualquer coisa fora do catálogo é recusada
         if name in seen:
             raise EditError("op_repeated")
@@ -124,6 +129,11 @@ def validate_plan(raw, duration: float) -> dict:
             if mode not in ("crop", "pad"):
                 raise EditError("param_invalid")
             ops.append({"op": name, "mode": mode})
+        elif name == "upscale":
+            height, engine = o.get("height"), o.get("engine")
+            if isinstance(height, bool) or height not in upscaling.HEIGHTS or engine not in upscaling.ENGINES:
+                raise EditError("param_invalid")
+            ops.append({"op": name, "engine": engine, "height": int(height), "sharpen": o.get("sharpen") is True})
         else:
             ops.append({"op": name})
     summary = raw.get("summary")
@@ -243,7 +253,8 @@ def cues_to_srt(cues: list[dict]) -> str:
 
 
 def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_audio: bool,
-                 vertical: str | None = None, srt_path: str | None = None) -> list[str]:
+                 vertical: str | None = None, srt_path: str | None = None,
+                 upscale: dict | None = None) -> list[str]:
     """Comando ffmpeg único: trim+concat dos trechos, depois vertical, depois legenda. Tudo montado aqui."""
     if not segments:
         raise EditError("nothing_left")
@@ -255,13 +266,22 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     ins = "".join(f"[v{i}]" + (f"[a{i}]" if has_audio else "") for i in range(len(segments)))
     g.append(f"{ins}concat=n={len(segments)}:v=1:a={1 if has_audio else 0}[vc]" + ("[ac]" if has_audio else ""))
     cur = "vc"
+    side = upscale["height"] if upscale else None
+    # vertical + ampliar: recorta e redimensiona uma vez só, direto para o tamanho pedido
+    out_w, out_h = (side, side * 16 // 9) if side else (OUT_W, OUT_H)
     if vertical == "crop":
-        g.append(f"[{cur}]crop=w=min(iw\\,ih*9/16):h=ih,scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1[vv]")
+        g.append(f"[{cur}]crop=w=min(iw\\,ih*9/16):h=ih,scale={out_w}:{out_h}:flags=lanczos,setsar=1[vv]")
         cur = "vv"
     elif vertical == "pad":
-        g.append(f"[{cur}]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=decrease,"
-                 f"pad={OUT_W}:{OUT_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[vv]")
+        g.append(f"[{cur}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                 f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[vv]")
         cur = "vv"
+    elif side:
+        g.append(f"[{cur}]scale=w='if(gte(iw,ih),-2,{side})':h='if(gte(iw,ih),{side},-2)':flags=lanczos,setsar=1[vu]")
+        cur = "vu"
+    if upscale and upscale.get("sharpen"):
+        g.append(f"[{cur}]unsharp=5:5:0.6:5:5:0.0[vn]")      # antes da legenda, para não realçar o texto
+        cur = "vn"
     if srt_path:
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", srt_path):      # caminho que o próprio worker gera; nada de aspas/dois-pontos
             raise EditError("srt_path_unsafe")
@@ -272,6 +292,6 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     cmd = ["ffmpeg", "-y", "-i", src, "-filter_complex", ";".join(g), "-map", f"[{cur}]"]
     if has_audio:
         cmd += ["-map", "[ac]", "-c:a", "aac", "-b:a", "128k"]
-    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p",
+    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "20" if upscale else "22", "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
     return cmd
