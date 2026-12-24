@@ -161,6 +161,18 @@ if [ "$RTX" = 1 ]; then
   fi
 fi
 
+# A imagem do upscaler com CUDA é grande; disco cheio no meio da construção derruba o que já está no ar.
+if [[ "$(env_get COMPOSE_PROFILES)" == *upscaling* && "$(env_get COMPOSE_FILE)" == *gpu* ]] \
+   && ! docker image inspect "$(basename "$ROOT" | tr '[:upper:]' '[:lower:]')-upscaler" >/dev/null 2>&1; then
+  dir="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+  free="$(df -Pk "${dir:-/}" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
+  if [[ "$free" =~ ^[0-9]+$ ]] && [ "$free" -lt 35 ]; then
+    warn "a imagem do upscaler para NVIDIA pede cerca de 35 GB livres para construir; há $free GB"
+    [ "$START" = 0 ] || confirm "Construir mesmo assim?" \
+      || die "nada foi construído: libere espaço ou rode com --no-upscaling"
+  fi
+fi
+
 [ "$START" = 1 ] || { info "pronto. Para subir: docker compose up -d --build"; exit 0; }
 
 # ── Subir e baixar modelos ───────────────────────────────────────────────────

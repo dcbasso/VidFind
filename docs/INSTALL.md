@@ -38,7 +38,8 @@ docker exec ad-search-ollama ollama pull qwen2.5vl:7b     # the models named in 
 
 ## AI upscaling (optional)
 
-It runs in its own container, `upscaler`, with a large image (PyTorch). Turn it on or off at any time:
+It runs in its own container, `upscaler`, with a large image (PyTorch). On NVIDIA, building it takes about 35 GB of
+free disk (estimate); the install script stops if there is less. Turn it on or off at any time:
 
 ```bash
 scripts/install.sh --upscaling
