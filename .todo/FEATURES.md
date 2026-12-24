@@ -4,13 +4,22 @@
 
 1. [ ] Notificações (email / Telegram / webhook)
 2. [ ] Compartilhamento de vídeo + ZIP
-3. [~] Busca semântica (PR #7 ✅, robustez/modelos no PR #8) + RAG "pergunte ao acervo"
-4. [ ] IA sobre o acervo: providers Local/Remote → RAG → skills → receitas → edição (ver seção 4)
-5. [ ] Integração S3 (começar por backup)
+3. [ ] Integração S3 (começar por backup)
+
+Já entregues: busca semântica (PRs #7 e #8), IA sobre o acervo (PR #9), downloader, conversão e
+perfis (PRs #10 e #11), cortes, tags e coleções (PRs #12 a #16). O que sobrou de cada tema está
+nas seções abaixo. `[~]` = feito em parte.
+
+## Falta validar na VM `llms-env`
+
+- [ ] Sugestão de cortes pela tela, com o modelo real: gerar um corte e julgar a qualidade dos trechos
+      (o modelo respondeu no formato certo num ensaio sem gravação, em 2026-12-24)
+- [ ] Salvar um corte como vídeo original e conferir a transcrição dele
+- [ ] Apagar um vídeo descartável e conferir que sumiu do disco e da busca
 
 ---
 
-## Pendências da busca semântica (pós PR #7) — PR #8, `fix/indexing-robustness`
+## Busca semântica (pós PR #7) — PR #8
 
 ### Robustez da indexação
 - [x] **Falha silenciosa ao gravar documentos**: o indexer chama `add_documents`/`update_documents`
@@ -118,25 +127,24 @@ conteúdo e edição de vídeo), com provider de IA escolhido pelo usuário.
 
 ### 4.1 Providers de IA (Local / Remote)
 
-- [ ] Admin cadastra providers em `/admin` → "Modelos de IA": nome, tipo, endpoint, chave
-  - **Local**: Ollama, LM Studio, vLLM, llama.cpp (a maioria é OpenAI-compatible: só apontar a URL)
-  - **Remote**: Claude, OpenAI, Gemini, OpenRouter
-- [ ] Admin define quais modelos ficam disponíveis **por perfil** (`admin`/`editor`) e o padrão
-- [ ] Usuário escolhe o modelo na conversa; seletor mostra selo `Local` / `Remote`
-- [ ] Aviso ao escolher `Remote`: trechos do acervo saem da rede
-- [ ] Chaves de API criptografadas no banco, nunca expostas a editores
-- [ ] Aviso de lentidão: com a fila de indexação ativa, o chat mostra
-      "⏳ Indexação em andamento — modelos locais podem responder devagar" (e sugere Remote, se houver).
-      VRAM é compartilhada (Whisper + visão + embeddings + chat): conviver com isso
+- [~] Admin cadastra providers em `/admin` → "Modelos de IA": nome, tipo, endpoint, chave
+  - [x] **Local**: Ollama e qualquer endpoint OpenAI-compatible (LM Studio, vLLM, llama.cpp)
+  - [ ] **Remote**: Claude, OpenAI, Gemini, OpenRouter (o campo `kind=remote` já existe no banco)
+- [x] Admin define quais modelos ficam disponíveis **por perfil** (`admin`/`editor`) e o padrão
+- [x] Usuário escolhe o modelo na conversa; seletor mostra selo `Local` / `Remote`
+- [x] Aviso ao escolher `Remote`: trechos do acervo saem da rede
+- [ ] Chaves de API criptografadas no banco, nunca expostas a editores (junto com o Remote)
+- [x] Aviso de lentidão com a fila de indexação ativa (VRAM é compartilhada entre Whisper, visão,
+      embeddings e chat)
 
 ### 4.2 Perguntar ao acervo (RAG)
 
-- [ ] `POST /api/ask` com streaming (SSE): pergunta → `/api/search/all` (híbrida) → top 10–20
-      trechos (falas + cenas) → LLM → resposta com citações `[n]` → `/video?path=&t=`
-- [ ] Prompt: responder só com base nos trechos; sem base → "não encontrei no acervo"
-- [ ] Validar citações (descartar `[n]` inexistente, evita timestamp inventado)
-- [ ] Conversas e histórico **isolados por usuário**; acervo compartilhado
-- [ ] Aba "Perguntar" no frontend (vanilla JS, i18n, temas)
+- [x] `POST /api/ask` com streaming (SSE): pergunta → busca híbrida → trechos (falas + cenas) → LLM →
+      resposta com citações `[n]` → `/video?path=&t=`
+- [x] Prompt: responder só com base nos trechos; sem base → "não encontrei no acervo"
+- [x] Validar citações (descartar `[n]` inexistente, evita timestamp inventado)
+- [x] Conversas e histórico **isolados por usuário**; acervo compartilhado
+- [x] Aba "Perguntar" no frontend
 - [ ] Avaliar com 10–15 perguntas reais na VM `llms-env`
 
 ### 4.3 Permissões da IA
@@ -160,20 +168,20 @@ Por que são necessárias: o prompt fica pequeno (o agente vê só nome + descri
 o detalhe sob demanda, importante para modelos locais 7B); execução previsível (o LLM preenche
 parâmetros, nunca escreve comando ffmpeg); extensível sem mexer no núcleo.
 
-- [ ] **Skills de conteúdo (texto)**: título/descrição/tags YouTube, post Instagram/LinkedIn,
+- [~] **Skills de conteúdo (texto)** (o mecanismo existe; falta cadastrar as skills): título/descrição/tags YouTube, post Instagram/LinkedIn,
       resumo + capítulos com timestamps, roteiro de corte ("5 melhores momentos sobre X"), artigo/newsletter
 - [x] **Skills de edição (nativas, código nosso, testado)**: cortar/juntar trechos (`cut`), remover
       silêncios (`remove_silence`, `silencedetect`), vertical 9:16 (`vertical`, corta ou barras), legenda
       queimada (`burn_subtitles`, legenda remapeada para a linha do tempo nova). Catálogo fechado em `shared/edits.py`
 - [ ] Vinheta abertura/encerramento, marca d'água, thumbnail, remover vícios de linguagem (fica para depois)
-- [ ] Usuários podem criar skills **só de instruções** (ex.: "post no meu estilo de LinkedIn")
-- [ ] Skills **com código**: só o admin instala
+- [ ] Usuários (não só o admin) podem criar skills **só de instruções** (ex.: "post no meu estilo de LinkedIn")
+- [x] Skills **com código**: só o admin instala; rodam no `skill-runner` isolado
 
 **Gestão pelo admin** (`/admin` → Skills):
-- [ ] Adicionar por URL Git, upload `.zip` ou catálogo curado nosso
-- [ ] Tela de revisão antes de ativar: `SKILL.md`, scripts, dependências, **licença**,
+- [~] Adicionar por URL https, upload `.zip` ou texto (✅); falta catálogo curado nosso
+- [x] Tela de revisão antes de ativar: `SKILL.md`, scripts, dependências, **licença**,
       aviso "esta skill executa código"
-- [ ] Ativar por perfil; versão fixada (atualizar = clique com diff); desativar/remover
+- [~] Ativar por perfil e desativar/remover (✅); falta versão fixada (atualizar = clique com diff)
 - [ ] Selo "testada com <modelo>" (skills de mercado são escritas para Claude/GPT)
 
 **Teste realizado (2026-12-23, VM `llms-env`, `qwen2.5:7b` local, 4 vídeos × 3 formatos)**:
@@ -194,7 +202,7 @@ mas bloqueada. Teste real com `youtube-content` + `qwen2.5:7b`: capítulos cobri
 Aprendizado: dar a transcrição em `[mm:ss]` (não `hh:mm:ss`) acabou com timestamps inventados. Ainda falta: selo "testada com <modelo>",
 versão fixada/diff ao atualizar, skills criadas por usuários, catálogo curado.
 
-**Sandbox** (fase 2): container descartável por job, **sem rede**, acervo **somente leitura**,
+**Sandbox** (fase 2, ideia original; o que foi feito está em "Sandbox (passo 8)" abaixo): container descartável por job, **sem rede**, acervo **somente leitura**,
 escrita só numa pasta de saída, limite de CPU/RAM/tempo, imagem base com ffmpeg + Python;
 resultado continua passando por plano → aprovação → fila.
 
@@ -213,7 +221,7 @@ Contexto reutilizável de edição: o usuário aponta para a receita e mantém o
 
 - [x] Campos (texto livre, até 4000 caracteres cada): objetivo, regras, início, fim, formato de saída,
       estrutura, exemplos ("este corte ficou bom")
-- [ ] Uso: "Aplique a receita *Reels Semanal* no vídeo X sobre Y" → plano → aprovação → fila
+- [x] Uso: "Aplique a receita *Reels Semanal* no vídeo X sobre Y" → plano → aprovação → fila
 - [x] Compartilhamento: dono + pessoas com acesso **usar** ou **editar** (só o dono compartilha e apaga)
 - [x] Duplicar (variação sem mexer na original; a cópia é de quem copiou)
 - [x] Versionar: cada edição real grava uma versão; restaurar cria versão nova (histórico nunca é reescrito).
@@ -232,8 +240,9 @@ Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op des
 ## Busca & descoberta
 
 - [x] Busca semântica/híbrida (embeddings via Ollama `paraphrase-multilingual` + hybrid search do Meilisearch)
-- [ ] "Pergunte ao acervo" (RAG com citações e timestamps clicáveis)
-- [ ] Resumo, capítulos e tags automáticos por vídeo (LLM no fim do pipeline)
+- [x] "Pergunte ao acervo" (RAG com citações e timestamps clicáveis)
+- [ ] Resumo, capítulos e tags automáticos por vídeo (LLM no fim do pipeline; hoje as tags são manuais)
+- [ ] Filtrar a busca de falas e cenas por tag (hoje só a aba Vídeos filtra)
 - [ ] Diarização de falantes (whisperX / pyannote)
 - [ ] OCR de frames (texto que aparece na tela)
 - [ ] Busca visual com CLIP sobre os frames de cenas
@@ -241,7 +250,10 @@ Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op des
 
 ## Organização
 
-- [ ] Coleções / playlists
+- [x] Coleções (nome editável das pastas; a padrão `RAW` é renomeável pelo admin)
+- [x] Tags compartilhadas (todos criam, só o admin apaga)
+- [x] Apagar vídeo em cascata, com prévia do que vai junto (vídeos derivados ficam)
+- [ ] Playlists
 - [ ] Favoritos e bookmarks em timestamps com nota
 - [ ] Busca salva com alerta ("avise quando vídeo novo mencionar X")
 - [ ] Detecção de duplicados (hash perceptual)
@@ -250,7 +262,10 @@ Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op des
 
 - [ ] Editor de legenda na UI (corrige texto → salva `.srt` → reindexa segmento)
 - [ ] Glossário/vocabulário por pasta ou projeto (`initial_prompt` do Whisper)
-- [ ] Export de clipe: selecionar trecho no player e baixar MP4 (`ffmpeg -ss -to -c copy`)
+- [x] Corte manual no player (aba Cortes) e download do MP4, com vertical, legenda e remover silêncios
+- [x] Sugestão de cortes por IA (propostas que a pessoa ouve, ajusta e aprova)
+- [x] Salvar um corte como vídeo original, ligado ao vídeo de origem
+- [ ] Escolher a posição do recorte vertical (hoje sempre centralizado)
 
 ## Operação
 
