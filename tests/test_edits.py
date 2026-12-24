@@ -334,3 +334,89 @@ def test_old_videos_table_gains_source_column(tmp_path):
     conn = db_mod.get_db(path)
     assert "source_video_id" in {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
     conn.close()
+
+
+# ── Apagar vídeo ────────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def delenv(env, monkeypatch):
+    app_, db_mod, er, _, root = env
+    import delete_routes
+    videos, srt = root / "videos", root / "srt"
+    monkeypatch.setattr(delete_routes, "VIDEOS_PATH", str(videos))
+    monkeypatch.setattr(delete_routes, "SRT_PATH", str(srt))
+    cleared = []
+    monkeypatch.setattr(delete_routes, "_clear_index", cleared.extend)
+
+    def make(rel):
+        base = srt if rel.endswith(".srt") else videos
+        f = base / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+        return f
+    owner = db_mod.authenticate_user("ana@x.com", "secretpassword")["id"]
+    files = {k: make(v) for k, v in {
+        "raw": "RAW/c/clip.mp4", "p720": "720p/c/clip_720p.mp4", "conv": "CONVERTED/c/clip_h265.mp4",
+        "srt": "720p/c/clip_720p.srt", "srt_en": "720p/c/clip_720p.en.srt",
+        # parecidos, que são de outros vídeos e não podem sumir
+        "other": "RAW/c/clip_2.mp4", "other720": "720p/c/clip_2_720p.mp4", "other_srt": "720p/c/clip_2_720p.srt"}.items()}
+    video = db_mod.upsert_video(raw_path=str(files["raw"]), play_path=str(files["p720"]), folder="RAW/c",
+                                name="clip", duration=30.0, created_by=owner)
+    db_mod.register_video_file(video["id"], str(files["conv"]), "h265", "h265", 1080, 1, "cpu", 1.0)
+    other = db_mod.upsert_video(raw_path=str(files["other"]), play_path=str(files["other720"]), folder="RAW/c",
+                                name="clip_2", duration=30.0)
+    query = {"video_path": str(files["p720"])}
+    return app_, db_mod, video, other, files, query, cleared, make
+
+
+def test_delete_video_removes_only_what_belongs_to_it(delenv):
+    app_, db_mod, video, other, files, query, cleared, make = delenv
+    ana, bia, root = (_client(app_, f"{n}@x.com") for n in ("ana", "bia", "root"))
+    cut = bia.post("/api/edits/manual", json={"video_id": video["id"], "start": 0, "end": 5}).get_json()["edit"]
+    out = make(f".edits/{cut['id']}/clip_edit.mp4")
+    db_mod.set_edit_output(cut["id"], str(out))
+    db_mod.finalize_job(cut["job_id"], "completed")
+    derived = db_mod.upsert_video(raw_path=str(make("RAW/c/derivado.mp4")), folder="RAW/c", name="derivado")
+    conn = db_mod.get_db()
+    conn.execute("UPDATE videos SET source_video_id = ? WHERE id = ?", (video["id"], derived["id"]))
+    conn.close()
+
+    assert bia.get("/api/video/delete-preview", query_string=query).status_code == 403
+    assert bia.delete("/api/video", query_string=query).status_code == 403
+    p = ana.get("/api/video/delete-preview", query_string=query).get_json()
+    assert (p["files"], p["subtitles"], p["cuts"], p["other_users_cuts"], p["derived"]) == (4, 2, 1, 1, ["derivado"])
+    assert files["raw"].exists()                                               # prévia não apaga
+
+    assert root.delete("/api/video", query_string=query).get_json() == {"ok": True, "failed_files": 0}
+    assert not any(files[k].exists() for k in ("raw", "p720", "conv", "srt", "srt_en")) and not out.exists()
+    assert all(files[k].exists() for k in ("other", "other720", "other_srt"))
+    assert sorted(cleared) == sorted([str(files["raw"]), str(files["p720"])])
+    assert db_mod.get_video_by_id(video["id"]) is None and db_mod.get_video_by_id(other["id"])
+    assert db_mod.get_video_by_id(derived["id"])["source_video_id"] is None
+    assert db_mod.get_edit_plan(cut["id"], None) is None and db_mod.get_job_detail(cut["job_id"]) is None
+    assert db_mod.list_video_files(video["id"]) == []
+
+
+def test_delete_video_refused_while_running_or_search_down(delenv, monkeypatch):
+    import requests
+    import delete_routes
+    app_, db_mod, video, _, files, query, _, _ = delenv
+    ana = _client(app_, "ana@x.com")
+    job = db_mod.create_job(video_id=video["id"], created_by=None, options={"generate_subtitles": True})
+    db_mod.claim_next_job("w1")
+    assert ana.delete("/api/video", query_string=query).status_code == 409
+    db_mod.finalize_job(job["id"], "completed")
+
+    def down(paths):
+        raise requests.ConnectionError("meili fora")
+    monkeypatch.setattr(delete_routes, "_clear_index", down)
+    assert ana.delete("/api/video", query_string=query).status_code == 503
+    assert files["raw"].exists() and db_mod.get_video_by_id(video["id"])
+
+
+def test_delete_video_refuses_api_key(delenv):
+    app_, db_mod, _, _, files, query, _, _ = delenv
+    key = db_mod.create_api_key(db_mod.authenticate_user("root@x.com", "secretpassword")["id"], "k", "read,write,admin")
+    raw = key["key"]
+    r = app_.app.test_client().delete("/api/video", query_string=query, headers={"Authorization": f"Bearer {raw}"})
+    assert r.status_code == 403 and files["raw"].exists()

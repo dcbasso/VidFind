@@ -88,7 +88,7 @@ services:
       OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-}"
     volumes:
       - "${VIDEOS_PATH}:/videos"
-      - srt_data:/srt:ro
+      - srt_data:/srt
       - db_data:/data
       - skill_spool:/spool
     ports:
