@@ -229,3 +229,67 @@ def test_download_only_inside_edits_dir_and_after_completion(env, monkeypatch):
     assert ana.get(f"/api/edits/{eid}/download").status_code == 404
     db_mod.set_edit_output(eid, str(out))
     assert ana.delete(f"/api/edits/{eid}").status_code == 200 and not out.exists()
+
+
+def test_manual_cut_is_queued_listed_per_video_and_private(env, monkeypatch):
+    app_, db_mod, er, vid, root = env
+    ana, bia = _client(app_, "ana@x.com"), _client(app_, "bia@x.com")
+    path = str(root / "a.mp4")
+    before = db_mod.get_latest_job_for_video_path(path)
+    r = ana.post("/api/edits/manual", json={"video_path": path, "start": 5, "end": 20, "title": "Abertura",
+                                            "vertical": "pad", "burn_subtitles": True})
+    assert r.status_code == 201, r.get_json()
+    e = r.get_json()["edit"]
+    assert e["origin"] == "manual" and e["status"] == "approved" and e["job_id"] and e["title"] == "Abertura"
+    assert [o["op"] for o in e["plan"]["ops"]] == ["cut", "vertical", "burn_subtitles"]
+    assert "prompt_json" not in e
+    # o job do corte não vira o "estado do vídeo"
+    assert db_mod.get_latest_job_for_video_path(path) == before
+    assert db_mod.list_catalog_videos()[0]["job_status"] is None
+    assert [x["id"] for x in ana.get("/api/edits", query_string={"video_path": path}).get_json()["edits"]] == [e["id"]]
+    assert bia.get("/api/edits", query_string={"video_path": path}).get_json()["edits"] == []
+    assert ana.get("/api/edits", query_string={"video_path": "/nao/existe.mp4"}).get_json()["edits"] == []
+
+
+@pytest.mark.parametrize("body,status", [
+    ({"start": 10, "end": 10.1}, 422), ({"start": 70, "end": 80}, 422), ({"end": 5}, 422),
+    ({"start": 0, "end": 5, "vertical": "x"}, 422),
+])
+def test_manual_cut_rejects_bad_input(env, body, status):
+    app_, db_mod, er, vid, _ = env
+    ana = _client(app_, "ana@x.com")
+    assert ana.post("/api/edits/manual", json={"video_id": vid["id"], **body}).status_code == status
+    assert ana.get("/api/edits").get_json()["edits"] == []
+
+
+def test_manual_cut_refuses_api_key(env):
+    app_, db_mod, er, vid, _ = env
+    key = db_mod.create_api_key(_uid(db_mod, "ana@x.com"), "agente", scopes="read,write")["key"]
+    r = app_.app.test_client().post("/api/edits/manual", json={"video_id": vid["id"], "start": 0, "end": 5},
+                                    headers={"Authorization": f"Bearer {key}"})
+    assert r.status_code == 403
+
+
+def test_ai_plan_stores_the_exact_prompt(env, monkeypatch):
+    app_, db_mod, er, vid, _ = env
+    calls = _fake_model(monkeypatch, er, GOOD)
+    ana = _client(app_, "ana@x.com")
+    eid = ana.post("/api/edits/plan", json={"video_id": vid["id"], "instruction": "reels"}).get_json()["edit"]["id"]
+    e = ana.get(f"/api/edits/{eid}").get_json()["edit"]
+    assert e["origin"] == "ai" and e["model_name"] == "qwen2.5:7b"
+    assert e["prompt"] == {"messages": calls[0], "response": GOOD}
+
+
+def test_old_database_gains_the_new_columns(tmp_path):
+    import sqlite3
+    import shared.db as db_mod
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE ai_edit_plans (id INTEGER PRIMARY KEY, user_id INTEGER, video_id INTEGER, "
+                 "plan_json TEXT)")
+    conn.execute("INSERT INTO ai_edit_plans VALUES (1, 1, 1, '{}')")
+    conn.commit(); conn.close()
+    db_mod.init_db(path)
+    conn = sqlite3.connect(path)
+    assert conn.execute("SELECT origin, title, prompt_json FROM ai_edit_plans").fetchone() == ("ai", "", "")
+    conn.close()

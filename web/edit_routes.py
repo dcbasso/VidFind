@@ -6,7 +6,9 @@ O modelo nunca enfileira nada. Aprovar exige sessão de navegador (não API key)
 externo não possa aprovar o próprio plano. Planos e arquivos são só do dono (alheio = 404).
 """
 
+import json
 import os
+import re
 from pathlib import Path
 
 from flask import jsonify, Blueprint, request, send_file
@@ -31,6 +33,7 @@ bp = Blueprint("edits", __name__)
 
 VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
 MAX_INSTRUCTION = 1000
+MAX_TITLE = 120
 
 
 def _body() -> dict:
@@ -40,6 +43,8 @@ def _body() -> dict:
 def _view(p: dict) -> dict:
     p = dict(p)
     p.pop("user_id", None)
+    for k in ("prompt_json", "proposal_json"):     # grande demais para listas; o prompt sai só no detalhe
+        p.pop(k, None)
     p["output_ready"] = bool(p.get("output_path")) and p.get("job_status") == "completed"
     p.pop("output_path", None)           # caminho interno do servidor não sai pela API
     p["estimated_duration"] = edits.estimate_duration(p["plan"], p.get("video_duration") or 0)
@@ -47,17 +52,65 @@ def _view(p: dict) -> dict:
 
 
 def _plan_with_model(provider, model_name, messages, duration):
-    """Pede o plano; uma única segunda tentativa devolvendo o motivo da recusa. Levanta EditError."""
+    """Pede o plano; uma única segunda tentativa devolvendo o motivo da recusa. Levanta EditError.
+    Devolve (plano, {"messages", "response"}) exatamente como foram trocados."""
     error = ""
     for attempt in range(2):
         resp = ai.chat(provider, model_name, messages, temperature=0.1)
         try:
-            return edits.validate_plan(edits.extract_json(ai.message_text(resp)), duration)
+            text = ai.message_text(resp)
+            plan = edits.validate_plan(edits.extract_json(text), duration)
+            return plan, {"messages": messages, "response": text}
         except edits.EditError as e:
             error = str(e)
             messages = messages + [{"role": "assistant", "content": ai.message_text(resp)[:2000]},
                                    {"role": "user", "content": f"Resposta recusada ({error}). Responda só o JSON válido."}]
     raise edits.EditError(error)
+
+
+def _video_from(d: dict) -> dict | None:
+    if d.get("video_id") not in (None, ""):
+        try:
+            return get_video_by_id(int(d["video_id"]))
+        except (TypeError, ValueError):
+            return None
+    return get_video_by_path(str(d["video_path"])) if d.get("video_path") else None
+
+
+def _transcript_of(video: dict) -> list:
+    try:
+        return rag.fetch_transcript(MEILI_URL, MEILI_KEY, video.get("play_path") or video["raw_path"])
+    except Exception:
+        return []
+
+
+@bp.post("/api/edits/manual")
+@scope_required("write")
+def edits_manual():
+    """Corte marcado pela pessoa no player. O clique é a aprovação, por isso exige sessão de navegador."""
+    if request.headers.get("Authorization"):
+        return jsonify({"error": "approval_requires_session"}), 403
+    me = load_current_user()
+    d = _body()
+    video = _video_from(d)
+    if not video:
+        return jsonify({"error": "video_not_found"}), 404
+    ops = [{"op": "cut", "segments": [{"start": d.get("start"), "end": d.get("end")}]}]
+    if d.get("remove_silence"):
+        ops.append({"op": "remove_silence"})
+    if d.get("vertical"):
+        ops.append({"op": "vertical", "mode": d["vertical"]})
+    if d.get("burn_subtitles"):
+        ops.append({"op": "burn_subtitles"})
+    try:
+        plan = edits.validate_plan({"ops": ops}, float(video.get("duration") or 0))
+    except edits.EditError as e:
+        return jsonify({"error": "plan_rejected", "reason": str(e)}), 422
+    if d.get("burn_subtitles") and not _transcript_of(video):
+        return jsonify({"error": "plan_rejected", "reason": "no_transcript"}), 422
+    title = str(d.get("title") or "").strip()[:MAX_TITLE]
+    saved = create_edit_plan(me["id"], video["id"], plan, origin="manual", title=title)
+    return jsonify({"edit": _view(approve_edit_plan(saved["id"], me["id"]))}), 201
 
 
 @bp.post("/api/edits/plan")
@@ -77,14 +130,7 @@ def edits_plan():
     if not recipe and not instruction:
         return jsonify({"error": "recipe_or_instruction_required"}), 400
 
-    video = None
-    if d.get("video_id") is not None:
-        try:
-            video = get_video_by_id(int(d["video_id"]))
-        except (TypeError, ValueError):
-            video = None
-    elif d.get("video_path"):
-        video = get_video_by_path(str(d["video_path"]))
+    video = _video_from(d)
     if not video:
         return jsonify({"error": "video_not_found"}), 404
     duration = float(video.get("duration") or 0)
@@ -97,16 +143,13 @@ def edits_plan():
     full = get_ai_model(model["id"])
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
 
-    try:
-        segs = rag.fetch_transcript(MEILI_URL, MEILI_KEY, video.get("play_path") or video["raw_path"])
-    except Exception:
-        segs = []
+    segs = _transcript_of(video)
     transcript, _ = skills.format_transcript(segs)
     messages = edits.planner_messages(recipes.to_prompt(recipe) if recipe else "", instruction,
                                       video["name"], duration, transcript)
     busy = full["provider_kind"] == "local" and count_running_jobs() > 0
     try:
-        plan = _plan_with_model(provider, full["model"], messages, duration)
+        plan, prompt = _plan_with_model(provider, full["model"], messages, duration)
     except edits.EditError as e:
         return jsonify({"error": "plan_rejected", "reason": str(e)}), 422
     except Exception:
@@ -114,7 +157,9 @@ def edits_plan():
     if edits.op_of(plan, "burn_subtitles") and not segs:
         return jsonify({"error": "plan_rejected", "reason": "no_transcript"}), 422
 
-    saved = create_edit_plan(me["id"], video["id"], plan, instruction, recipe, model["id"])
+    saved = create_edit_plan(me["id"], video["id"], plan, instruction, recipe, model["id"],
+                             title=str(d.get("title") or "").strip()[:MAX_TITLE], model_name=full["model"],
+                             prompt=prompt)
     return jsonify({"edit": _view(saved), "queue_busy": busy}), 201
 
 
@@ -122,7 +167,13 @@ def edits_plan():
 @scope_required("read")
 def edits_list():
     me = load_current_user()
-    return jsonify({"edits": [_view(p) for p in list_edit_plans(me["id"])]})
+    video_id = None
+    if request.args.get("video_path"):
+        video = get_video_by_path(request.args["video_path"])
+        if not video:
+            return jsonify({"edits": []})
+        video_id = video["id"]
+    return jsonify({"edits": [_view(p) for p in list_edit_plans(me["id"], video_id=video_id)]})
 
 
 @bp.get("/api/edits/<int:pid>")
@@ -130,7 +181,10 @@ def edits_list():
 def edits_get(pid: int):
     me = load_current_user()
     p = get_edit_plan(pid, me["id"])
-    return jsonify({"edit": _view(p)}) if p else (jsonify({"error": "not_found"}), 404)
+    if not p:
+        return jsonify({"error": "not_found"}), 404
+    prompt = json.loads(p["prompt_json"]) if p.get("prompt_json") else None
+    return jsonify({"edit": {**_view(p), "prompt": prompt}})
 
 
 @bp.post("/api/edits/<int:pid>/approve")
@@ -157,6 +211,11 @@ def _safe_output(path: str | None) -> Path | None:
     return f if root in f.parents and f.is_file() else None
 
 
+def _download_name(title: str | None, fallback: str) -> str:
+    slug = re.sub(r"[^\w-]+", "_", title or "").strip("_")[:80]
+    return f"{slug}.mp4" if slug else fallback
+
+
 @bp.get("/api/edits/<int:pid>/download")
 @scope_required("read")
 def edits_download(pid: int):
@@ -166,7 +225,7 @@ def edits_download(pid: int):
     if not f:
         return jsonify({"error": "not_found"}), 404
     return send_file(f, mimetype="video/mp4", as_attachment=request.args.get("download") == "1",
-                     download_name=f.name, conditional=True)
+                     download_name=_download_name(p.get("title"), f.name), conditional=True)
 
 
 @bp.delete("/api/edits/<int:pid>")
