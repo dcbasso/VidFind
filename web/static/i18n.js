@@ -141,6 +141,9 @@
       "nav.upload": "+ Enviar Vídeo",
       "nav.admin": "Fila & Admin",
       "nav.profile": "Perfil",
+      "nav.config": "Config",
+      "cfg.language": "Idioma",
+      "cfg.theme": "Tema",
       "nav.logout": "Sair",
 
       "shortcuts.title": "ATALHOS",
@@ -380,6 +383,9 @@
       "nav.upload": "+ Upload Video",
       "nav.admin": "Queue & Admin",
       "nav.profile": "Profile",
+      "nav.config": "Settings",
+      "cfg.language": "Language",
+      "cfg.theme": "Theme",
       "nav.logout": "Sign out",
 
       "shortcuts.title": "SHORTCUTS",
