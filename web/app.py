@@ -69,6 +69,7 @@ from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
 from skill_routes import bp as skills_bp
 from recipe_routes import bp as recipes_bp
+from edit_routes import bp as edits_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -98,6 +99,7 @@ app.register_blueprint(ai_bp)
 app.register_blueprint(ask_bp)
 app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
+app.register_blueprint(edits_bp)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

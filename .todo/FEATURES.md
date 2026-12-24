@@ -162,9 +162,10 @@ parâmetros, nunca escreve comando ffmpeg); extensível sem mexer no núcleo.
 
 - [ ] **Skills de conteúdo (texto)**: título/descrição/tags YouTube, post Instagram/LinkedIn,
       resumo + capítulos com timestamps, roteiro de corte ("5 melhores momentos sobre X"), artigo/newsletter
-- [ ] **Skills de edição (nativas, código nosso, testado)**: cortar/juntar trechos, remover
-      silêncios e vícios (`silencedetect` + transcrição), vertical 9:16, legenda queimada (`subtitles=`),
-      vinheta abertura/encerramento, marca d'água, thumbnail
+- [x] **Skills de edição (nativas, código nosso, testado)**: cortar/juntar trechos (`cut`), remover
+      silêncios (`remove_silence`, `silencedetect`), vertical 9:16 (`vertical`, corta ou barras), legenda
+      queimada (`burn_subtitles`, legenda remapeada para a linha do tempo nova). Catálogo fechado em `shared/edits.py`
+- [ ] Vinheta abertura/encerramento, marca d'água, thumbnail, remover vícios de linguagem (fica para depois)
 - [ ] Usuários podem criar skills **só de instruções** (ex.: "post no meu estilo de LinkedIn")
 - [ ] Skills **com código**: só o admin instala
 
@@ -216,10 +217,13 @@ Contexto reutilizável de edição: o usuário aponta para a receita e mantém o
 - [x] Compartilhamento: dono + pessoas com acesso **usar** ou **editar** (só o dono compartilha e apaga)
 - [x] Duplicar (variação sem mexer na original; a cópia é de quem copiou)
 - [x] Versionar: cada edição real grava uma versão; restaurar cria versão nova (histórico nunca é reescrito).
-      Falta o passo 7 gravar a versão usada em cada job, para reproduzir o corte
+      Cada plano de edição grava a versão usada (`recipe_version`), para reproduzir o corte
 - [x] Expor via API/MCP (JSON + Markdown: `GET /api/recipes/<id>?format=md`)
 
-**Receitas (passo 6)**: implementado (`shared/recipes.py`, `web/recipe_routes.py`, tabela `ai_recipes`/`_versions`/`_shares`, aba "Receitas"). Isolamento por usuário: receita alheia responde 404, inclusive para admin. Ainda **não executa**: aplicar a receita (plano → aprovação → fila) é o passo 7.
+**Edição por plano (passo 7)**: implementado (`shared/edits.py`, `web/edit_routes.py`, `run_edit_step` no indexer, tabela `ai_edit_plans`).
+Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op desconhecida, tempo fora do vídeo ou parâmetro absurdo = recusado, com 1 nova tentativa) → a **pessoa aprova pelo navegador** (API key não aprova) → job `edit:<id>` na fila → ffmpeg num único comando montado por nós. O original nunca é alterado; a saída vai para `<VIDEOS_PATH>/.edits/<id>/` (pasta oculta, o scanner não reindexa). O worker só executa plano `approved` e revalida antes. O plano grava a versão da receita usada. Testado na VM com ffmpeg real (corte, vertical, silêncio, legenda) e ponta a ponta pela tela com `qwen2.5:7b`. Limite: o 7B às vezes omite uma operação pedida (um exemplo no prompt melhorou), por isso o plano é mostrado antes de qualquer execução.
+
+**Receitas (passo 6)**: implementado (`shared/recipes.py`, `web/recipe_routes.py`, tabela `ai_recipes`/`_versions`/`_shares`, aba "Receitas"). Isolamento por usuário: receita alheia responde 404, inclusive para admin. Aplicar a receita (plano → aprovação → fila) é o passo 7, já feito.
 
 ---
 

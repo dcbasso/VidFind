@@ -295,6 +295,23 @@ CREATE TABLE IF NOT EXISTS ai_recipe_shares (
     PRIMARY KEY (recipe_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ai_recipe_shares_user ON ai_recipe_shares(user_id);
+CREATE TABLE IF NOT EXISTS ai_edit_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    recipe_id INTEGER REFERENCES ai_recipes(id) ON DELETE SET NULL,
+    recipe_version INTEGER,
+    recipe_name TEXT NOT NULL DEFAULT '',
+    instruction TEXT NOT NULL DEFAULT '',
+    model_id INTEGER,
+    plan_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed' CHECK(status IN ('proposed','approved','discarded')),
+    job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+    output_path TEXT,
+    created_at TEXT NOT NULL,
+    approved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ai_edit_plans_user ON ai_edit_plans(user_id, id);
 """
 
 
@@ -1115,6 +1132,8 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
 def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
     """Build ordered (step_type, label) pairs from job options."""
     steps: list[tuple[str, str]] = []
+    if options.get("edit_plan_id"):   # job de edição aprovado: uma única etapa, nada de reindexar
+        return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
     primary_lang = options.get("primary_lang", "pt-BR")
     extra_langs = [
         l for l in options.get("extra_langs", [])
@@ -1901,3 +1920,106 @@ def set_ai_recipe_shares(recipe_id: int, user_id: int, shares: list[dict], db_pa
     finally:
         conn.close()
     return get_ai_recipe_shares(recipe_id, user_id, db_path)
+
+
+# ── Planos de edição (plano → aprovação → fila) ──────────────────────────────
+
+_EDIT_SELECT = (
+    "SELECT p.*, v.name AS video_name, v.duration AS video_duration, "
+    "j.status AS job_status, j.progress_pct AS job_progress, j.error_message AS job_error "
+    "FROM ai_edit_plans p JOIN videos v ON v.id = p.video_id LEFT JOIN jobs j ON j.id = p.job_id "
+)
+
+
+def _edit_dict(row) -> dict:
+    d = dict(row)
+    d["plan"] = json.loads(d.pop("plan_json"))
+    return d
+
+
+def create_edit_plan(user_id: int, video_id: int, plan: dict, instruction: str = "", recipe: dict | None = None,
+                     model_id: int | None = None, db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_edit_plans (user_id, video_id, recipe_id, recipe_version, recipe_name, instruction, "
+            "model_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, video_id, recipe["id"] if recipe else None, recipe["version"] if recipe else None,
+             recipe["name"] if recipe else "", instruction, model_id, json.dumps(plan, ensure_ascii=False), utc_now()))
+        pid = cur.lastrowid
+    finally:
+        conn.close()
+    return get_edit_plan(pid, user_id, db_path=db_path)
+
+
+def get_edit_plan(plan_id: int, user_id: int | None, db_path: str | None = None) -> dict | None:
+    """`user_id=None` só para o worker; a API sempre passa o usuário (plano alheio = None)."""
+    conn = get_db(db_path)
+    try:
+        sql, args = _EDIT_SELECT + "WHERE p.id = ?", [plan_id]
+        if user_id is not None:
+            sql += " AND p.user_id = ?"; args.append(user_id)
+        row = conn.execute(sql, args).fetchone()
+        return _edit_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_edit_plans(user_id: int, limit: int = 50, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(_EDIT_SELECT + "WHERE p.user_id = ? AND p.status != 'discarded' ORDER BY p.id DESC LIMIT ?",
+                            (user_id, limit)).fetchall()
+        return [_edit_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def approve_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    """proposed -> approved e cria o job na fila. Só o dono; só uma vez (aprovar de novo devolve None)."""
+    conn = get_db(db_path)
+    try:
+        n = conn.execute("UPDATE ai_edit_plans SET status = 'approved', approved_at = ? "
+                         "WHERE id = ? AND user_id = ? AND status = 'proposed'", (utc_now(), plan_id, user_id)).rowcount
+    finally:
+        conn.close()
+    if not n:
+        return None
+    plan = get_edit_plan(plan_id, user_id, db_path=db_path)
+    try:
+        job = create_job(video_id=plan["video_id"], created_by=user_id, options={"edit_plan_id": plan_id},
+                         priority=5, db_path=db_path)
+    except Exception:
+        conn = get_db(db_path)
+        try:
+            conn.execute("UPDATE ai_edit_plans SET status = 'proposed', approved_at = NULL WHERE id = ?", (plan_id,))
+        finally:
+            conn.close()
+        raise
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE ai_edit_plans SET job_id = ? WHERE id = ?", (job["id"], plan_id))
+    finally:
+        conn.close()
+    return get_edit_plan(plan_id, user_id, db_path=db_path)
+
+
+def set_edit_output(plan_id: int, output_path: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE ai_edit_plans SET output_path = ? WHERE id = ?", (output_path, plan_id))
+    finally:
+        conn.close()
+
+
+def delete_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> tuple[bool, str | None]:
+    """(removido, caminho do arquivo a apagar). Recusa enquanto o job está na fila/rodando."""
+    plan = get_edit_plan(plan_id, user_id, db_path=db_path)
+    if not plan or plan.get("job_status") in ("queued", "running", "paused", "canceling"):
+        return False, None
+    conn = get_db(db_path)
+    try:
+        conn.execute("DELETE FROM ai_edit_plans WHERE id = ? AND user_id = ?", (plan_id, user_id))
+    finally:
+        conn.close()
+    return True, plan.get("output_path")

@@ -1546,7 +1546,7 @@
 
   // ── Receitas (pedidos de edição reutilizáveis) ─────────────────────────────
   const RCP_FIELDS = ["goal", "rules", "start", "end", "format", "structure", "examples"];
-  const rcp = { list: null, open: null, panel: "", people: null, shares: [], versions: [] };
+  const rcp = { list: null, open: null, panel: "", people: null, shares: [], versions: [], edits: [], models: null, draft: null, poll: null };
   const rcpDate = (s) => String(s || "").slice(0, 16).replace("T", " ");
   const rcpJson = async (url, method, body) => {
     const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -1555,9 +1555,57 @@
     return data;
   };
 
+
+  const rcpClock = (sec) => { sec = Math.round(sec); const m = Math.floor(sec / 60), s = sec % 60; return m + ":" + String(s).padStart(2, "0"); };
+  function rcpOpLine(o) {
+    if (o.op === "cut") return t("rcp.op.cut", { segs: o.segments.map((x) => rcpClock(x.start) + "–" + rcpClock(x.end)).join(", ") });
+    if (o.op === "remove_silence") return t("rcp.op.remove_silence", { s: o.min_silence, db: o.threshold_db });
+    if (o.op === "vertical") return t("rcp.op.vertical." + o.mode);
+    return t("rcp.op." + o.op);
+  }
+  const rcpStatus = (e) => e.status === "proposed" ? "proposed" : (e.job_status || "queued");
+  function rcpPlanHtml(e, withActions) {
+    return `<div class="rcp-panel rcp-plan" data-eid="${e.id}">
+      <b>${t("rcp.planTitle")}</b>${e.plan.summary ? `<div>${escHtml(e.plan.summary)}</div>` : ""}
+      <ul>${e.plan.ops.map((o) => `<li>${escHtml(rcpOpLine(o))}</li>`).join("")}</ul>
+      <div class="rcp-ro">${t("rcp.est", { d: rcpClock(e.estimated_duration) })}</div>
+      ${withActions ? `<div class="rcp-actions"><button class="btn btn-primary rcp-approve" data-id="${e.id}">${t("rcp.approve")}</button>
+        <button class="btn btn-secondary rcp-discard" data-id="${e.id}">${t("rcp.discard")}</button></div>` : ""}
+    </div>`;
+  }
+  function rcpEditsHtml() {
+    if (!rcp.edits.length) return "";
+    return `<h2 style="font-size:15px;margin:10px 0 0">${t("rcp.edits")}</h2>` + rcp.edits.map((e) => {
+      const st = rcpStatus(e);
+      const pct = st === "running" ? ` ${Math.round(e.job_progress || 0)}%` : "";
+      return `<div class="rcp-panel"><div class="rcp-row"><span class="who"><b>${escHtml(e.video_name)}</b>
+          <span class="note"> — ${escHtml(e.recipe_name || e.instruction || "")}${e.recipe_version ? " v" + e.recipe_version : ""}</span></span>
+          <span class="rcp-badge">${t("rcp.st." + st)}${pct}</span></div>
+        ${st === "proposed" ? rcpPlanHtml(e, true) : `<div class="rcp-ro">${e.plan.ops.map((o) => escHtml(rcpOpLine(o))).join(" · ")}</div>`}
+        ${st === "failed" && e.job_error ? `<div class="rcp-ro">${escHtml(e.job_error)}</div>` : ""}
+        <div class="rcp-actions">
+          ${e.output_ready ? `<a class="btn btn-secondary" target="_blank" href="/api/edits/${e.id}/download">${t("rcp.watch")}</a>
+            <a class="btn btn-secondary" href="/api/edits/${e.id}/download?download=1">${t("rcp.download")}</a>` : ""}
+          ${["queued", "running", "paused"].includes(st) ? "" : `<button class="btn btn-secondary rcp-edel" data-id="${e.id}">${icon("x")}${t("rcp.delete")}</button>`}
+        </div></div>`;
+    }).join("");
+  }
+  function bindEdits() {
+    contentEl.querySelectorAll("#rcp-edits .rcp-approve").forEach((b) => b.onclick = async () => {
+      try { await rcpJson("/api/edits/" + b.dataset.id + "/approve", "POST", {}); } catch (e) { alert(t("rcp.err.generic")); }
+      renderRecipes();
+    });
+    contentEl.querySelectorAll("#rcp-edits .rcp-discard, #rcp-edits .rcp-edel").forEach((b) => b.onclick = async () => {
+      if (b.classList.contains("rcp-edel") && !confirm(t("rcp.confirmDelEdit"))) return;
+      try { await rcpJson("/api/edits/" + b.dataset.id, "DELETE"); } catch (e) { alert(t("rcp.err.generic")); }
+      renderRecipes();
+    });
+  }
+
   async function renderRecipes() {
     contentEl.innerHTML = loading();
     try { rcp.list = (await rcpJson("/api/recipes", "GET")).recipes; } catch (e) { rcp.list = []; }
+    try { rcp.edits = (await rcpJson("/api/edits", "GET")).edits; } catch (e) { rcp.edits = []; }
     if (activeTab !== "receitas") return;
     if (rcp.open) return renderRecipeEditor();
     const cards = rcp.list.map((r) => `
@@ -1571,7 +1619,19 @@
       <div class="rcp-head"><h2>${t("rcp.title")}</h2><button class="btn btn-primary" id="rcp-new">+ ${t("rcp.new")}</button></div>
       <div class="rcp-ro">${t("rcp.intro")}</div>
       ${cards || `<div class="empty-hint">${icon("recipe")}<div>${t("rcp.empty")}</div></div>`}
+      <div id="rcp-edits">${rcpEditsHtml()}</div>
     </div>`;
+    bindEdits();
+    clearTimeout(rcp.poll);
+    const active = () => rcp.edits.some((e) => ["queued", "running", "paused"].includes(e.job_status));
+    const tick = async () => {
+      if (activeTab !== "receitas" || rcp.open) return;
+      try { rcp.edits = (await rcpJson("/api/edits", "GET")).edits; } catch (e) { return; }
+      const box = document.getElementById("rcp-edits"); if (!box) return;
+      box.innerHTML = rcpEditsHtml(); bindEdits();
+      if (active()) rcp.poll = setTimeout(tick, 4000);
+    };
+    if (active()) rcp.poll = setTimeout(tick, 4000);
     document.getElementById("rcp-new").onclick = () => { rcp.open = { id: null, access: "owner", name: "", description: "", content: {}, version: 0 }; rcp.panel = ""; renderRecipeEditor(); };
     contentEl.querySelectorAll(".rcp-card").forEach((c) => c.onclick = () => {
       rcp.open = rcp.list.find((r) => r.id === Number(c.dataset.id)); rcp.panel = ""; renderRecipeEditor();
@@ -1587,6 +1647,18 @@
             ${["", "use", "edit"].map((v) => `<option value="${v}" ${(cur[p.id] || "") === v ? "selected" : ""}>${t("rcp.access." + (v || "none"))}</option>`).join("")}
           </select></div>`).join("") : `<div class="rcp-ro">${t("rcp.noPeople")}</div>`}
         <div class="rcp-actions"><button class="btn btn-primary" id="rcp-share-save">${t("rcp.save")}</button></div></div>`;
+    }
+    if (rcp.panel === "apply") {
+      const d = rcp.draft;
+      return `<div class="rcp-panel"><b>${t("rcp.apply")}</b>
+        ${rcp.models && rcp.models.length ? `
+        <select class="input" id="rcp-video"><option value="">${t("ask.pickVideo")}</option>
+          ${(allVideos || []).map((v) => `<option value="${escHtml(String(v.video_id || ""))}" data-path="${escHtml(v.video_path)}">${escHtml(v.video_name || v.name || v.video_path)}</option>`).join("")}</select>
+        <input class="input" id="rcp-extra" maxlength="1000" placeholder="${escHtml(t("rcp.extraPh"))}">
+        <div class="rcp-actions"><select class="input" id="rcp-model">${rcp.models.map((m) => `<option value="${m.id}">${escHtml(m.label || m.model)} · ${t(m.kind === "remote" ? "ask.remote" : "ask.local")}</option>`).join("")}</select>
+          <button class="btn btn-primary" id="rcp-plan">${t("rcp.plan")}</button></div>
+        ${d ? rcpPlanHtml(d, true) + (d.queue_busy ? `<div class="rcp-ro">${t("ask.queueBusy")}</div>` : "") : ""}` : `<div class="rcp-ro">${t("ask.noModels")}</div>`}
+      </div>`;
     }
     if (rcp.panel === "versions") {
       return `<div class="rcp-panel"><b>${t("rcp.versions")}</b>
@@ -1614,7 +1686,8 @@
         ${ro ? "" : `<button class="btn btn-primary" id="rcp-save">${t("rcp.save")}</button>`}
         ${isNew ? "" : `<button class="btn btn-secondary" id="rcp-dup">${t("rcp.duplicate")}</button>
           <button class="btn btn-secondary" id="rcp-versions">${t("rcp.versions")}</button>
-          <button class="btn btn-secondary" id="rcp-md">${t("rcp.copyMd")}</button>`}
+          <button class="btn btn-secondary" id="rcp-md">${t("rcp.copyMd")}</button>
+          <button class="btn btn-primary" id="rcp-apply">${t("rcp.apply")}</button>`}
         ${own && !isNew ? `<button class="btn btn-secondary" id="rcp-shares">${t("rcp.share")}</button>
           <button class="btn btn-secondary" id="rcp-del">${icon("x")}${t("rcp.delete")}</button>` : ""}
       </div>
@@ -1653,6 +1726,17 @@
       }
       document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel();
     });
+    on("rcp-apply", async () => {
+      if (rcp.panel === "apply") { rcp.panel = ""; } else {
+        rcp.draft = null;
+        try {
+          if (rcp.models === null) rcp.models = (await rcpJson("/api/ai/models", "GET")).models || [];
+          if (!allVideos.length) allVideos = await (await fetch("/api/videos")).json();
+        } catch (e) { return fail(e); }
+        rcp.panel = "apply";
+      }
+      document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel();
+    });
     on("rcp-shares", async () => {
       if (rcp.panel === "shares") { rcp.panel = ""; } else {
         try {
@@ -1663,6 +1747,27 @@
       document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel();
     });
     function bindPanel() {
+      on("rcp-plan", async () => {
+        const sel = document.getElementById("rcp-video"), opt = sel.selectedOptions[0];
+        if (!opt || !opt.dataset.path) return msg(t("rcp.pickVideoFirst"));
+        const btn = document.getElementById("rcp-plan"); btn.disabled = true; msg(t("rcp.planning"));
+        try {
+          const body = { recipe_id: r.id, instruction: document.getElementById("rcp-extra").value, model_id: Number(document.getElementById("rcp-model").value) };
+          if (sel.value) body.video_id = Number(sel.value); else body.video_path = opt.dataset.path;
+          const res = await rcpJson("/api/edits/plan", "POST", body);
+          rcp.draft = { ...res.edit, queue_busy: res.queue_busy };
+          msg("");
+          const keep = [sel.selectedIndex, document.getElementById("rcp-extra").value, document.getElementById("rcp-model").value];
+          document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel();
+          document.getElementById("rcp-video").selectedIndex = keep[0]; document.getElementById("rcp-extra").value = keep[1]; document.getElementById("rcp-model").value = keep[2];
+        } catch (e) { btn.disabled = false; fail(e); }
+      });
+      contentEl.querySelectorAll("#rcp-panel .rcp-approve").forEach((b) => b.onclick = async () => {
+        try { await rcpJson("/api/edits/" + b.dataset.id + "/approve", "POST", {}); rcp.open = null; rcp.panel = ""; rcp.draft = null; renderRecipes(); } catch (e) { fail(e); }
+      });
+      contentEl.querySelectorAll("#rcp-panel .rcp-discard").forEach((b) => b.onclick = async () => {
+        try { await rcpJson("/api/edits/" + b.dataset.id, "DELETE"); rcp.draft = null; msg(""); document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel(); } catch (e) { fail(e); }
+      });
       on("rcp-share-save", async () => {
         const shares = [...contentEl.querySelectorAll(".rcp-share")].filter((s) => s.value).map((s) => ({ user_id: Number(s.dataset.uid), access: s.value }));
         try { rcp.shares = (await rcpJson("/api/recipes/" + r.id + "/shares", "PUT", { shares })).shares; msg(t("rcp.shared", { n: rcp.shares.length })); } catch (e) { fail(e); }
