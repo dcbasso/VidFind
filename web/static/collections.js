@@ -21,8 +21,8 @@
 
   function label(folder) {
     const k = key(folder);
-    if (!k) return t("coll.none");
     const c = list.find((x) => x.folder === k);
+    if (!k) return c ? c.name : t("coll.none");      // coleção padrão, renomeável
     if (c && c.name !== c.folder) return c.name;
     return k.split("/").filter((p) => !hidden.includes(p.toLowerCase())).join("/") || k;
   }
@@ -41,9 +41,9 @@
   function fill(select, opts = {}) {
     let value = opts.value ?? select.value;
     if (value === "__new__") value = "";
-    const items = list.map((c) => [c.folder, c.name]);
+    const items = list.filter((c) => c.folder).map((c) => [c.folder, c.name]);
     [opts.extra, value].forEach((f) => { if (f && !items.some(([v]) => v === f)) items.push([f, f]); });
-    select.innerHTML = (opts.empty ? `<option value="">${esc(t(opts.empty))}</option>` : "")
+    select.innerHTML = (opts.empty ? `<option value="">${esc(opts.empty === "coll.none" ? label("") : t(opts.empty))}</option>` : "")
       + items.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join("")
       + `<option value="__new__">${esc(t("coll.new"))}</option>`;
     select.value = value;
@@ -79,10 +79,10 @@
         <tr data-id="${c.id}">
           <td><input class="input" name="name" maxlength="200" value="${esc(c.name)}" ${c.can_edit ? "" : "disabled"}></td>
           <td><input class="input" name="description" maxlength="500" value="${esc(c.description)}" ${c.can_edit ? "" : "disabled"}></td>
-          <td class="muted"><code>${esc(c.folder)}</code></td>
+          <td class="muted"><code>${esc(c.folder || "RAW/")}</code></td>
           <td>${c.videos}</td>
           <td style="white-space:nowrap">${c.can_edit ? `<button class="btn btn-sm" type="button" data-coll="save">${t("common.save")}</button>
-            ${c.videos ? "" : `<button class="btn btn-sm btn-danger" type="button" data-coll="delete">${t("common.remove")}</button>`}` : ""}</td>
+            ${c.videos || !c.folder ? "" : `<button class="btn btn-sm btn-danger" type="button" data-coll="delete">${t("common.remove")}</button>`}` : ""}</td>
         </tr>`).join("")}</tbody></table>` : `<div class="muted">${t("coll.empty")}</div>`}`;
 
     const run = async (fn, ok) => {

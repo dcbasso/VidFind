@@ -50,6 +50,7 @@
     <div class="tabs">
       <button class="tab-btn active" data-tab="queue" data-i18n="admin.tab.queue"></button>
       <button class="tab-btn" data-tab="collections" data-i18n="coll.title"></button>
+      <button class="tab-btn admin-only hidden" data-tab="tags" data-i18n="tags.title"></button>
       <button class="tab-btn" data-tab="inbox" data-i18n="admin.tab.inbox"></button>
       <button class="tab-btn" data-tab="keys" data-i18n="admin.tab.keys"></button>
       <button class="tab-btn admin-only hidden" data-tab="users" data-i18n="admin.tab.users"></button>
@@ -80,6 +81,7 @@
     </div>
 
     <div id="pane-collections" class="card hidden"></div>
+    <div id="pane-tags" class="card hidden"></div>
 
     <!-- TAB: Samba Inbox -->
     <div id="pane-inbox" class="card hidden">
@@ -364,6 +366,29 @@
     }
     const fillInboxColl = () => VFColl.fill(document.getElementById("inbox-folder"), { empty: "inbox.keepSub" });
     const loadCollections = () => VFColl.manager(document.getElementById("pane-collections"), flash).then(fillInboxColl);
+    async function loadTags() {
+      const box = document.getElementById("pane-tags");
+      const list = (await (await fetch("/api/tags")).json()).tags;
+      box.replaceChildren();
+      const head = Object.assign(document.createElement("div"), { className: "section-title", textContent: t("tags.title") });
+      const intro = Object.assign(document.createElement("p"), { className: "muted", textContent: t(list.length ? "tags.intro" : "tags.empty") });
+      box.append(head, intro);
+      if (!list.length) return;
+      const table = Object.assign(document.createElement("table"), { className: "table" });
+      list.forEach((tg) => {
+        const tr = table.insertRow();
+        tr.insertCell().textContent = tg.name;
+        tr.insertCell().textContent = t("tags.count", { n: tg.videos });
+        const btn = Object.assign(document.createElement("button"), { type: "button", className: "btn btn-sm btn-danger", textContent: t("common.remove") });
+        btn.onclick = async () => {
+          if (!confirm(t("tags.confirmDelete", { name: tg.name, n: tg.videos }))) return;
+          await fetch("/api/tags/" + tg.id, { method: "DELETE" });
+          loadTags();
+        };
+        tr.insertCell().append(btn);
+      });
+      box.append(table);
+    }
     function openHash() {
       const b = location.hash && document.querySelector(`.tab-btn[data-tab="${CSS.escape(location.hash.slice(1))}"]:not(.hidden)`);
       if (b) b.click();
@@ -375,11 +400,12 @@
       btn.addEventListener("click", () => {
         activeTab = btn.dataset.tab;
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-        ["queue", "collections", "inbox", "keys", "users", "ai", "metrics", "skills", "settings"].forEach(t => {
+        ["queue", "collections", "tags", "inbox", "keys", "users", "ai", "metrics", "skills", "settings"].forEach(t => {
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
         if (activeTab === "collections") loadCollections();
+        if (activeTab === "tags") loadTags();
         if (activeTab === "inbox") { fillInboxColl(); loadInbox(); if (!inboxConv) VFConv.picker(document.getElementById("inbox-conv")).then(c => { inboxConv = c; }); }
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();

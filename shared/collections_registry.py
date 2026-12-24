@@ -140,8 +140,11 @@ def update(collection_id: int, name: str | None, description: str | None, db_pat
 
 
 def delete(collection_id: int, db_path: str | None = None) -> None:
-    """Só apaga coleção vazia; o diretório no disco não é tocado."""
-    if get(collection_id, db_path)["videos"]:
+    """Só apaga coleção vazia; o diretório no disco não é tocado. A padrão (pasta '') fica sempre."""
+    current = get(collection_id, db_path)
+    if not current["folder"]:
+        raise CollectionError("default", 409)
+    if current["videos"]:
         raise CollectionError("in_use", 409)
     conn = db.get_db(db_path)
     try:

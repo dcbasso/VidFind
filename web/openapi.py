@@ -287,6 +287,14 @@ def build_openapi_spec(server_url: str = "") -> dict:
                            "responses": {"200": {"description": "Apagado"}, "409": {"description": "Job em execução"},
                                          "503": {"description": "Busca fora do ar; nada foi apagado"}}},
             },
+            "/api/tags": {"get": {"summary": "Tags do acervo, com contagem", "responses": {"200": {"description": "Lista"}}}},
+            "/api/tags/{id}": {"delete": {"summary": "Apagar uma tag de todos os vídeos (admin)", "responses": {"200": {"description": "Apagada"}}}},
+            "/api/video/tags": {
+                "get": {"summary": "Tags de um vídeo", "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "Lista"}}},
+                "post": {"summary": "Marcar o vídeo (cria a tag se preciso): {video_path, name}", "responses": {"200": {"description": "Tags do vídeo"}}},
+                "delete": {"summary": "Desmarcar (video_path, tag_id)", "responses": {"200": {"description": "Tags do vídeo"}}},
+            },
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

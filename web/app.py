@@ -85,6 +85,8 @@ from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
+from tag_routes import bp as tags_bp
+from shared import tags
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -118,6 +120,7 @@ app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
+app.register_blueprint(tags_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
 
@@ -752,6 +755,7 @@ def videos():
     seen = {}
 
     # 1. Start with SQLite catalog so newly uploaded/processing videos appear immediately
+    tagged = tags.by_video()
     for v in list_catalog_videos():
         vp = v["play_path"]
         seen[vp] = {
@@ -762,6 +766,7 @@ def videos():
             "folder":        v["folder"],
             "primary_lang":  v["primary_lang"],
             "segment_count": 0,
+            "tags":          tagged.get(v["id"], []),
             "job_id":        v.get("latest_job_id"),
             "job_status":    v.get("job_status"),
             "job_progress":  v.get("job_progress"),
@@ -793,6 +798,7 @@ def videos():
                     "folder":        h.get("folder"),
                     "primary_lang":  "pt-BR",
                     "segment_count": 0,
+                    "tags":          [],
                     "job_id":        None,
                     "job_status":    "completed",
                     "job_progress":  100.0,

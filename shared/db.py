@@ -407,6 +407,21 @@ CREATE TABLE IF NOT EXISTS collections (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_tags (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (video_id, tag_id)
+);
 """
 
 
@@ -453,6 +468,9 @@ def init_db(db_path: str | None = None) -> None:
                 "ON CONFLICT(slug) DO UPDATE SET name = excluded.name, spec_json = excluded.spec_json",
                 (slug, name, json.dumps(spec), now, now),
             )
+        # coleção padrão (vídeos direto em RAW/): pasta '', nome que o admin pode trocar
+        conn.execute("INSERT OR IGNORE INTO collections (folder, name, created_at, updated_at) VALUES ('', 'RAW', ?, ?)",
+                     (now, now))
         # pastas que já existiam no acervo viram coleções
         for row in conn.execute("SELECT DISTINCT folder FROM videos").fetchall():
             _ensure_collection(conn, row["folder"], None)

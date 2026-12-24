@@ -5,6 +5,11 @@ from __future__ import annotations
 from test_recipes import _client, env  # noqa: F401  (mesma montagem de app e usuários)
 
 
+def _named(client):
+    """Coleções sem a padrão (pasta '')."""
+    return [c for c in client.get("/api/collections").get_json()["collections"] if c["folder"]]
+
+
 def test_key_and_filter(env):
     import shared.collections_registry as col
     assert col.key_of("RAW/Eventos/2026") == "Eventos/2026"
@@ -19,13 +24,13 @@ def test_videos_create_collections_and_rename_keeps_folder(env, tmp_path):
     db.upsert_video(raw_path=str(tmp_path / "a.mp4"), folder="RAW/Aulas", name="a")
     db.upsert_video(raw_path=str(tmp_path / "b.mp4"), folder="720p/Aulas", name="b")
     admin = _client(web, "root@x.com")
-    [c] = admin.get("/api/collections").get_json()["collections"]
+    [c] = _named(admin)
     assert (c["folder"], c["name"], c["videos"]) == ("Aulas", "Aulas", 2)
 
     r = admin.patch(f"/api/collections/{c['id']}", json={"name": "Aulas de 2026", "description": "Turma A"})
     assert r.get_json()["collection"]["folder"] == "Aulas"
     db.init_db()  # nova partida não recria pelo nome antigo
-    assert [x["name"] for x in admin.get("/api/collections").get_json()["collections"]] == ["Aulas de 2026"]
+    assert [x["name"] for x in _named(admin)] == ["Aulas de 2026"]
 
     import shared.collections_registry as col
     assert col.resolve("aulas de 2026") == "Aulas"
@@ -43,4 +48,19 @@ def test_create_validation_and_permissions(env):
     assert bia.patch(f"/api/collections/{made['id']}", json={"name": "x"}).status_code == 403
     assert bia.delete(f"/api/collections/{made['id']}").status_code == 403
     assert admin.delete(f"/api/collections/{made['id']}").status_code == 200
-    assert ana.get("/api/collections").get_json()["collections"] == []
+    assert _named(ana) == []
+
+
+def test_default_collection_is_renamed_by_admin_and_never_deleted(env, tmp_path):
+    web, db, _ = env
+    db.upsert_video(raw_path=str(tmp_path / "s.mp4"), folder="RAW", name="s")
+    ana, admin = _client(web, "ana@x.com"), _client(web, "root@x.com")
+    [d] = [c for c in admin.get("/api/collections").get_json()["collections"] if not c["folder"]]
+    assert (d["name"], d["videos"]) == ("RAW", 1)
+    assert ana.patch(f"/api/collections/{d['id']}", json={"name": "x"}).status_code == 403
+    assert admin.patch(f"/api/collections/{d['id']}", json={"name": "Originais"}).status_code == 200
+    db.init_db()                                                  # nova partida não volta para RAW
+    import shared.collections_registry as col
+    assert col.resolve("originais") == "" and '"RAW"' in col.meili_filter("Originais")
+    assert [c["name"] for c in admin.get("/api/collections").get_json()["collections"] if not c["folder"]] == ["Originais"]
+    assert admin.delete(f"/api/collections/{d['id']}").status_code == 409

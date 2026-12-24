@@ -271,6 +271,14 @@
     .cut-prompt { white-space: pre-wrap; font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--surface); padding: 8px; }
     @media (max-width: 700px) { .cut-form, .cut-item { padding: 12px 16px; } }
 
+    /* ── Tags ─────────────────────────────────────────────────────────────── */
+    .tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .tag-row[hidden] { display: none; }
+    #detail-tags { margin-top: 6px; }
+    .tag-chip { font-size: 0.72rem; border: 1px solid var(--border2); border-radius: 999px; padding: 2px 4px 2px 10px; color: var(--accent); }
+    .tag-chip button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 5px; }
+    .tag-input { background: var(--surface); border: 1px solid var(--border2); border-radius: 999px; color: inherit; font-size: 0.72rem; padding: 3px 10px; width: 130px; }
+
     /* ── Apagar vídeo ─────────────────────────────────────────────────────── */
     .action-btn[hidden] { display: none; }
     .action-btn.danger { color: var(--accent); border-color: var(--accent); }
@@ -374,6 +382,11 @@
         <div class="video-folder" id="detail-folder">—</div>
         <div class="video-name" id="detail-name">Carregando…</div>
         <div class="cut-note" id="detail-source"></div>
+        <div class="tag-row" id="detail-tags" hidden>
+          <span id="tag-list" class="tag-row"></span>
+          <input class="tag-input" id="tag-input" list="tag-options" maxlength="40" data-i18n-ph="tags.add">
+          <datalist id="tag-options"></datalist>
+        </div>
       </div>
       <div class="video-info-actions">
         <a id="btn-dl-srt"    class="action-btn" href="#" download>↓ <span data-i18n="video.dlSrt">SRT</span></a>
@@ -1066,6 +1079,32 @@
     }
   });
   initDelete();
+
+  // ── Tags ───────────────────────────────────────────────────────────────
+  function renderTags(list) {
+    cutEl("tag-list").innerHTML = list.map(tg => `<span class="tag-chip">${escHtml(tg.name)}<button type="button" data-tag="${tg.id}" title="${escHtml(t("tags.remove"))}">×</button></span>`).join("");
+    cutEl("detail-tags").hidden = false;
+  }
+  async function loadTagOptions() {
+    try { cutEl("tag-options").innerHTML = (await cutApi("/api/tags")).tags.map(tg => `<option value="${escHtml(tg.name)}"></option>`).join(""); }
+    catch (e) { /* sugestões são opcionais */ }
+  }
+  cutEl("tag-input").addEventListener("change", async (e) => {
+    const name = e.target.value.trim();
+    if (!name) return;
+    try {
+      renderTags((await cutApi("/api/video/tags", "POST", { video_path: videoPath, name })).tags);
+      e.target.value = "";
+      loadTagOptions();
+    } catch (err) { alert(t(err.message === "invalid_name" ? "tags.invalid" : "tags.error")); }
+  });
+  cutEl("tag-list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-tag]");
+    if (!btn) return;
+    try { renderTags((await cutApi(`/api/video/tags?video_path=${vp}&tag_id=${btn.dataset.tag}`, "DELETE")).tags); }
+    catch (err) { alert(t("tags.error")); }
+  });
+  cutApi(`/api/video/tags?video_path=${vp}`).then(d => { renderTags(d.tags); loadTagOptions(); }).catch(() => {});   // fora do catálogo: sem tags
 
   let lineage = null;
   const videoLink = (v) => `<a href="/video?path=${encodeURIComponent(v.video_path)}">${escHtml(v.name)}</a>`;
