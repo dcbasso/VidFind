@@ -87,7 +87,7 @@ def test_profiles_crud_and_isolation(env):
     assert d["default_ids"] == [d["profiles"][0]["id"]] and all(p["system"] for p in d["profiles"])
     r = ana.post("/api/conversion-profiles", json={"name": "Arquivo", "spec": {"codec": "h265", "crf": 24, "token": "720p", "x": "-y"}})
     p = r.get_json()["profile"]
-    assert r.status_code == 201 and set(p["spec"]) == {"codec", "height", "quality", "speed", "fps", "audio_kbps", "crf"}
+    assert r.status_code == 201 and set(p["spec"]) == {"codec", "height", "quality", "speed", "fps", "audio_kbps", "crf", "device"}
     url = f"/api/conversion-profiles/{p['id']}"
     assert "Arquivo" not in _ids(bia)
     assert [bia.patch(url, json={"name": "x"}).status_code, bia.delete(url).status_code, bia.post(url + "/duplicate").status_code] == [404] * 3
@@ -235,7 +235,7 @@ def test_gpu_setting_needs_a_working_encoder(env):
     db.create_user(email="root@x.com", name="Root", password="secretpassword", role="admin")
     root, ana = client("root"), client("ana")
     st = root.get("/api/settings").get_json()
-    assert st["settings"]["conversion_device"] == "cpu" and st["conversion_gpu"]["tested"] is False
+    assert st["settings"]["conversion_device"] == "auto" and st["conversion_gpu"]["tested"] is False
     pick = lambda c, v: c.patch("/api/settings", json={"conversion_device": v}).status_code
     assert (pick(root, "nvidia"), pick(root, "amd"), pick(ana, "cpu")) == (409, 400, 403)
     db.set_setting("conversion_gpu", json.dumps({"available": True, "codecs": ["h264"], "reason": ""}))
@@ -265,7 +265,52 @@ def test_gpu_is_used_only_when_tested_and_falls_back_to_cpu(env, monkeypatch):
         used.clear()
         job = _run(ana, db, idx, _video(db, src), ["Web 720p"])
         assert job["status"] == "completed" and used == expected
-    assert job["steps"][0]["checkpoint"] == {"device": "cpu", "gpu_error": "Cannot load libnvidia-encode.so.1"}
+    done = job["steps"][0]["checkpoint"]
+    assert (done["device"], done["gpu_error"]) == ("cpu", "Cannot load libnvidia-encode.so.1")
+    assert done["seconds"] >= 0 and done["size_bytes"] > 0
+
+
+def test_resolve_device():
+    from shared.conversion import resolve_device as r
+    both = ["h264", "h265"]
+    assert [r("auto", "auto", False, c, both)[0] for c in both] == ["cpu", "nvidia"]
+    assert [r("auto", "nvidia", False, c, both)[0] for c in both] == ["nvidia", "nvidia"]
+    assert [r("auto", "cpu", False, c, both)[0] for c in both] == ["cpu", "cpu"]
+    assert r("gpu", "cpu", False, "h264", both) == ("nvidia", None) and r("cpu", "nvidia", False, "h265", both) == ("cpu", None)
+    assert r("gpu", "auto", True, "h265", both) == ("cpu", "forced_cpu")
+    assert r("gpu", "auto", False, "h265", ["h264"]) == ("cpu", "gpu_unavailable")
+    assert r("auto", "auto", False, "h265", []) == ("cpu", None)
+
+
+@needs_ffmpeg
+def test_profile_device_and_force_cpu(env, monkeypatch):
+    client, db, idx, root = env
+    ana, used, real = client("ana"), [], idx._run_ffmpeg
+
+    def run(job, step, cmd, label, worker):
+        gpu = any("nvenc" in c for c in cmd)
+        used.append("gpu" if gpu else "cpu")
+        if gpu:     # sem placa nos testes: troca o codificador e roda de verdade
+            i = cmd.index("-c:v")
+            cmd = cmd[:i] + ["-c:v", "libx264"] + cmd[cmd.index("-pix_fmt"):]
+        real(job, step, cmd, label, worker)
+
+    monkeypatch.setattr(idx, "_run_ffmpeg", run)
+    idx.NVIDIA.update(available=True, codecs=["h264", "h265"])
+    for name, device in (("Na CPU", "cpu"), ("Na GPU", "gpu")):
+        assert ana.post("/api/conversion-profiles", json={"name": name, "spec": {"height": 0, "device": device}}).status_code == 201
+    assert ana.post("/api/conversion-profiles", json={"name": "x", "spec": {"device": "tpu"}}).get_json()["error"] == "device_invalid"
+    server = ana.get("/api/conversion-profiles").get_json()["server"]
+    assert server["auto"] == {"h264": "cpu", "h265": "cpu"}      # o teste da GPU ainda não foi gravado
+    for name, force, expected in (("a", "0", ["cpu", "gpu"]), ("b", "1", ["cpu"])):
+        db.set_setting("conversion_force_cpu", force)
+        src = root / f"RAW/Curso/{name}.mp4"
+        _make(src, secs=1)
+        used.clear()
+        job = _run(ana, db, idx, _video(db, src), ["Na CPU", "Na GPU"])
+        # mesmo ajuste em processadores diferentes = dois arquivos; com a CPU forçada, um só
+        assert job["status"] == "completed" and used == expected, job["error_message"]
+    assert sorted(f["device"] for f in db.list_video_files()) == ["cpu", "cpu", "nvidia"]
 
 
 def test_nvenc_command():

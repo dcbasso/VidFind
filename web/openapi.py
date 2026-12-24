@@ -198,7 +198,7 @@ def build_openapi_spec(server_url: str = "") -> dict:
                             "quality": {"type": "string", "enum": ["best", "2160", "1440", "1080", "720", "480"], "default": "1080", "description": "Qualidade do arquivo original (RAW)"},
                             "folder": {"type": "string", "default": "Downloads"},
                             "all_items": {"type": "boolean", "default": False, "description": "Playlist/carrossel inteiro (até 25 vídeos)"},
-                            "profile_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 10, "description": "Perfis de conversão (GET /api/conversion-profiles); cada um gera um arquivo. Substitui resolutions"},
+                            "profile_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 10, "description": "Perfis de conversão (GET /api/conversion-profiles); cada um gera um arquivo. Substitui resolutions. spec.device de cada perfil: auto (padrão), cpu ou gpu"},
                             "resolutions": {"type": "array", "items": {"type": "string", "enum": ["4k", "1080p", "720p"]}, "description": "Conversões a gerar (nunca aumenta a resolução)"},
                             "primary_lang": {"type": "string", "enum": ["pt-BR", "en", "es"]},
                             "extra_langs": {"type": "array", "items": {"type": "string", "enum": ["pt-BR", "en", "es"]}},

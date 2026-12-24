@@ -439,6 +439,8 @@ def settings_endpoint():
         if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
             return jsonify({"error": "gpu_unavailable"}), 409
         set_setting("conversion_device", data["conversion_device"])
+    if "conversion_force_cpu" in data:
+        set_setting("conversion_force_cpu", "1" if data["conversion_force_cpu"] in (True, "1") else "0")
     if "default_timebox_interval" in data:
         val = max(2, min(10, int(data["default_timebox_interval"])))
         set_setting("default_timebox_interval", str(val))
@@ -1041,7 +1043,7 @@ def resolutions():
         height = f" {f['height']}p" if f["height"] else ""
         variants.append({"token": f"file-{hashlib.sha1(f['path'].encode()).hexdigest()[:10]}",
                          "label": f"{f['label']} · {CODEC_LABEL.get(f['codec'], f['codec'])}{height}",
-                         "path": f["path"], "size": f["size_bytes"]})
+                         "path": f["path"], "size": f["size_bytes"], "device": f["device"], "seconds": f["seconds"]})
     return jsonify({"variants": variants})
 
 

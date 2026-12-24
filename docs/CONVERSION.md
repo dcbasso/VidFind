@@ -27,8 +27,25 @@ Web 4K e H.265 1080p) valem para todos e podem ser copiados, mas não alterados.
 
 ## CPU ou GPU
 
-O padrão é CPU. O admin pode trocar para NVIDIA em **Admin > Configurações Globais > Conversão de vídeo**, se o teste feito
-quando o `indexer` inicia tiver funcionado. Se a GPU falhar em um vídeo, a conversão é refeita na CPU. Veja [GPU.md](GPU.md).
+Cada perfil tem um **Processador**: Automático (padrão), CPU ou GPU. O admin define em **Admin > Configurações Globais >
+Conversão de vídeo** o que "Automático" faz:
+
+| Política | Automático usa |
+|---|---|
+| Recomendado (padrão) | GPU no H.265, CPU no H.264 |
+| Mais rápido | GPU sempre que possível |
+| Arquivos menores | CPU |
+
+Um perfil que pede CPU ou GPU vale mais que a política. A caixa **Não usar a GPU em nenhuma conversão** vale mais que tudo,
+para deixar a placa livre para a IA. A GPU só é usada se o teste feito quando o `indexer` inicia tiver funcionado; sem ela,
+ou se ela falhar em um vídeo, a conversão é feita na CPU. Instalações anteriores continuam em CPU até o admin mudar.
+
+Cada conversão registra onde rodou, quanto levou e o tamanho (fila do Admin e menu de download do vídeo). Veja [GPU.md](GPU.md).
+
+## Criar um perfil
+
+Em **Perfil > Perfis de conversão**, "Para que é este vídeo?" preenche formato, resolução e qualidade: assistir no
+navegador, celular, guardar ocupando pouco ou entregar em 4K. Qualquer ajuste manual vira "Personalizado".
 
 ## Arquivos
 

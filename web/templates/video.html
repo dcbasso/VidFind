@@ -561,7 +561,7 @@
         menu.className = "dl-menu";
         menu.innerHTML = variants.map(v => `
           <button class="dl-opt" data-path="${escHtml(v.path)}">
-            <span class="dl-lbl">${escHtml(v.label)}</span>
+            <span class="dl-lbl">${escHtml([v.label, v.device && (v.device === "nvidia" ? "GPU" : "CPU"), v.seconds && Math.round(v.seconds) + " s"].filter(Boolean).join(" · "))}</span>
             <span class="dl-size">${fmtBytes(v.size)}</span>
           </button>`).join("");
         document.body.appendChild(menu);

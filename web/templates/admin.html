@@ -298,10 +298,13 @@
         <div class="field">
           <label for="set-device" data-i18n="conv.device"></label>
           <select class="select" id="set-device">
-            <option value="cpu">CPU</option>
-            <option value="nvidia">GPU NVIDIA (NVENC)</option>
+            <option value="auto" data-i18n="conv.policy.auto"></option>
+            <option value="nvidia" data-i18n="conv.policy.nvidia"></option>
+            <option value="cpu" data-i18n="conv.policy.cpu"></option>
           </select>
           <p class="muted" id="set-device-info" style="margin-top:6px"></p>
+          <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:normal">
+            <input type="checkbox" id="set-force-cpu"><span data-i18n="conv.forceCpu"></span></label>
         </div>
         <div class="field">
           <label for="set-inbox">Subpasta de entrada Samba</label>
@@ -402,8 +405,7 @@
             : reason === "no_speech" ? ` — ${t("job.stepNoSpeech")}`
             : reason === "duplicate" ? ` — ${t("job.stepDuplicate")}`
             : s.status === "failed" ? ` — ${t("job.stepFailed")}`
-            : s.checkpoint && s.checkpoint.gpu_error ? ` — ${t("job.stepGpuFallback")}`
-            : s.checkpoint && s.checkpoint.device === "nvidia" ? " — GPU"
+            : s.checkpoint && s.checkpoint.device ? convResult(s.checkpoint)
             : s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
           return `<div class="step-item">
             <span>${esc(s.label)}${ckpt}</span>
@@ -842,6 +844,13 @@
     document.getElementById("set-interval").addEventListener("input", (e) => {
       document.getElementById("set-interval-val").textContent = e.target.value + "s";
     });
+    // resultado real de uma conversão: onde rodou, quanto levou e o tamanho
+    function convResult(c) {
+      const note = c.gpu_error ? t("job.stepGpuFallback") : c.note ? t("job.note." + c.note) : "";
+      return " — " + [c.device === "nvidia" ? "GPU" : "CPU", c.seconds ? Math.round(c.seconds) + " s" : "",
+        c.size_bytes ? (c.size_bytes / 1048576).toFixed(1) + " MB" : "", note].filter(Boolean).join(" · ");
+    }
+
     async function loadSettings() {
       const data = await fetch("/api/settings").then(r => r.json());
       const s = data.settings || {};
@@ -850,7 +859,8 @@
       document.getElementById("set-lang").value = s.default_language || "pt-BR";
       document.getElementById("set-proxy").value = s.default_proxy_resolution || "720p";
       const gpu = data.conversion_gpu, dev = document.getElementById("set-device");
-      dev.value = s.conversion_device || "cpu";
+      dev.value = s.conversion_device || "auto";
+      document.getElementById("set-force-cpu").checked = s.conversion_force_cpu === "1";
       dev.querySelector("[value=nvidia]").disabled = !gpu.available && dev.value !== "nvidia";
       document.getElementById("set-device-info").textContent = !gpu.tested ? t("conv.gpuUntested")
         : gpu.available ? t("conv.gpuOk") : t(dev.value === "nvidia" ? "conv.gpuLost" : "conv.gpuOff", { reason: gpu.reason });
@@ -893,6 +903,7 @@
           default_language: document.getElementById("set-lang").value,
           default_proxy_resolution: document.getElementById("set-proxy").value,
           conversion_device: document.getElementById("set-device").value,
+          conversion_force_cpu: document.getElementById("set-force-cpu").checked,
           inbox_subdir: document.getElementById("set-inbox").value.trim(),
           max_concurrent_jobs: parseInt(document.getElementById("set-conc").value, 10),
         }),

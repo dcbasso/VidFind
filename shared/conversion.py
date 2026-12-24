@@ -23,14 +23,17 @@ CRF_RANGE = (16, 34)
 QUALITIES = {"h264": {"high": 19, "balanced": 22, "economy": 26}, "h265": {"high": 22, "balanced": 26, "economy": 30}}
 MAX_PROFILES_PER_USER = 30
 MAX_PER_VIDEO = 10
-DEVICES = ("cpu", "nvidia")
+# Política do ambiente para perfis "Automático": auto = GPU no H.265 e CPU no H.264 (medido: no H.264 a GPU quase não
+# ganha tempo e gera arquivos maiores); nvidia = GPU sempre que possível; cpu = arquivos menores.
+DEVICES = ("auto", "nvidia", "cpu")
+PROFILE_DEVICES = ("auto", "cpu", "gpu")
 # NVENC: a escala de qualidade (cq) não equivale ao CRF e os presets têm outros nomes.
 NVENC = {"h264": "h264_nvenc", "h265": "hevc_nvenc"}
 NVENC_CQ_OFFSET = {"h264": 4, "h265": 4}     # medido por SSIM numa RTX 3060 (docs/GPU.md)
 NVENC_PRESET = {"fast": "p3", "medium": "p5", "slow": "p7"}
 CODEC_LABEL = {"h264": "H.264", "h265": "H.265"}
 
-DEFAULT_SPEC = {"codec": "h264", "height": 720, "quality": "balanced", "crf": None, "speed": "medium", "fps": 0, "audio_kbps": 128}
+DEFAULT_SPEC = {"codec": "h264", "height": 720, "quality": "balanced", "crf": None, "speed": "medium", "fps": 0, "audio_kbps": 128, "device": "auto"}
 # `token`: mantém a pasta e o nome que o VidFind sempre usou (720p/…_720p.mp4). Só perfis do sistema têm.
 SYSTEM_PROFILES = {
     "web-720p": ("Web 720p", {**DEFAULT_SPEC, "token": "720p"}),
@@ -56,7 +59,7 @@ def clean_spec(raw) -> dict:
         raise ConversionError("spec_invalid")
     out = {}
     for key, allowed in (("codec", CODECS), ("height", HEIGHTS), ("quality", ("high", "balanced", "economy")),
-                         ("speed", SPEEDS), ("fps", FPS), ("audio_kbps", AUDIO_KBPS)):
+                         ("speed", SPEEDS), ("fps", FPS), ("audio_kbps", AUDIO_KBPS), ("device", PROFILE_DEVICES)):
         v = raw.get(key, DEFAULT_SPEC[key])
         if isinstance(v, bool) or v not in allowed:
             raise ConversionError(f"{key}_invalid")
@@ -83,9 +86,23 @@ def effective(spec: dict, src_height: int | None, src_fps: float | None) -> dict
             "audio_kbps": spec["audio_kbps"]}
 
 
-def output_name(stem: str, video_id: int, name: str, eff: dict) -> str:
+def resolve_device(pref: str, policy: str, force_cpu: bool, codec: str, gpu_codecs) -> tuple[str, str | None]:
+    """Onde a conversão roda de fato ("cpu" ou "nvidia") e, se não for o que o perfil pediu, o motivo."""
+    if force_cpu:
+        return "cpu", "forced_cpu" if pref == "gpu" else None
+    wants_gpu = pref == "gpu" or (pref == "auto" and (policy == "nvidia" or (policy == "auto" and codec == "h265")))
+    if not wants_gpu:
+        return "cpu", None
+    if codec in gpu_codecs:
+        return "nvidia", None
+    return "cpu", "gpu_unavailable" if pref == "gpu" else None
+
+
+def output_name(stem: str, video_id: int, name: str, eff: dict, pref: str = "auto") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()).strip("-")
-    digest = hashlib.sha1(json.dumps(eff, sort_keys=True).encode()).hexdigest()[:6]
+    # "auto" fica fora do resumo: os nomes dos arquivos já gerados não mudam
+    key = eff if pref == "auto" else {**eff, "device": pref}
+    digest = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
     return f"{stem}_{(slug or 'perfil')[:40]}_v{video_id}-{digest}.mp4"
 
 

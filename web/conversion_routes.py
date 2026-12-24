@@ -2,6 +2,8 @@
 # Copyright (c) 2025 Dante Basso. MIT License.
 """Perfis de conversão: os do sistema valem para todos (só leitura); os pessoais são de cada usuário."""
 
+import json
+
 from flask import Blueprint, jsonify, request
 
 from shared import conversion
@@ -21,6 +23,17 @@ bp = Blueprint("conversion", __name__)
 def _body() -> dict:
     b = request.get_json(silent=True)
     return b if isinstance(b, dict) else {}
+
+
+def _server() -> dict:
+    """O que o perfil "Automático" faz neste servidor, para a tela explicar antes de o usuário escolher."""
+    try:
+        codecs = json.loads(get_setting("conversion_gpu", "") or "{}").get("codecs") or []
+    except ValueError:
+        codecs = []
+    policy, force = get_setting("conversion_device", "auto"), get_setting("conversion_force_cpu", "0") == "1"
+    auto = {c: conversion.resolve_device("auto", policy, force, c, codecs)[0] for c in conversion.CODECS}
+    return {"gpu_codecs": codecs, "force_cpu": force, "auto": auto}
 
 
 def _not_found():
@@ -45,7 +58,9 @@ def profiles_list():
         "default_ids": [p["id"] for p in profiles if p["system"] and p["spec"].get("token") == token],
         "options": {"codec": conversion.CODECS, "height": conversion.HEIGHTS, "quality": list(conversion.QUALITIES["h264"]),
                     "speed": conversion.SPEEDS, "fps": conversion.FPS, "audio_kbps": conversion.AUDIO_KBPS,
-                    "crf": conversion.CRF_RANGE, "crf_by_quality": conversion.QUALITIES},
+                    "crf": conversion.CRF_RANGE, "crf_by_quality": conversion.QUALITIES,
+                    "device": conversion.PROFILE_DEVICES},
+        "server": _server(),
         "max_per_video": conversion.MAX_PER_VIDEO,
     })
 
