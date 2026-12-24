@@ -79,6 +79,8 @@ from ask_routes import bp as ask_bp
 from profile_routes import bp as profile_bp
 from skill_routes import bp as skills_bp
 from conversion_routes import bp as conversion_bp
+from collection_routes import bp as collections_bp
+from shared import collections_registry as collections
 from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
@@ -108,6 +110,7 @@ init_db()
 ensure_default_admin()
 ensure_default_ai_provider(os.environ.get("OLLAMA_URL", ""), os.environ.get("OLLAMA_CHAT_MODEL", ""))
 app.register_blueprint(ai_bp)
+app.register_blueprint(collections_bp)
 app.register_blueprint(ask_bp)
 app.register_blueprint(profile_bp)
 app.register_blueprint(skills_bp)
@@ -439,6 +442,8 @@ def settings_endpoint():
         if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
             return jsonify({"error": "gpu_unavailable"}), 409
         set_setting("conversion_device", data["conversion_device"])
+    if "conversion_force_cpu" in data:
+        set_setting("conversion_force_cpu", "1" if data["conversion_force_cpu"] in (True, "1") else "0")
     if "default_timebox_interval" in data:
         val = max(2, min(10, int(data["default_timebox_interval"])))
         set_setting("default_timebox_interval", str(val))
@@ -486,7 +491,7 @@ def _search_params():
         limit = 50
     filters = []
     if folder:
-        filters.append(f'folder = "{_meili_escape(folder)}"')
+        filters.append(collections.meili_filter(folder))
     if lang:
         filters.append(f'lang = "{_meili_escape(lang)}"')
     return q, " AND ".join(filters), mode, limit, reason
@@ -729,7 +734,7 @@ def system_info():
         pass
 
     return jsonify({
-        "folders": len(folders_set),
+        "folders": len({collections.key_of(f) for f in folders_set} - {""}),
         "videos": len(videos_set),
         "captions": captions,
         "scenes": scenes,
@@ -1041,7 +1046,7 @@ def resolutions():
         height = f" {f['height']}p" if f["height"] else ""
         variants.append({"token": f"file-{hashlib.sha1(f['path'].encode()).hexdigest()[:10]}",
                          "label": f"{f['label']} · {CODEC_LABEL.get(f['codec'], f['codec'])}{height}",
-                         "path": f["path"], "size": f["size_bytes"]})
+                         "path": f["path"], "size": f["size_bytes"], "device": f["device"], "seconds": f["seconds"]})
     return jsonify({"variants": variants})
 
 

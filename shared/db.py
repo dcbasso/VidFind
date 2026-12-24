@@ -41,7 +41,8 @@ DEFAULT_SETTINGS = {
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
-    "conversion_device": "cpu",
+    "conversion_device": "auto",
+    "conversion_force_cpu": "0",
     "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
 }
 
@@ -383,10 +384,34 @@ CREATE TABLE IF NOT EXISTS video_files (
     codec TEXT NOT NULL,
     height INTEGER,
     size_bytes INTEGER,
+    device TEXT,                                               -- cpu | nvidia
+    seconds REAL,                                              -- tempo da conversão
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_video_files_video ON video_files(video_id);
+
+CREATE TABLE IF NOT EXISTS collections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    folder TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
+
+
+def _ensure_collection(conn, folder: str, created_by: int | None) -> None:
+    from shared.collections_registry import key_of
+    key = key_of(folder)
+    if not key or key.startswith((".", "_")):
+        return
+    now = utc_now()
+    conn.execute(
+        "INSERT OR IGNORE INTO collections (folder, name, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (key, key, created_by, now, now),
+    )
 
 
 def init_db(db_path: str | None = None) -> None:
@@ -396,6 +421,10 @@ def init_db(db_path: str | None = None) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
         if "script_files" not in cols:        # bancos criados antes do passo 8
             conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(video_files)").fetchall()}
+        for name, kind in (("device", "TEXT"), ("seconds", "REAL")):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE video_files ADD COLUMN {name} {kind}")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -408,6 +437,9 @@ def init_db(db_path: str | None = None) -> None:
                 "ON CONFLICT(slug) DO UPDATE SET name = excluded.name, spec_json = excluded.spec_json",
                 (slug, name, json.dumps(spec), now, now),
             )
+        # pastas que já existiam no acervo viram coleções
+        for row in conn.execute("SELECT DISTINCT folder FROM videos").fetchall():
+            _ensure_collection(conn, row["folder"], None)
     finally:
         conn.close()
 
@@ -1211,6 +1243,7 @@ def upsert_video(
                 size_bytes, primary_lang, created_by, now, now,
             ),
         )
+        _ensure_collection(conn, folder, created_by)
         row = conn.execute("SELECT * FROM videos WHERE raw_path = ?", (raw_path,)).fetchone()
         return dict(row)
     finally:
@@ -2410,11 +2443,16 @@ def resolve_conversions(profile_ids: Any, user_id: int, db_path: str | None = No
 
 
 def register_video_file(video_id: int, path: str, label: str, codec: str, height: int | None, size_bytes: int,
-                        db_path: str | None = None) -> None:
+                        device: str | None = None, seconds: float | None = None, db_path: str | None = None) -> None:
+    """Arquivo reaproveitado (sem converter de novo) chega sem device/seconds e mantém os registrados."""
     conn = get_db(db_path)
     try:
-        conn.execute("INSERT OR REPLACE INTO video_files (path, video_id, label, codec, height, size_bytes, created_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (path, video_id, label, codec, height, size_bytes, utc_now()))
+        conn.execute(
+            "INSERT INTO video_files (path, video_id, label, codec, height, size_bytes, device, seconds, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET video_id = excluded.video_id, "
+            "label = excluded.label, codec = excluded.codec, height = excluded.height, size_bytes = excluded.size_bytes, "
+            "device = COALESCE(excluded.device, video_files.device), seconds = COALESCE(excluded.seconds, video_files.seconds)",
+            (path, video_id, label, codec, height, size_bytes, device, seconds, utc_now()))
     finally:
         conn.close()
 

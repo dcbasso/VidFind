@@ -32,7 +32,7 @@ Permite que quem usa o projeto personalize a identidade visual **sem alterar có
 | `logo_url` | string ou null | URL/path da logo. `null` exibe o `title` em texto (marca waveform + nome). |
 | `title` | string ou null | Nome exibido no header, tab do browser e footer. |
 | `theme` | `"nocturne"` \| `"ocean"` \| `"palenight"` \| `"onedark"` | Tema padrão (pode ser sobrescrito pelo usuário via seletor). |
-| `lang` | `"pt"` \| `"en"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário via seletor). |
+| `lang` | `"pt"` \| `"en"` \| `"es"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário via seletor). |
 | `resolutions` | string[] | Tokens de resolução para o menu de download, em ordem de exibição. Ver §4.3. |
 
 O frontend carrega via `GET /api/config`. Falhas silenciosas — o sistema funciona sem o arquivo.
@@ -134,7 +134,7 @@ API (`window.VFI18N` + global `t`):
 recebe o nome do vídeo) — o `applyStatic()` sobrescreveria o dado.
 
 Seletor de idioma: botão + popover ao lado do seletor de tema (index.html); botão que
-cicla PT/EN no header (video.html). Formatação de número/data segue o idioma
+cicla PT/EN/ES no header (video.html); `<select>` `VFI18N.switcher()` em Admin, Upload, Login e Perfil. Formatação de número/data segue o idioma
 (`pt-BR`/`en-US`).
 
 ### Regra de prioridade de idioma
@@ -194,7 +194,7 @@ Substitui as antigas abas horizontais. Contém `.nav-item` (Busca geral/Legendas
 - `.nav-item.active`: fundo `--color-accent-800`, texto `--color-accent-100`.
 
 ### `.filter-bar` — Barra de filtros (topo do `main`)
-Campo de busca (`.field.grow`, **oculto na aba Vídeos**) + `<select>` de pasta
+Campo de busca (`.field.grow`, **oculto na aba Vídeos**) + `<select>` de coleção
 (`.field.folder`, `#folder-select`, reconstruído por aba em `buildFolderSelect()`).
 
 ### Estado vazio (`.empty`) — Legendas/Cenas sem query
@@ -261,7 +261,8 @@ footer (48px)
 | `GET` | `/api/system` | Diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço) |
 | `GET` | `/api/search/all` | Aba Busca geral (falas + cenas, `mode`) |
 | `GET` | `/api/languages` | `<select id=content-lang-select>` (idioma do conteúdo nas abas de busca; `localStorage["vf-content-lang"]`, padrão = idioma da UI se existir no acervo) |
-| `GET` | `/api/folders` | `<select>` de pasta (Legendas/Cenas) |
+| `GET` | `/api/folders` | Valores para o filtro de coleção (Legendas/Cenas) |
+| `GET/POST/PATCH/DELETE` | `/api/collections[/<id>]` | Nomes das coleções (`web/static/collections.js`: rótulo, lista de escolha e cadastro em Admin > Coleções) |
 | `GET` | `/api/search?q=&folder=&limit=` | Aba Legendas |
 | `GET` | `/api/search/scenes?q=&folder=&limit=` | Aba Cenas |
 | `GET` | `/api/videos` | Aba Vídeos |
@@ -307,6 +308,7 @@ Todo estado vive em variáveis module-level no `<script>`:
 - **Novo tema**: adicionar `[data-theme="nome"] { --color-bg/surface/text/accent/accent-2 }`
   (só 5 roles — as rampas caem por fórmula) + incluir em `THEME_DEFS`/`THEMES` do JS
   (em `index.html` e `video.html`).
+- **Texto novo**: entra em `pt`, `en` e `es`; com marcação própria use `data-i18n-html`
 - **Novo idioma**: adicionar uma entrada em `TRANSLATIONS` e em `LANGS` no
   `web/static/i18n.js` (traduzindo todas as chaves existentes). Nada mais a mudar.
 - **Nova string de UI**: adicionar a chave em `TRANSLATIONS` (pt **e** en) e usar

@@ -11,11 +11,27 @@
     if (!r.ok) throw new Error(t("conv.err." + (ERRORS.includes(d.error) ? d.error : "failed")));
     return d;
   }
+  // o único nome em português entre os perfis do sistema
+  const title = (p) => (p.system ? p.name.replace(/^Economia /, t("conv.sys.economy") + " ") : p.name);
   const height = (h) => (h ? t("conv.upTo", { h }) : t("conv.original"));
-  function summary(s) {
-    return [CODEC[s.codec], height(s.height), s.crf === null || s.crf === undefined ? t("conv.q." + s.quality) : "CRF " + s.crf,
-      s.fps ? s.fps + " fps" : "", s.audio_kbps + " kbps"].filter(Boolean).join(" · ");
+  /* "cpu" ou "gpu": onde o perfil vai rodar neste servidor (mesma regra de resolve_device). */
+  function runsOn(s, server) {
+    const pref = s.device || "auto";
+    if (server.force_cpu || pref === "cpu") return "cpu";
+    if (pref === "gpu") return server.gpu_codecs.includes(s.codec) ? "gpu" : "cpu";
+    return server.auto[s.codec] === "nvidia" ? "gpu" : "cpu";
   }
+  function summary(s, server) {
+    return [CODEC[s.codec], height(s.height), s.crf === null || s.crf === undefined ? t("conv.q." + s.quality) : "CRF " + s.crf,
+      s.fps ? s.fps + " fps" : "", s.audio_kbps + " kbps", server.gpu_codecs.length ? runsOn(s, server).toUpperCase() : ""]
+      .filter(Boolean).join(" · ");
+  }
+  const PURPOSES = {
+    watch: { codec: "h264", height: 1080, quality: "balanced", device: "auto" },
+    phone: { codec: "h264", height: 720, quality: "economy", device: "auto" },
+    archive: { codec: "h265", height: 1080, quality: "balanced", device: "cpu" },      // a GPU geraria arquivo maior
+    deliver: { codec: "h265", height: 2160, quality: "high", device: "auto" },
+  };
 
   /* Seletor. `selected()` devolve os ids; a última escolha fica no navegador.
      `rawSafe`: true/false se já se sabe que o original toca no navegador; null se ainda não dá para saber. */
@@ -30,7 +46,7 @@
     const on = opts.selected || (Array.isArray(saved) ? saved.filter((i) => known.includes(i)) : data.default_ids);
     box.innerHTML = `<div class="conv-list">${data.profiles.map((p) => `
       <label class="conv-item"><input type="checkbox" value="${p.id}" ${on.includes(p.id) ? "checked" : ""}>
-        <span><b>${esc(p.name)}</b><small>${esc(summary(p.spec))}</small></span></label>`).join("")}</div>
+        <span><b>${esc(title(p))}</b><small>${esc(summary(p.spec, data.server))}</small></span></label>`).join("")}</div>
       <div class="conv-hint" role="status"></div>
       <a class="conv-link" href="/profile#conversion" target="_blank" rel="noopener">${t("conv.manage")}</a>`;
     const hint = box.querySelector(".conv-hint");
@@ -55,11 +71,16 @@
 
     function form() {
       const s = editing.spec, auto = s.crf === null || s.crf === undefined;
-      return `<form id="cv-form" class="conv-form">
+      const purposes = editing.id ? "" : `<fieldset class="conv-purposes"><legend>${t("conv.purpose")}</legend>${[...Object.keys(PURPOSES), "custom"].map((k) => `
+          <label class="conv-item"><input type="radio" name="cv-purpose" value="${k}" ${(editing.purpose || "custom") === k ? "checked" : ""}>
+            <span><b>${t("conv.p." + k)}</b><small>${t("conv.p." + k + "Why")}</small></span></label>`).join("")}</fieldset>`;
+      return `<form id="cv-form" class="conv-form">${purposes}
         <div class="field"><label for="cv-name">${t("conv.f.name")}</label><input class="input" id="cv-name" maxlength="60" required value="${esc(editing.name)}"></div>
         <div class="grid-2">${sel("codec", (v) => CODEC[v], s.codec)}${sel("height", height, s.height)}</div>
         <div class="conv-hint" id="cv-codec-hint"></div>
         ${sel("quality", (v) => t("conv.q." + v), s.quality)}
+        ${sel("device", (v) => t("conv.d." + v), s.device || "auto")}
+        <div class="conv-hint" id="cv-device-hint" role="status"></div>
         <details ${auto && s.speed === "medium" && !s.fps && s.audio_kbps === 128 ? "" : "open"}><summary>${t("conv.advanced")}</summary>
           <div class="grid-2">${sel("speed", (v) => t("conv.s." + v), s.speed)}${sel("fps", (v) => (v ? t("conv.upToFps", { n: v }) : t("conv.original")), s.fps)}</div>
           <div class="grid-2">${sel("audio_kbps", (v) => v + " kbps", s.audio_kbps)}
@@ -72,7 +93,7 @@
     }
 
     function render(msg) {
-      box.innerHTML = data.profiles.map((p) => `<div class="conv-row"><span><b>${esc(p.name)}</b><small>${esc(summary(p.spec))}</small></span>
+      box.innerHTML = data.profiles.map((p) => `<div class="conv-row"><span><b>${esc(title(p))}</b><small>${esc(summary(p.spec, data.server))}</small></span>
           <span class="conv-acts">${p.system ? `<small>${t("conv.system")}</small>` : `<button class="btn" data-cv="edit" data-id="${p.id}">${t("conv.edit")}</button>
             <button class="btn" data-cv="delete" data-id="${p.id}">${t("conv.delete")}</button>`}
             <button class="btn" data-cv="copy" data-id="${p.id}">${t("conv.copy")}</button></span></div>`).join("")
@@ -84,14 +105,31 @@
       const sync = () => {
         $("codec-hint").textContent = $("codec").value === "h265" ? t("conv.h265Help") : "";
         $("crf").placeholder = data.options.crf_by_quality[$("codec").value][$("quality").value];
+        const spec = { codec: $("codec").value, device: $("device").value }, srv = data.server, on = runsOn(spec, srv);
+        const why = srv.force_cpu ? "forced" : !srv.gpu_codecs.includes(spec.codec) ? "noGpu" : on + "_" + spec.codec;
+        $("device-hint").textContent = t("conv.runsOn", { where: on.toUpperCase() }) + " " + t("conv.why." + why);
       };
-      f.onchange = sync;
+      f.onchange = (e) => {
+        if (e.target.name === "cv-purpose") {
+          const k = e.target.value, p = PURPOSES[k];
+          if (p) {
+            const auto = Object.keys(PURPOSES).map((x) => t("conv.p." + x));
+            if (!$("name").value || auto.includes($("name").value)) $("name").value = t("conv.p." + k);
+            ["codec", "height", "quality", "device"].forEach((x) => { $(x).value = p[x]; });
+            $("crf").value = "";
+          }
+        } else if (["codec", "height", "quality", "device"].includes(e.target.id.slice(3))) {
+          const custom = f.querySelector('[name="cv-purpose"][value="custom"]');
+          if (custom) custom.checked = true;
+        }
+        sync();
+      };
       sync();
       f.onsubmit = async (e) => {
         e.preventDefault();
         const num = (id) => Number($(id).value);
         const spec = { codec: $("codec").value, height: num("height"), quality: $("quality").value, speed: $("speed").value,
-          fps: num("fps"), audio_kbps: num("audio_kbps"), crf: $("crf").value === "" ? null : num("crf") };
+          fps: num("fps"), audio_kbps: num("audio_kbps"), device: $("device").value, crf: $("crf").value === "" ? null : num("crf") };
         editing = { ...editing, name: $("name").value, spec };
         await act(async () => {
           await api("/api/conversion-profiles" + (editing.id ? "/" + editing.id : ""), editing.id ? "PATCH" : "POST", { name: editing.name, spec });
@@ -110,7 +148,7 @@
       if (!b) return;
       const p = data.profiles.find((x) => x.id === Number(b.dataset.id));
       const what = b.dataset.cv;
-      if (what === "new") editing = { name: "", spec: { codec: "h264", height: 1080, quality: "balanced", crf: null, speed: "medium", fps: 0, audio_kbps: 128 } };
+      if (what === "new") editing = { name: "", spec: { codec: "h264", height: 1080, quality: "balanced", crf: null, speed: "medium", fps: 0, audio_kbps: 128, device: "auto" } };
       if (what === "edit") editing = { id: p.id, name: p.name, spec: p.spec };
       if (what === "cancel") editing = null;
       if (what === "copy") return act(async () => { await api(`/api/conversion-profiles/${p.id}/duplicate`, "POST"); return t("conv.copied"); });
@@ -139,6 +177,10 @@
     .conv-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--color-neutral-800); }
     .conv-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .conv-form { margin-top: 12px; }
+    .conv-purposes { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .conv-purposes legend { font-size: 13px; margin-bottom: 6px; }
+    .conv-purposes label.conv-item { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; flex: 1 1 220px; padding: 8px 10px; border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 6px); cursor: pointer; font-size: 13px; text-transform: none; letter-spacing: normal; }
+    .conv-purposes label.conv-item:has(input:checked) { border-color: var(--color-accent); }
     .conv-form summary { cursor: pointer; margin: 6px 0 10px; font-size: 13px; }`;
   document.head.appendChild(css);
   window.VFConv = { picker, manager };

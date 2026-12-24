@@ -122,7 +122,7 @@ http://localhost:8080
 |---|---|
 | Search by speech | "Subtitles" tab — type any word |
 | Search by scene | "Scenes" tab — describe what you see |
-| Filter by folder | Left sidebar |
+| Filter by collection | Left sidebar |
 | Watch exact moment | "▶ Watch" button on result |
 | View full transcript | "≡ Subtitles" button on result |
 | Download subtitle (.srt) | "↓ SRT" button |

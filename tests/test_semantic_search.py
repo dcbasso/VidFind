@@ -74,7 +74,7 @@ def test_hybrid_query_shape_and_filters(web, monkeypatch):
     for q in payload["queries"]:
         assert q["hybrid"] == {"embedder": "default", "semanticRatio": 0.5}
         assert q["rankingScoreThreshold"] == web.SEMANTIC_MIN_SCORE
-        assert q["filter"] == 'folder = "a/b" AND lang = "pt-BR"'
+        assert q["filter"] == 'folder IN ["a/b", "RAW/a/b", "4k/a/b", "1080p/a/b", "720p/a/b", "CONVERTED/a/b"] AND lang = "pt-BR"'
 
 
 @pytest.mark.parametrize("mode,ratio", [("semantic", 1.0), ("keyword", None), ("bogus", 0.5)])

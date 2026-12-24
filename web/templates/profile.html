@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VidFind — Meu perfil</title>
+  <title data-i18n="pf.pageTitle">VidFind — Meu perfil</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
@@ -22,31 +22,32 @@
       <span id="brand-title">VidFind</span>
     </a>
     <div class="topbar-right">
-      <a href="/" class="btn">← Acervo</a>
-      <button class="btn" id="logout-btn">Sair</button>
+      <select id="ui-lang" class="select" style="width:auto"></select>
+      <a href="/" class="btn" data-i18n="common.archive"></a>
+      <button class="btn" id="logout-btn" data-i18n="common.logout"></button>
     </div>
   </div>
 
   <div class="container">
-    <div class="page-title">Meu perfil</div>
+    <div class="page-title" data-i18n="pf.title"></div>
     <div id="msg" class="alert hidden"></div>
 
     <div class="card box" style="margin-bottom:16px">
-      <div class="section-title">Conta</div>
-      <div class="field"><label>E-mail</label><input class="input" id="p-email" disabled></div>
-      <div class="field"><label>Perfil de acesso</label><input class="input" id="p-role" disabled></div>
+      <div class="section-title" data-i18n="pf.account"></div>
+      <div class="field"><label data-i18n="common.email"></label><input class="input" id="p-email" disabled></div>
+      <div class="field"><label data-i18n="pf.access"></label><input class="input" id="p-role" disabled></div>
       <form id="name-form">
-        <div class="field"><label>Nome</label><input class="input" id="p-name" maxlength="80" required></div>
-        <button class="btn btn-primary" type="submit">Salvar nome</button>
+        <div class="field"><label data-i18n="common.name"></label><input class="input" id="p-name" maxlength="80" required></div>
+        <button class="btn btn-primary" type="submit" data-i18n="pf.saveName"></button>
       </form>
     </div>
 
     <div class="card box" style="margin-bottom:16px">
-      <div class="section-title">Trocar senha</div>
+      <div class="section-title" data-i18n="pf.changePw"></div>
       <form id="pw-form" autocomplete="off">
-        <div class="field"><label>Senha atual</label><input class="input" type="password" id="pw-cur" required autocomplete="current-password"></div>
-        <div class="field"><label>Nova senha (mínimo 6 caracteres)</label><input class="input" type="password" id="pw-new" minlength="6" required autocomplete="new-password"></div>
-        <button class="btn btn-primary" type="submit">Trocar senha</button>
+        <div class="field"><label data-i18n="pf.curPw"></label><input class="input" type="password" id="pw-cur" required autocomplete="current-password"></div>
+        <div class="field"><label data-i18n="pf.newPw"></label><input class="input" type="password" id="pw-new" minlength="6" required autocomplete="new-password"></div>
+        <button class="btn btn-primary" type="submit" data-i18n="pf.changePw"></button>
       </form>
     </div>
 
@@ -57,12 +58,11 @@
     </div>
 
     <div class="card box">
-      <div class="section-title">Preferências</div>
+      <div class="section-title" data-i18n="pf.prefs"></div>
       <label class="pref">
         <input type="checkbox" id="pref-debug">
-        <span><b>Modo debug</b>
-          <span class="muted">Mostra, abaixo de cada resposta do assistente, um rodapé técnico: tempo, tokens, tokens/s,
-          consultas de busca, trechos recuperados e passos do agente. Vale só para a sua conta.</span></span>
+        <span><b data-i18n="pf.debug"></b>
+          <span class="muted" data-i18n="pf.debugHelp"></span></span>
       </label>
     </div>
   </div>
@@ -71,14 +71,12 @@
     const savedTheme = localStorage.getItem("vf-theme");
     if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
     const $ = (id) => document.getElementById(id);
-    const ERR = { wrong_password: "Senha atual incorreta.", weak_password: "A nova senha precisa de ao menos 6 caracteres.",
-      invalid_name: "Nome inválido.", session_required: "Só é possível alterar o perfil numa sessão de navegador." };
 
     function msg(text, bad) { const b = $("msg"); b.textContent = text; b.className = "alert " + (bad ? "alert-err" : "alert-ok"); }
     async function api(url, method, body) {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(ERR[d.error] || "Não foi possível salvar.");
+      if (!r.ok) throw new Error(t(["wrong_password", "weak_password", "invalid_name", "session_required"].includes(d.error) ? "pf." + d.error : "pf.saveFail"));
       return d;
     }
 
@@ -87,36 +85,47 @@
       if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
       if (cfg.title) $("brand-title").textContent = cfg.title;
       if (cfg.logo_url) $("brand-logo").src = cfg.logo_url;
+      if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       const [me, prefs] = await Promise.all([
         fetch("/api/auth/me").then(r => r.json()), fetch("/api/me/prefs").then(r => r.json())]);
       $("p-email").value = me.user.email;
-      $("p-role").value = me.user.role === "admin" ? "Administrador" : "Editor";
+      role = me.user.role;
+      renderRole();
       $("p-name").value = me.user.name;
       $("pref-debug").checked = !!prefs.prefs.debug;
     }
 
     $("name-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      try { await api("/api/me/profile", "PATCH", { name: $("p-name").value }); msg("Nome salvo."); }
+      try { await api("/api/me/profile", "PATCH", { name: $("p-name").value }); msg(t("pf.nameSaved")); }
       catch (err) { msg(err.message, true); }
     });
     $("pw-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
         await api("/api/me/profile", "PATCH", { current_password: $("pw-cur").value, new_password: $("pw-new").value });
-        $("pw-form").reset(); msg("Senha trocada.");
+        $("pw-form").reset(); msg(t("pf.pwChanged"));
       } catch (err) { msg(err.message, true); }
     });
     $("pref-debug").addEventListener("change", async (e) => {
-      try { await api("/api/me/prefs", "PATCH", { debug: e.target.checked }); msg(e.target.checked ? "Modo debug ligado." : "Modo debug desligado."); }
+      try { await api("/api/me/prefs", "PATCH", { debug: e.target.checked }); msg(t(e.target.checked ? "pf.debugOn" : "pf.debugOff")); }
       catch (err) { e.target.checked = !e.target.checked; msg(err.message, true); }
     });
     $("logout-btn").addEventListener("click", async () => {
       await fetch("/api/auth/logout", { method: "POST" });
       window.location.href = "/login";
     });
-    VFI18N.applyStatic();
-    VFConv.manager($("conv-manager"));
+    let role = null;
+    function renderRole() { if (role) $("p-role").value = t("role." + role); }
+    function renderStatic() {
+      VFI18N.applyStatic();
+      VFI18N.switcher($("ui-lang"));
+      renderRole();
+      VFConv.manager($("conv-manager"));
+    }
+    VFI18N.init();
+    VFI18N.onChange(renderStatic);
+    renderStatic();
     init();
   </script>
 </body>

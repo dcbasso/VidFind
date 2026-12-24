@@ -498,18 +498,21 @@ def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str |
     items = job["options"]["conversions"]
     item, raw_path = items[index], job["raw_path"]
     info = (probe_video(Path(raw_path)) or {}).get("video") or {}
-    effs = [conversion.effective(c["spec"], info.get("height"), info.get("fps")) for c in items[: index + 1]]
-    eff = effs[-1]
-    if eff in effs[:-1]:      # ex.: 1080p e 4K de um original em 720p dariam o mesmo arquivo
+    plans = []
+    for c in items[: index + 1]:
+        e = conversion.effective(c["spec"], info.get("height"), info.get("fps"))
+        plans.append((e, _device_for(c["spec"].get("device", "auto"), e["codec"])[0]))
+    eff, pref = plans[-1][0], item["spec"].get("device", "auto")
+    if plans[-1] in plans[:-1]:      # ex.: 1080p e 4K de um original em 720p dariam o mesmo arquivo
         update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "duplicate"})
         return None
     token = item["spec"].get("token")
-    if token and (token == "720p" or eff["height"] == item["spec"]["height"]):
+    if token and pref == "auto" and (token == "720p" or eff["height"] == item["spec"]["height"]):
         out_path = _target_transcode_path(raw_path, token)
     else:
         folder = _target_transcode_path(raw_path, "CONVERTED").parent
-        out_path = folder / conversion.output_name(Path(raw_path).stem, job["video_id"], item["name"], eff)
-    return _convert(job, step, eff, out_path, item["name"], worker_id)
+        out_path = folder / conversion.output_name(Path(raw_path).stem, job["video_id"], item["name"], eff, pref)
+    return _convert(job, step, eff, out_path, item["name"], worker_id, pref)
 
 
 def detect_nvidia() -> None:
@@ -519,30 +522,41 @@ def detect_nvidia() -> None:
     print("🎞️  Conversão por GPU NVIDIA: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
 
 
-def _convert(job: dict, step: dict, eff: dict, out_path: Path, label: str, worker_id: str) -> str:
+def _device_for(pref: str, codec: str) -> tuple[str, str | None]:
+    return conversion.resolve_device(pref, get_setting("conversion_device", "auto"),
+                                     get_setting("conversion_force_cpu", "0") == "1", codec, NVIDIA.get("codecs") or [])
+
+
+def _convert(job: dict, step: dict, eff: dict, out_path: Path, label: str, worker_id: str, pref: str = "auto") -> str:
     done = {}
     if not (out_path.exists() and out_path.stat().st_size > 0):
         tmp_path = out_path.with_suffix(".tmp.mp4")
-        use_gpu = get_setting("conversion_device", "cpu") == "nvidia" and eff["codec"] in NVIDIA["codecs"]
+        device, note = _device_for(pref, eff["codec"])
 
         def encode(device: str) -> None:
             _run_ffmpeg(job, step, conversion.build_command(job["raw_path"], str(tmp_path), eff, device), label, worker_id)
 
         try:
-            done = {"device": "nvidia" if use_gpu else "cpu"}
+            done = {"device": device, **({"note": note} if note else {})}
+            started = time.monotonic()
             try:
                 encode(done["device"])
             except RuntimeError as exc:
-                if not use_gpu:
+                if device != "nvidia":
                     raise
                 print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
                 done = {"device": "cpu", "gpu_error": str(exc)[-300:]}
+                started = time.monotonic()
                 encode("cpu")
+            done["seconds"] = round(time.monotonic() - started, 1)
             os.replace(tmp_path, out_path)
         finally:
             tmp_path.unlink(missing_ok=True)
     height = ((probe_video(out_path) or {}).get("video") or {}).get("height") or eff["height"] or None
-    register_video_file(job["video_id"], str(out_path), label, eff["codec"], height, out_path.stat().st_size)
+    size = out_path.stat().st_size
+    register_video_file(job["video_id"], str(out_path), label, eff["codec"], height, size, done.get("device"), done.get("seconds"))
+    if done:
+        done["size_bytes"] = size
     if eff["codec"] == "h264":
         _use_in_player(job, str(out_path), height or 0)
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint=done or None)

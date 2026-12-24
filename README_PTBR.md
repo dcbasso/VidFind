@@ -193,7 +193,7 @@ docker compose logs -f indexer
 | Funcionalidade | Como usar |
 |---|---|
 | Busca por fala | Tab "Busca" — digite qualquer palavra |
-| Filtrar por pasta | Sidebar esquerda |
+| Filtrar por coleção | Sidebar esquerda |
 | Assistir ao trecho exato | Botão "▶ Assistir" no resultado |
 | Ver legenda completa | Botão "≡ Legenda" no resultado |
 | Baixar legenda (.srt) | Botão "↓ SRT" |

@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
+  <script src="/static/collections.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -440,25 +441,12 @@
   VFI18N.onChange(() => {
     document.getElementById("lang-code").textContent = VFI18N.lang.toUpperCase();
     VFI18N.applyStatic();
+    pollVideoJob();
   });
-
-  // ── Folder display ────────────────────────────────────────────────────────
-  let resolutionTokens = ["4k", "1080p", "720p", "RAW"];
-  let hiddenFolderSegments = [];
-  function dispFolder(f) {
-    if (!f || f === ".") return f;
-    let parts = f.split("/");
-    if (parts.length > 1 && resolutionTokens.some(t => t.toLowerCase() === parts[0].toLowerCase())) {
-      parts = parts.slice(1);
-    }
-    parts = parts.filter(p => !hiddenFolderSegments.some(h => h.toLowerCase() === p.toLowerCase()));
-    return parts.join("/") || ".";
-  }
 
   // ── Config ────────────────────────────────────────────────────────────────
   fetch("/api/config").then(r => r.json()).then(cfg => {
-    if (Array.isArray(cfg.resolutions) && cfg.resolutions.length) resolutionTokens = cfg.resolutions;
-    if (Array.isArray(cfg.hidden_folder_segments)) hiddenFolderSegments = cfg.hidden_folder_segments;
+    if (Array.isArray(cfg.hidden_folder_segments)) VFColl.hide(cfg.hidden_folder_segments);
     if (cfg.logo_url) {
       const img = document.getElementById("header-logo");
       img.src = cfg.logo_url;
@@ -561,7 +549,7 @@
         menu.className = "dl-menu";
         menu.innerHTML = variants.map(v => `
           <button class="dl-opt" data-path="${escHtml(v.path)}">
-            <span class="dl-lbl">${escHtml(v.label)}</span>
+            <span class="dl-lbl">${escHtml([v.label, v.device && (v.device === "nvidia" ? "GPU" : "CPU"), v.seconds && Math.round(v.seconds) + " s"].filter(Boolean).join(" · "))}</span>
             <span class="dl-size">${fmtBytes(v.size)}</span>
           </button>`).join("");
         document.body.appendChild(menu);
@@ -771,12 +759,12 @@
   }
 
   // ── Video metadata → fill header info ─────────────────────────────────────
-  fetch(`/api/videos`).then(r => r.json()).then(list => {
+  Promise.all([fetch(`/api/videos`).then(r => r.json()), VFColl.load()]).then(([list]) => {
     const v = list.find(x => x.video_path === videoPath);
     if (!v) return;
     document.getElementById("detail-name").textContent   = v.video_name || videoPath;
-    document.getElementById("detail-folder").textContent = v.folder && v.folder !== "." ? dispFolder(v.folder) : "(raiz)";
-    document.title = v.video_name || "Vídeo";
+    document.getElementById("detail-folder").textContent = VFColl.label(v.folder);
+    document.title = v.video_name || t("video.dlVideo");
   }).catch(() => {
     // Fallback: derive name from path
     const parts = videoPath.split("/");
@@ -856,18 +844,19 @@
         return;
       }
       banner.classList.remove("hidden");
-      const label = j.current_step ? `${j.status.toUpperCase()} · ${j.current_step}` : j.status.toUpperCase();
+      const status = t("job.st." + j.status).toUpperCase();
+      const label = j.current_step ? `${status} · ${VFI18N.stepLabel({ label: j.current_step })}` : status;
       document.getElementById("job-banner-text").textContent = `Pipeline #${j.id}: ${label}`;
       document.getElementById("job-banner-pct").textContent = `${Math.round(j.progress_pct || 0)}%`;
       document.getElementById("job-banner-bar").style.width = `${j.progress_pct || 0}%`;
 
       const act = document.getElementById("job-banner-actions");
       const btns = [];
-      if (["queued", "running"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'pause')">Pausar</button>`);
-      if (j.status === "paused") btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'resume')">Retomar</button>`);
-      if (["failed", "canceled"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'retry')">Reprocessar</button>`);
-      if (["queued", "running", "paused"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'cancel')">Cancelar</button>`);
-      btns.push(`<a class="action-btn" href="/admin">Fila</a>`);
+      if (["queued", "running"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'pause')">${t("q.pause")}</button>`);
+      if (j.status === "paused") btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'resume')">${t("q.resume")}</button>`);
+      if (["failed", "canceled"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'retry')">${t("q.retry")}</button>`);
+      if (["queued", "running", "paused"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'cancel')">${t("q.cancel")}</button>`);
+      btns.push(`<a class="action-btn" href="/admin">${t("mt.queue")}</a>`);
       act.innerHTML = btns.join("");
 
       if (!jobPollTimer && ["queued", "running", "canceling"].includes(j.status)) {
