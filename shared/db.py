@@ -165,7 +165,8 @@ CREATE TABLE IF NOT EXISTS videos (
     primary_lang TEXT NOT NULL DEFAULT 'pt-BR',
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    source_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL     -- de qual vídeo este nasceu
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -348,7 +349,8 @@ CREATE TABLE IF NOT EXISTS ai_edit_plans (
     model_name TEXT NOT NULL DEFAULT '',        -- sobrevive à remoção do modelo
     prompt_json TEXT NOT NULL DEFAULT '',       -- mensagens enviadas e resposta do modelo, como foram
     proposal_json TEXT NOT NULL DEFAULT '',     -- reservado: proposta da IA antes dos ajustes
-    batch_id TEXT NOT NULL DEFAULT ''           -- reservado: cortes de um mesmo pedido
+    batch_id TEXT NOT NULL DEFAULT '',          -- reservado: cortes de um mesmo pedido
+    promoted_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL   -- corte salvo como vídeo original
 );
 CREATE INDEX IF NOT EXISTS idx_ai_edit_plans_user ON ai_edit_plans(user_id, id);
 
@@ -436,6 +438,9 @@ def init_db(db_path: str | None = None) -> None:
                               ("proposal_json", ""), ("batch_id", "")):
             if name not in cols:
                 conn.execute(f"ALTER TABLE ai_edit_plans ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+        for table, name in (("ai_edit_plans", "promoted_video_id"), ("videos", "source_video_id")):
+            if name not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER REFERENCES videos(id) ON DELETE SET NULL")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -2121,8 +2126,10 @@ def set_ai_recipe_shares(recipe_id: int, user_id: int, shares: list[dict], db_pa
 
 _EDIT_SELECT = (
     "SELECT p.*, v.name AS video_name, v.duration AS video_duration, "
-    "j.status AS job_status, j.progress_pct AS job_progress, j.error_message AS job_error "
+    "j.status AS job_status, j.progress_pct AS job_progress, j.error_message AS job_error, "
+    "pv.play_path AS promoted_path, pv.name AS promoted_name "
     "FROM ai_edit_plans p JOIN videos v ON v.id = p.video_id LEFT JOIN jobs j ON j.id = p.job_id "
+    "LEFT JOIN videos pv ON pv.id = p.promoted_video_id "
 )
 
 
@@ -2224,6 +2231,37 @@ def delete_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> 
     finally:
         conn.close()
     return True, plan.get("output_path")
+
+
+def claim_edit_output(plan_id: int, output_path: str, db_path: str | None = None) -> bool:
+    """Tira o arquivo do corte antes de movê-lo: dois cliques não promovem o mesmo arquivo."""
+    conn = get_db(db_path)
+    try:
+        return bool(conn.execute("UPDATE ai_edit_plans SET output_path = NULL WHERE id = ? AND output_path = ?",
+                                 (plan_id, output_path)).rowcount)
+    finally:
+        conn.close()
+
+
+def link_promoted_video(plan_id: int, video_id: int, source_video_id: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE videos SET source_video_id = ? WHERE id = ?", (source_video_id, video_id))
+        conn.execute("UPDATE ai_edit_plans SET promoted_video_id = ? WHERE id = ?", (video_id, plan_id))
+    finally:
+        conn.close()
+
+
+def get_video_lineage(video_id: int, db_path: str | None = None) -> dict:
+    """Origem e derivados de um vídeo (são do acervo, visíveis a todos; o corte em si continua privado)."""
+    conn = get_db(db_path)
+    try:
+        cols = "SELECT c.name AS name, c.play_path AS video_path FROM videos c "
+        source = conn.execute(cols + "JOIN videos v ON v.source_video_id = c.id WHERE v.id = ?", (video_id,)).fetchone()
+        derived = conn.execute(cols + "WHERE c.source_video_id = ? ORDER BY c.id", (video_id,)).fetchall()
+        return {"source": dict(source) if source else None, "derived": [dict(r) for r in derived]}
+    finally:
+        conn.close()
 
 
 # ── Downloads (Downloader: yt-dlp no serviço `downloader`) ────────────────────

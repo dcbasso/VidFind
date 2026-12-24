@@ -293,3 +293,44 @@ def test_old_database_gains_the_new_columns(tmp_path):
     conn = sqlite3.connect(path)
     assert conn.execute("SELECT origin, title, prompt_json FROM ai_edit_plans").fetchone() == ("ai", "", "")
     conn.close()
+
+
+def test_promote_cut_creates_original_video_linked_to_source(env, monkeypatch):
+    app_, db_mod, er, vid, root = env
+    ana, bia = _client(app_, "ana@x.com"), _client(app_, "bia@x.com")
+    e = ana.post("/api/edits/manual", json={"video_id": vid["id"], "start": 0, "end": 5, "title": "Abertura ção"}).get_json()["edit"]
+    assert ana.post(f"/api/edits/{e['id']}/promote").status_code == 409        # ainda na fila
+    out = root / ".edits" / str(e["id"]) / "a_edit.mp4"
+    out.parent.mkdir(parents=True); out.write_bytes(b"mp4")
+    db_mod.set_edit_output(e["id"], str(out))
+    db_mod.finalize_job(e["job_id"], "completed")
+    assert bia.post(f"/api/edits/{e['id']}/promote").status_code == 404
+
+    r = ana.post(f"/api/edits/{e['id']}/promote", json={"name": "../../Abertura ção"})
+    assert r.status_code == 201, r.get_json()
+    new = root / "RAW" / "Abertura cao.mp4"
+    assert new.read_bytes() == b"mp4" and not out.exists()                     # movido, sem sair de RAW
+    video = db_mod.get_video_by_path(str(new))
+    assert video["source_video_id"] == vid["id"] and video["folder"] == "RAW"
+    job = db_mod.get_latest_job_for_video_path(str(new))
+    assert job["status"] == "queued" and not job["steps"][0]["step_type"].startswith("edit:")
+    assert r.get_json()["edit"]["promoted_path"] == str(new) and r.get_json()["edit"]["output_ready"] is False
+    assert ana.post(f"/api/edits/{e['id']}/promote").status_code == 409
+
+    src = bia.get("/api/video/lineage", query_string={"video_path": str(root / "a.mp4")}).get_json()
+    assert src["derived"] == [{"name": "Abertura cao", "video_path": str(new)}] and src["source"] is None
+    assert bia.get("/api/video/lineage", query_string={"video_path": str(new)}).get_json()["source"]["name"] == "a"
+    assert ana.delete(f"/api/edits/{e['id']}").status_code == 200 and new.exists()   # o vídeo fica
+
+
+def test_old_videos_table_gains_source_column(tmp_path):
+    import shared.db as db_mod
+    path = str(tmp_path / "n.db")
+    db_mod.init_db(path)
+    conn = db_mod.get_db(path)
+    conn.execute("ALTER TABLE videos DROP COLUMN source_video_id")
+    conn.close()
+    db_mod.init_db(path)
+    conn = db_mod.get_db(path)
+    assert "source_video_id" in {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
+    conn.close()

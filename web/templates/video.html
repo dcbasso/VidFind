@@ -266,6 +266,7 @@
     .cut-time { width: 92px; }
     #cut-title { flex: 1; min-width: 200px; }
     .cut-note { font-size: 0.78rem; color: var(--muted); }
+    .cut-note a, .cut-row a:not(.action-btn) { color: var(--accent); }
     .cut-badge { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); border: 1px solid var(--border2); border-radius: 999px; padding: 1px 8px; }
     .cut-prompt { white-space: pre-wrap; font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--surface); padding: 8px; }
     @media (max-width: 700px) { .cut-form, .cut-item { padding: 12px 16px; } }
@@ -361,6 +362,7 @@
       <div class="video-info-text">
         <div class="video-folder" id="detail-folder">—</div>
         <div class="video-name" id="detail-name">Carregando…</div>
+        <div class="cut-note" id="detail-source"></div>
       </div>
       <div class="video-info-actions">
         <a id="btn-dl-srt"    class="action-btn" href="#" download>↓ <span data-i18n="video.dlSrt">SRT</span></a>
@@ -433,6 +435,7 @@
         <div class="cut-note" id="cut-msg" role="status"></div>
       </form>
       <div id="cut-list"></div>
+      <div id="cut-derived"></div>
     </div>
 
   </div>
@@ -492,6 +495,7 @@
     VFI18N.applyStatic();
     pollVideoJob();
     renderCuts();
+    renderLineage();
   });
 
   // ── Config ────────────────────────────────────────────────────────────────
@@ -1000,6 +1004,22 @@
     btn.disabled = false;
   });
 
+  let lineage = null;
+  const videoLink = (v) => `<a href="/video?path=${encodeURIComponent(v.video_path)}">${escHtml(v.name)}</a>`;
+  function renderLineage() {
+    if (!lineage) return;
+    cutEl("detail-source").innerHTML = lineage.source ? `${t("cut.source")} ${videoLink(lineage.source)}` : "";
+    cutEl("cut-derived").innerHTML = lineage.derived.length
+      ? `<div class="cut-item"><b>${t("cut.derived")}</b>${lineage.derived.map(v => `<div class="cut-row">${videoLink(v)}</div>`).join("")}</div>` : "";
+  }
+  async function loadLineage() {
+    try { lineage = await cutApi(`/api/video/lineage?video_path=${vp}`); } catch (e) { return; }
+    // vídeo recém-criado ainda não está no índice de busca: o nome vem do catálogo
+    const title = cutEl("detail-name");
+    if (lineage.name && title.textContent === t("video.loading")) title.textContent = lineage.name;
+    renderLineage();
+  }
+
   async function loadCuts() {
     clearTimeout(cutPollTimer);
     try { cuts = (await cutApi(`/api/edits?video_path=${vp}`)).edits; }
@@ -1036,6 +1056,8 @@
           ${st === "proposed" ? `<button type="button" class="action-btn" data-act="approve">${t("rcp.approve")}</button>` : ""}
           ${c.output_ready ? `<a class="action-btn" target="_blank" href="/api/edits/${c.id}/download">${t("rcp.watch")}</a>
             <a class="action-btn" href="/api/edits/${c.id}/download?download=1">↓ ${t("rcp.download")}</a>` : ""}
+          ${c.output_ready ? `<button type="button" class="action-btn" data-act="promote">${t("cut.promote")}</button>` : ""}
+          ${c.promoted_path ? `<span class="cut-note">${t("cut.promoted")} ${videoLink({ name: c.promoted_name, video_path: c.promoted_path })}</span>` : ""}
           <button type="button" class="action-btn" data-act="reuse">${t("cut.reuse")}</button>
           ${c.origin === "manual" ? "" : `<button type="button" class="action-btn" data-act="prompt">${t("cut.prompt")}</button>`}
           ${["queued", "running", "paused", "canceling"].includes(st) ? "" : `<button type="button" class="action-btn" data-act="delete">${t("rcp.delete")}</button>`}
@@ -1079,8 +1101,14 @@
         item.appendChild(pre);
         return;
       }
-      if (act === "delete") {
-        if (!confirm(t("rcp.confirmDelEdit"))) return;
+      if (act === "promote") {
+        const name = prompt(t("cut.promoteAsk"), c.title || "");
+        if (name === null) return;
+        await cutApi(`/api/edits/${c.id}/promote`, "POST", { name });
+        cutEl("cut-msg").textContent = t("cut.promotedMsg");
+        loadLineage();
+      } else if (act === "delete") {
+        if (!confirm(t(c.promoted_path ? "cut.confirmDelPromoted" : "rcp.confirmDelEdit"))) return;
         await cutApi(`/api/edits/${c.id}`, "DELETE");
       } else await cutApi(`/api/edits/${c.id}/approve`, "POST", {});
     } catch (err) { cutEl("cut-msg").textContent = t("cut.err.generic"); }
@@ -1092,6 +1120,7 @@
     loadSubtitles();
     loadContentLanguages();
     pollVideoJob();
+    loadLineage();
   }
 </script>
 </body>

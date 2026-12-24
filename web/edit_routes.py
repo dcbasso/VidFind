@@ -9,22 +9,33 @@ externo não possa aprovar o próprio plano. Planos e arquivos são só do dono 
 import json
 import os
 import re
+import shutil
+import unicodedata
 from pathlib import Path
 
 from flask import jsonify, Blueprint, request, send_file
 
 from shared import ai, edits, recipes, rag, skills
+from shared.collections_registry import key_of
+from shared.media import probe_video, sanitize_rel_folder
 from shared.db import (
     approve_edit_plan,
+    claim_edit_output,
+    create_job,
     count_running_jobs,
     create_edit_plan,
     delete_edit_plan,
     get_ai_model,
     get_ai_recipe,
     get_edit_plan,
+    get_setting,
     get_video_by_id,
     get_video_by_path,
+    get_video_lineage,
+    link_promoted_video,
     list_edit_plans,
+    set_edit_output,
+    upsert_video,
 )
 from auth import load_current_user, scope_required
 from ask_routes import MEILI_KEY, MEILI_URL, _pick_model
@@ -209,6 +220,71 @@ def _safe_output(path: str | None) -> Path | None:
     root = (Path(VIDEOS_PATH) / ".edits").resolve()
     f = Path(path).resolve()
     return f if root in f.parents and f.is_file() else None
+
+
+def _free_file(folder: str, name: str) -> Path:
+    dest_dir = Path(VIDEOS_PATH) / "RAW" / folder
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9 _.-]", "_", unicodedata.normalize("NFKD", name)
+                  .encode("ascii", "ignore").decode()).strip(" ._")[:80] or "corte"
+    dest, n = dest_dir / f"{stem}.mp4", 2
+    while dest.exists():
+        dest, n = dest_dir / f"{stem}_{n}.mp4", n + 1
+    return dest
+
+
+@bp.post("/api/edits/<int:pid>/promote")
+@scope_required("write")
+def edits_promote(pid: int):
+    """O corte vira um vídeo original do acervo: o arquivo vai para RAW/<coleção> e é indexado."""
+    me = load_current_user()
+    p = get_edit_plan(pid, me["id"])
+    if not p:
+        return jsonify({"error": "not_found"}), 404
+    if p.get("promoted_video_id"):
+        return jsonify({"error": "already_promoted"}), 409
+    out = _safe_output(p.get("output_path")) if p.get("job_status") == "completed" else None
+    if not out or not claim_edit_output(pid, p["output_path"]):
+        return jsonify({"error": "not_ready"}), 409
+
+    source = get_video_by_id(p["video_id"])
+    name = str(_body().get("name") or p.get("title") or f"{source['name']} corte").strip()[:MAX_TITLE]
+    folder = sanitize_rel_folder(key_of(source["folder"]))
+    dest = None
+    try:
+        dest = _free_file(folder, name)
+        shutil.move(str(out), str(dest))
+    except OSError:
+        set_edit_output(pid, p["output_path"])
+        return jsonify({"error": "move_failed"}), 500
+
+    probe = probe_video(dest) or {}
+    info = probe.get("video") or {}
+    lang = source.get("primary_lang") or get_setting("default_language", "pt-BR")
+    video = upsert_video(raw_path=str(dest), play_path=str(dest), folder=f"RAW/{folder}" if folder else "RAW",
+                         name=dest.stem, duration=probe.get("duration"), width=info.get("width"),
+                         height=info.get("height"), fps=info.get("fps"), size_bytes=dest.stat().st_size,
+                         primary_lang=lang, created_by=me["id"])
+    link_promoted_video(pid, video["id"], source["id"])
+    create_job(video_id=video["id"], created_by=me["id"], options={
+        "primary_lang": lang, "extra_langs": [], "generate_subtitles": True, "generate_scenes": True,
+        "timebox_interval": int(get_setting("default_timebox_interval", "10")), "resolutions": [],
+    })
+    try:
+        out.parent.rmdir()
+    except OSError:
+        pass
+    return jsonify({"edit": _view(get_edit_plan(pid, me["id"])),
+                    "video": {"name": video["name"], "video_path": video["play_path"]}}), 201
+
+
+@bp.get("/api/video/lineage")
+@scope_required("read")
+def video_lineage():
+    video = get_video_by_path(request.args.get("video_path", ""))
+    if not video:
+        return jsonify({"name": None, "source": None, "derived": []})
+    return jsonify({"name": video["name"], **get_video_lineage(video["id"])})
 
 
 def _download_name(title: str | None, fallback: str) -> str:

@@ -264,6 +264,18 @@ def build_openapi_spec(server_url: str = "") -> dict:
                                   "422": {"description": "Trecho inválido"}},
                 },
             },
+            "/api/edits/{edit_id}/promote": {
+                "post": {"summary": "Salva o corte pronto como vídeo original (RAW) e enfileira a indexação",
+                         "parameters": [{"name": "edit_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                         "requestBody": {"content": {"application/json": {"schema": {
+                             "type": "object", "properties": {"name": {"type": "string", "maxLength": 120}}}}}},
+                         "responses": {"201": {"description": "Vídeo criado"}, "409": {"description": "Não está pronto ou já foi salvo"}}},
+            },
+            "/api/video/lineage": {
+                "get": {"summary": "Vídeo de origem e vídeos derivados",
+                        "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "Relação entre vídeos"}}},
+            },
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

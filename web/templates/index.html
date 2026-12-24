@@ -1621,6 +1621,7 @@
         <div class="rcp-actions">
           ${e.output_ready ? `<a class="btn btn-secondary" target="_blank" href="/api/edits/${e.id}/download">${t("rcp.watch")}</a>
             <a class="btn btn-secondary" href="/api/edits/${e.id}/download?download=1">${t("rcp.download")}</a>` : ""}
+          ${e.promoted_path ? `<a class="btn btn-secondary" href="/video?path=${encodeURIComponent(e.promoted_path)}">${t("cut.promoted")} ${escHtml(e.promoted_name)}</a>` : ""}
           ${["queued", "running", "paused"].includes(st) ? "" : `<button class="btn btn-secondary rcp-edel" data-id="${e.id}">${icon("x")}${t("rcp.delete")}</button>`}
         </div></div>`;
     }).join("");
