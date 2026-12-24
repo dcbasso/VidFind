@@ -251,6 +251,25 @@
     .meta-label { font-size: 0.85rem; color: var(--muted); }
     .meta-value { font-size: 0.85rem; color: var(--text); font-weight: 500; text-align: right; }
 
+    #job-banner.hidden, #content-lang-wrap.hidden { display: none !important; }
+    /* no modo de corte o player encolhe para a lista caber na tela */
+    .video-layout.cutting #video-player { max-height: 38vh; }
+
+    /* ── Cuts pane ────────────────────────────────────────────────────────── */
+    .cut-form, .cut-item { padding: 14px 32px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    .cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.82rem; }
+    .cut-row label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+    .cut-row input[type=text], .cut-row select {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border2);
+      border-radius: 4px; padding: 4px 8px; font: inherit;
+    }
+    .cut-time { width: 92px; }
+    #cut-title { flex: 1; min-width: 200px; }
+    .cut-note { font-size: 0.78rem; color: var(--muted); }
+    .cut-badge { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); border: 1px solid var(--border2); border-radius: 999px; padding: 1px 8px; }
+    .cut-prompt { white-space: pre-wrap; font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--surface); padding: 8px; }
+    @media (max-width: 700px) { .cut-form, .cut-item { padding: 12px 16px; } }
+
     /* ── State / loading ─────────────────────────────────────────────────── */
     .state-msg {
       display: flex; flex-direction: column; align-items: center;
@@ -368,6 +387,7 @@
       <button class="detail-tab active" data-pane="subtitles">≡ <span data-i18n="video.tabSubtitle">Legenda</span></button>
       <button class="detail-tab" data-pane="scenes">⬡ <span data-i18n="video.tabScenes">Cenas</span></button>
       <button class="detail-tab" data-pane="metadata">◫ <span data-i18n="video.tabMetadata">Metadados</span></button>
+      <button class="detail-tab" data-pane="cuts">✂ <span data-i18n="video.tabCuts">Cortes</span></button>
       <div id="content-lang-wrap" class="hidden" style="margin-left:auto;align-self:center;display:flex;align-items:center;gap:6px">
         <span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em" data-i18n="video.contentLang">Idioma</span>
         <select id="content-lang-select" style="background:var(--surface);color:var(--text);border:1px solid var(--border2);border-radius:4px;padding:3px 8px;font-size:12px"></select>
@@ -384,6 +404,35 @@
 
     <div class="detail-pane hidden" id="pane-metadata">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+    </div>
+
+    <div class="detail-pane hidden" id="pane-cuts">
+      <form class="cut-form" id="cut-form">
+        <div class="cut-row">
+          <label><span data-i18n="cut.start">Início</span><input type="text" class="cut-time" id="cut-start" placeholder="0:00"></label>
+          <button type="button" class="action-btn" id="cut-mark-start" data-i18n="cut.mark">Marcar</button>
+          <label><span data-i18n="cut.end">Fim</span><input type="text" class="cut-time" id="cut-end" placeholder="0:30"></label>
+          <button type="button" class="action-btn" id="cut-mark-end" data-i18n="cut.mark">Marcar</button>
+          <button type="button" class="action-btn" id="cut-preview">▶ <span data-i18n="cut.preview">Prévia</span></button>
+          <span class="cut-note" id="cut-length"></span>
+        </div>
+        <div class="cut-row">
+          <input type="text" id="cut-title" maxlength="120" data-i18n-ph="cut.titlePh">
+        </div>
+        <div class="cut-row">
+          <label><span data-i18n="cut.format">Formato</span>
+            <select id="cut-vertical">
+              <option value="" data-i18n="cut.fmt.original">Original</option>
+              <option value="crop" data-i18n="rcp.op.vertical.crop">9:16</option>
+              <option value="pad" data-i18n="rcp.op.vertical.pad">9:16</option>
+            </select></label>
+          <label><input type="checkbox" id="cut-subs"><span data-i18n="rcp.op.burn_subtitles">Legenda</span></label>
+          <label><input type="checkbox" id="cut-silence"><span data-i18n="cut.silence">Remover silêncios</span></label>
+          <button type="submit" class="action-btn" id="cut-submit" data-i18n="cut.generate">Gerar corte</button>
+        </div>
+        <div class="cut-note" id="cut-msg" role="status"></div>
+      </form>
+      <div id="cut-list"></div>
     </div>
 
   </div>
@@ -442,6 +491,7 @@
     document.getElementById("lang-code").textContent = VFI18N.lang.toUpperCase();
     VFI18N.applyStatic();
     pollVideoJob();
+    renderCuts();
   });
 
   // ── Config ────────────────────────────────────────────────────────────────
@@ -583,6 +633,9 @@
     document.getElementById("pane-subtitles").classList.toggle("hidden", pane !== "subtitles");
     document.getElementById("pane-scenes").classList.toggle("hidden", pane !== "scenes");
     document.getElementById("pane-metadata").classList.toggle("hidden", pane !== "metadata");
+    document.getElementById("pane-cuts").classList.toggle("hidden", pane !== "cuts");
+    document.querySelector(".video-layout").classList.toggle("cutting", pane === "cuts");
+    if (pane === "cuts") loadCuts();
   });
 
   // ── Subtitle pane ─────────────────────────────────────────────────────────
@@ -869,6 +922,170 @@
     await fetch(`/api/jobs/${id}/${action}`, { method: "POST" });
     pollVideoJob();
   };
+
+  // ── Cuts ──────────────────────────────────────────────────────────────────
+  let cuts = null, cutPollTimer = null, previewStop = null;
+  const cutEl = (id) => document.getElementById(id);
+
+  function cutClock(sec) {
+    const d = Math.round((sec || 0) * 10), h = Math.floor(d / 36000), m = Math.floor(d / 600) % 60, s = (d % 600) / 10;
+    const ss = (s < 10 ? "0" : "") + (Number.isInteger(s) ? s : s.toFixed(1));
+    return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+  }
+  // aceita "75", "1:15", "1:15.5" ou "1:02:03"; devolve NaN se não for um tempo
+  function cutSeconds(text) {
+    const parts = String(text).trim().replace(",", ".").split(":");
+    if (parts.length > 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return NaN;
+    return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
+  }
+  function cutRange() {
+    const a = cutSeconds(cutEl("cut-start").value), b = cutSeconds(cutEl("cut-end").value);
+    return b - a >= 0.5 ? [a, b] : null;
+  }
+  function showCutLength() {
+    const r = cutRange();
+    cutEl("cut-length").textContent = r ? t("cut.length", { d: cutClock(r[1] - r[0]) }) : "";
+  }
+  function stopPreview() {
+    if (previewStop) player.removeEventListener("timeupdate", previewStop);
+    previewStop = null;
+  }
+  function playRange(a, b) {
+    stopPreview();
+    player.currentTime = a;
+    previewStop = () => { if (player.currentTime >= b) { player.pause(); stopPreview(); } };
+    player.addEventListener("timeupdate", previewStop);
+    player.play().catch(() => {});
+  }
+
+  cutEl("cut-mark-start").addEventListener("click", () => { cutEl("cut-start").value = cutClock(player.currentTime); showCutLength(); });
+  cutEl("cut-mark-end").addEventListener("click", () => { cutEl("cut-end").value = cutClock(player.currentTime); showCutLength(); });
+  cutEl("cut-start").addEventListener("input", showCutLength);
+  cutEl("cut-end").addEventListener("input", showCutLength);
+  cutEl("cut-preview").addEventListener("click", () => {
+    const r = cutRange();
+    cutEl("cut-msg").textContent = r ? "" : t("cut.err.range");
+    if (r) playRange(r[0], r[1]);
+  });
+
+  async function cutApi(url, method, body) {
+    const r = await fetch(url, { method: method || "GET", headers: { "Content-Type": "application/json" },
+                                 body: body ? JSON.stringify(body) : undefined });
+    let data = {}; try { data = await r.json(); } catch (e) { /* sem corpo */ }
+    if (!r.ok) throw Object.assign(new Error(data.error || String(r.status)), { reason: data.reason });
+    return data;
+  }
+  function cutError(e) {
+    const code = e.reason === "no_transcript" ? "noTranscript"
+      : ["segment_too_short", "param_out_of_range", "param_missing", "param_invalid"].includes(e.reason) ? "range"
+      : e.reason === "video_duration_unknown" ? "duration" : "generic";
+    return t("cut.err." + code);
+  }
+
+  cutEl("cut-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = cutRange(), msg = cutEl("cut-msg"), btn = cutEl("cut-submit");
+    if (!r) { msg.textContent = t("cut.err.range"); return; }
+    btn.disabled = true;
+    try {
+      await cutApi("/api/edits/manual", "POST", {
+        video_path: videoPath, start: r[0], end: r[1], title: cutEl("cut-title").value,
+        vertical: cutEl("cut-vertical").value || null,
+        burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
+      });
+      msg.textContent = t("cut.queued");
+      cutEl("cut-title").value = "";
+      await loadCuts();
+    } catch (err) { msg.textContent = cutError(err); }
+    btn.disabled = false;
+  });
+
+  async function loadCuts() {
+    clearTimeout(cutPollTimer);
+    try { cuts = (await cutApi(`/api/edits?video_path=${vp}`)).edits; }
+    catch (e) { cutEl("cut-list").innerHTML = `<div class="state-msg"><p>${t("cut.err.generic")}</p></div>`; return; }
+    renderCuts();
+    if (cuts.some(c => ["queued", "running"].includes(c.job_status))) cutPollTimer = setTimeout(loadCuts, 4000);
+  }
+
+  function cutOpLine(o) {
+    if (o.op === "cut") return o.segments.map(s => `${cutClock(s.start)}–${cutClock(s.end)}`).join(", ");
+    if (o.op === "remove_silence") return t("cut.silence");
+    if (o.op === "vertical") return t("rcp.op.vertical." + o.mode);
+    return t("rcp.op." + o.op);
+  }
+
+  function renderCuts() {
+    if (!cuts) return;
+    showCutLength();
+    const box = cutEl("cut-list");
+    if (!cuts.length) { box.innerHTML = `<div class="state-msg"><p>${t("cut.empty")}</p></div>`; return; }
+    // um prompt aberto continua aberto quando a lista é redesenhada
+    const open = new Map([...box.querySelectorAll(".cut-prompt")].map(p => [p.closest(".cut-item").dataset.id, p]));
+    box.innerHTML = cuts.map(c => {
+      const st = c.status === "proposed" ? "proposed" : (c.job_status || "queued");
+      const kind = c.origin === "manual" ? "manual" : c.recipe_name ? "recipe" : "ai";
+      const name = c.title || c.recipe_name || c.instruction || t("cut.untitled");
+      const pct = st === "running" ? ` ${Math.round(c.job_progress || 0)}%` : "";
+      return `<div class="cut-item" data-id="${c.id}">
+        <div class="cut-row"><b>${escHtml(name)}</b><span class="cut-badge">${t("cut.origin." + kind)}</span>
+          <span class="cut-badge">${t("rcp.st." + st)}${pct}</span></div>
+        <div class="cut-note">${c.plan.ops.map(o => escHtml(cutOpLine(o))).join(" · ")}</div>
+        ${st === "failed" && c.job_error ? `<div class="cut-note">${escHtml(c.job_error)}</div>` : ""}
+        <div class="cut-row">
+          ${st === "proposed" ? `<button type="button" class="action-btn" data-act="approve">${t("rcp.approve")}</button>` : ""}
+          ${c.output_ready ? `<a class="action-btn" target="_blank" href="/api/edits/${c.id}/download">${t("rcp.watch")}</a>
+            <a class="action-btn" href="/api/edits/${c.id}/download?download=1">↓ ${t("rcp.download")}</a>` : ""}
+          <button type="button" class="action-btn" data-act="reuse">${t("cut.reuse")}</button>
+          ${c.origin === "manual" ? "" : `<button type="button" class="action-btn" data-act="prompt">${t("cut.prompt")}</button>`}
+          ${["queued", "running", "paused", "canceling"].includes(st) ? "" : `<button type="button" class="action-btn" data-act="delete">${t("rcp.delete")}</button>`}
+        </div>
+      </div>`;
+    }).join("");
+    open.forEach((pre, id) => box.querySelector(`.cut-item[data-id="${id}"]`)?.appendChild(pre));
+  }
+
+  // carrega os parâmetros de um corte no formulário; o original não muda
+  function reuseCut(c) {
+    const op = (name) => c.plan.ops.find(o => o.op === name);
+    const segs = op("cut")?.segments || [];
+    cutEl("cut-start").value = segs.length ? cutClock(segs[0].start) : "0:00";
+    cutEl("cut-end").value = segs.length ? cutClock(segs[segs.length - 1].end) : cutClock(c.video_duration);
+    cutEl("cut-vertical").value = op("vertical")?.mode || "";
+    cutEl("cut-subs").checked = !!op("burn_subtitles");
+    cutEl("cut-silence").checked = !!op("remove_silence");
+    cutEl("cut-title").value = c.title || "";
+    cutEl("cut-msg").textContent = segs.length > 1 ? t("cut.manySegments") : "";
+    showCutLength();
+    cutEl("pane-cuts").scrollTop = 0;
+  }
+
+  cutEl("cut-list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const item = btn.closest(".cut-item"), c = cuts.find(x => x.id === Number(item.dataset.id));
+    const act = btn.dataset.act;
+    if (act === "reuse") return reuseCut(c);
+    try {
+      if (act === "prompt") {
+        const shown = item.querySelector(".cut-prompt");
+        if (shown) return shown.remove();
+        const prompt = (await cutApi(`/api/edits/${c.id}`)).edit.prompt;
+        const pre = document.createElement("pre");
+        pre.className = "cut-prompt";
+        pre.textContent = prompt
+          ? prompt.messages.map(m => `[${m.role}]\n${m.content}`).join("\n\n") + `\n\n[${c.model_name}]\n${prompt.response}`
+          : t("cut.noPrompt");
+        item.appendChild(pre);
+        return;
+      }
+      if (act === "delete") {
+        if (!confirm(t("rcp.confirmDelEdit"))) return;
+        await cutApi(`/api/edits/${c.id}`, "DELETE");
+      } else await cutApi(`/api/edits/${c.id}/approve`, "POST", {});
+    } catch (err) { cutEl("cut-msg").textContent = t("cut.err.generic"); }
+    loadCuts();
+  });
 
   // ── Init ──────────────────────────────────────────────────────────────────
   if (videoPath) {

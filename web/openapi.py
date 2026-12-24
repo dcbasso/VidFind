@@ -240,6 +240,30 @@ def build_openapi_spec(server_url: str = "") -> dict:
                            "parameters": [{"name": "collection_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                            "responses": {"200": {"description": "Apagada"}, "409": {"description": "Tem vídeos"}}},
             },
+            "/api/edits": {
+                "get": {"summary": "Cortes e edições do usuário",
+                        "parameters": [{"name": "video_path", "in": "query", "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "Lista de edições"}}},
+            },
+            "/api/edits/{edit_id}": {
+                "get": {"summary": "Detalhe da edição, com o prompt enviado ao modelo (se houve IA)",
+                        "parameters": [{"name": "edit_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                        "responses": {"200": {"description": "Edição"}, "404": {"description": "Não encontrada"}}},
+            },
+            "/api/edits/manual": {
+                "post": {
+                    "summary": "Corte manual, já enfileirado (só sessão de navegador)",
+                    "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                        "type": "object", "required": ["video_path", "start", "end"],
+                        "properties": {"video_path": {"type": "string"}, "start": {"type": "number"},
+                                       "end": {"type": "number"}, "title": {"type": "string", "maxLength": 120},
+                                       "vertical": {"type": "string", "enum": ["crop", "pad"]},
+                                       "burn_subtitles": {"type": "boolean"},
+                                       "remove_silence": {"type": "boolean"}}}}}},
+                    "responses": {"201": {"description": "Criado"}, "403": {"description": "API key não aprova"},
+                                  "422": {"description": "Trecho inválido"}},
+                },
+            },
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

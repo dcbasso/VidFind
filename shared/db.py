@@ -342,7 +342,13 @@ CREATE TABLE IF NOT EXISTS ai_edit_plans (
     job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
     output_path TEXT,
     created_at TEXT NOT NULL,
-    approved_at TEXT
+    approved_at TEXT,
+    origin TEXT NOT NULL DEFAULT 'ai',          -- manual | ai
+    title TEXT NOT NULL DEFAULT '',
+    model_name TEXT NOT NULL DEFAULT '',        -- sobrevive à remoção do modelo
+    prompt_json TEXT NOT NULL DEFAULT '',       -- mensagens enviadas e resposta do modelo, como foram
+    proposal_json TEXT NOT NULL DEFAULT '',     -- reservado: proposta da IA antes dos ajustes
+    batch_id TEXT NOT NULL DEFAULT ''           -- reservado: cortes de um mesmo pedido
 );
 CREATE INDEX IF NOT EXISTS idx_ai_edit_plans_user ON ai_edit_plans(user_id, id);
 
@@ -425,6 +431,11 @@ def init_db(db_path: str | None = None) -> None:
         for name, kind in (("device", "TEXT"), ("seconds", "REAL")):
             if name not in cols:
                 conn.execute(f"ALTER TABLE video_files ADD COLUMN {name} {kind}")
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_edit_plans)").fetchall()}
+        for name, default in (("origin", "ai"), ("title", ""), ("model_name", ""), ("prompt_json", ""),
+                              ("proposal_json", ""), ("batch_id", "")):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE ai_edit_plans ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -1294,7 +1305,9 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
                    j.current_step AS job_current_step
             FROM videos v
             LEFT JOIN jobs j ON j.id = (
-                SELECT j2.id FROM jobs j2 WHERE j2.video_id = v.id ORDER BY j2.id DESC LIMIT 1
+                SELECT j2.id FROM jobs j2 WHERE j2.video_id = v.id
+                  AND NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j2.id AND s.step_type LIKE 'edit:%')
+                ORDER BY j2.id DESC LIMIT 1
             )
             ORDER BY v.folder ASC, v.name ASC
             """
@@ -1513,7 +1526,8 @@ def get_latest_job_for_video_path(video_path: str, db_path: str | None = None) -
     conn = get_db(db_path)
     try:
         row = conn.execute(
-            "SELECT id FROM jobs WHERE video_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM jobs j WHERE video_id = ? AND NOT EXISTS "
+            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND s.step_type LIKE 'edit:%') ORDER BY id DESC LIMIT 1",
             (video["id"],),
         ).fetchone()
     finally:
@@ -2119,14 +2133,17 @@ def _edit_dict(row) -> dict:
 
 
 def create_edit_plan(user_id: int, video_id: int, plan: dict, instruction: str = "", recipe: dict | None = None,
-                     model_id: int | None = None, db_path: str | None = None) -> dict:
+                     model_id: int | None = None, db_path: str | None = None, *, origin: str = "ai",
+                     title: str = "", model_name: str = "", prompt: dict | None = None) -> dict:
     conn = get_db(db_path)
     try:
         cur = conn.execute(
             "INSERT INTO ai_edit_plans (user_id, video_id, recipe_id, recipe_version, recipe_name, instruction, "
-            "model_id, plan_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "model_id, plan_json, created_at, origin, title, model_name, prompt_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (user_id, video_id, recipe["id"] if recipe else None, recipe["version"] if recipe else None,
-             recipe["name"] if recipe else "", instruction, model_id, json.dumps(plan, ensure_ascii=False), utc_now()))
+             recipe["name"] if recipe else "", instruction, model_id, json.dumps(plan, ensure_ascii=False), utc_now(),
+             origin, title, model_name, json.dumps(prompt, ensure_ascii=False) if prompt else ""))
         pid = cur.lastrowid
     finally:
         conn.close()
@@ -2146,11 +2163,14 @@ def get_edit_plan(plan_id: int, user_id: int | None, db_path: str | None = None)
         conn.close()
 
 
-def list_edit_plans(user_id: int, limit: int = 50, db_path: str | None = None) -> list[dict]:
+def list_edit_plans(user_id: int, limit: int = 50, db_path: str | None = None,
+                    video_id: int | None = None) -> list[dict]:
     conn = get_db(db_path)
     try:
-        rows = conn.execute(_EDIT_SELECT + "WHERE p.user_id = ? AND p.status != 'discarded' ORDER BY p.id DESC LIMIT ?",
-                            (user_id, limit)).fetchall()
+        sql, args = _EDIT_SELECT + "WHERE p.user_id = ? AND p.status != 'discarded' ", [user_id]
+        if video_id is not None:
+            sql += "AND p.video_id = ? "; args.append(video_id)
+        rows = conn.execute(sql + "ORDER BY p.id DESC LIMIT ?", (*args, limit)).fetchall()
         return [_edit_dict(r) for r in rows]
     finally:
         conn.close()

@@ -1614,7 +1614,7 @@
       const st = rcpStatus(e);
       const pct = st === "running" ? ` ${Math.round(e.job_progress || 0)}%` : "";
       return `<div class="rcp-panel"><div class="rcp-row"><span class="who"><b>${escHtml(e.video_name)}</b>
-          <span class="note"> — ${escHtml(e.recipe_name || e.instruction || "")}${e.recipe_version ? " v" + e.recipe_version : ""}</span></span>
+          <span class="note"> — ${escHtml(e.title || e.recipe_name || e.instruction || "")}${e.recipe_version ? " v" + e.recipe_version : ""}</span></span>
           <span class="rcp-badge">${t("rcp.st." + st)}${pct}</span></div>
         ${st === "proposed" ? rcpPlanHtml(e, true) : `<div class="rcp-ro">${e.plan.ops.map((o) => escHtml(rcpOpLine(o))).join(" · ")}</div>`}
         ${st === "failed" && e.job_error ? `<div class="rcp-ro">${escHtml(e.job_error)}</div>` : ""}
