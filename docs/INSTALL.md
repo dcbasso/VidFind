@@ -45,6 +45,13 @@ scripts/install.sh --upscaling
 scripts/install.sh --no-upscaling
 ```
 
+With an NVIDIA preset, two more engines can be added (details and licenses in [UPSCALING.md](UPSCALING.md)):
+
+```bash
+scripts/install.sh --rtx-vsr     # RTX Video Super Resolution (proprietary NVIDIA package)
+scripts/install.sh --seedvr2     # SeedVR2 (best quality, slow, 12 GB of VRAM)
+```
+
 By hand: set `COMPOSE_PROFILES=upscaling` in `.env` and run `docker compose up -d --build`. See
 [UPSCALING.md](UPSCALING.md).
 

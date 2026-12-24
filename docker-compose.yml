@@ -111,6 +111,7 @@ services:
       VIDEOS_PATH: /videos
       MODELS_PATH: /models
       UPSCALE_TILE: "${UPSCALE_TILE:-512}"
+      UPSCALE_SEEDVR2_ARGS: "${UPSCALE_SEEDVR2_ARGS:-}"
     volumes:
       - "${VIDEOS_PATH}:/videos"
       - upscale_models:/models

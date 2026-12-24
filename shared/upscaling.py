@@ -27,9 +27,9 @@ ENGINES = {
     "realesrgan":       {"content": ("real",),    "cpu": True,  "min_vram": 4,    "auto": 10, "implemented": True, "service": True},
     "realesrgan_anime": {"content": ("drawing",), "cpu": True,  "min_vram": 4,    "auto": 10, "implemented": True, "service": True},
     "realcugan":        {"content": ("drawing",), "cpu": True,  "min_vram": 4,    "auto": 0,  "implemented": True, "service": True},
-    "seedvr2":          {"content": ("real",),    "cpu": False, "min_vram": 12,   "auto": 0,  "implemented": False},
+    "seedvr2":          {"content": ("real",),    "cpu": False, "min_vram": 12,   "auto": 0,  "implemented": True, "service": True},
     "flashvsr":         {"content": ("real",),    "cpu": False, "min_vram": 12,   "auto": 0,  "implemented": False},
-    "rtx_vsr":          {"content": ("real",),    "cpu": False, "min_vram": 6,    "auto": 0,  "implemented": False},
+    "rtx_vsr":          {"content": ("real",),    "cpu": False, "min_vram": 6,    "auto": 20, "implemented": True, "service": True},
 }
 
 

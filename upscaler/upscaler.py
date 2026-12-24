@@ -1,6 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Serviço de super-resolução: amplia um arquivo de vídeo quadro a quadro, um por vez.
+"""Serviço de super-resolução: amplia um arquivo de vídeo, um por vez.
+
+Real-ESRGAN e Real-CUGAN (quadro a quadro) vêm sempre. RTX Video Super Resolution e SeedVR2 só existem
+se a imagem foi construída com eles e há placa NVIDIA (ver `engines()`).
 
 Só a rede interna do compose o alcança. Ele só lê e grava dentro de VIDEOS_PATH/.edits (arquivos
 intermediários que o indexer prepara); cortes, legenda e tamanho final continuam com o indexer.
@@ -13,11 +16,17 @@ intermediários que o indexer prepara); cortes, legenda e tamanho final continua
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
+import shlex
+import signal
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import urllib.request
 import uuid
 import zipfile
@@ -30,6 +39,10 @@ PORT = int(os.environ.get("PORT", "9100"))
 TILE_GPU = int(os.environ.get("UPSCALE_TILE", "512"))
 TILE_CPU = 256
 PAD = 16
+SEEDVR2_PATH = os.environ.get("SEEDVR2_PATH", "/opt/seedvr2")
+# Ajuste para placas de 12 GB (parte do modelo fica na RAM, VAE em blocos). UPSCALE_SEEDVR2_ARGS substitui.
+SEEDVR2_ARGS = ("--batch_size 5 --chunk_size 45 --temporal_overlap 3 --blocks_to_swap 32 --swap_io_components "
+                "--dit_offload_device cpu --vae_offload_device cpu --vae_encode_tiled --vae_decode_tiled")
 
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
 # `bytes`: os projetos não publicam hash; o tamanho barra download incompleto ou trocado.
@@ -77,6 +90,50 @@ def hardware() -> dict:
     except Exception as exc:      # driver incompatível não pode derrubar o serviço: cai para CPU
         print(f"GPU indisponível: {exc}", flush=True)
     return {"nvidia": False, "name": "", "vram_gb": 0}
+
+
+def engines() -> list[str]:
+    """O que este container executa agora. Os extras dependem da imagem e da placa."""
+    found = list(MODELS)
+    if HARDWARE.get("nvidia"):
+        if importlib.util.find_spec("nvvfx"):
+            found.append("rtx_vsr")
+        if (Path(SEEDVR2_PATH) / "inference_cli.py").is_file():
+            found.append("seedvr2")
+    return found
+
+
+def rtx_size(width: int, height: int, side: int) -> tuple[int, int]:
+    """Tamanho pedido ao RTX VSR: o lado menor em `side`, até 4x, com lados pares."""
+    scale = min(4.0, max(1.0, side / min(width, height))) if side else 2.0
+    return int(round(width * scale / 2)) * 2, int(round(height * scale / 2)) * 2
+
+
+def rtx_model(side: int):
+    """`make` do RTX VSR: a placa amplia o quadro inteiro direto para o tamanho final."""
+    def make(width: int, height: int):
+        import numpy as np
+        import torch
+        from nvvfx import VideoSuperRes
+
+        out_w, out_h = rtx_size(width, height, side)
+        sr = VideoSuperRes(quality=VideoSuperRes.QualityLevel.HIGH)
+        sr.output_width, sr.output_height = out_w, out_h
+        sr.load()
+
+        def fn(frame):
+            x = torch.from_numpy(np.array(frame)).cuda().permute(2, 0, 1).float() / 255.0
+            y = torch.from_dlpack(sr.run(x.contiguous()).image).clone()   # o buffer é reusado no próximo quadro
+            torch.cuda.current_stream().synchronize()
+            return (y.permute(1, 2, 0).clamp(0, 1) * 255.0).round().byte().cpu().numpy()
+
+        return fn, out_w, out_h
+    return make
+
+
+def tiled_model(run, scale: int, tile: int):
+    """`make` dos modelos de imagem (escala fixa, em blocos)."""
+    return lambda w, h: (lambda frame: upscale_frame(frame, run, scale, tile), w * scale, h * scale)
 
 
 def load_model(engine: str):
@@ -135,15 +192,16 @@ def probe(src: str) -> tuple[int, int, str, float]:
     return int(s["width"]), int(s["height"]), f"{fps:.6f}", float(d["format"]["duration"])
 
 
-def process(src: str, dst: str, run, scale: int, tile: int, side: int, progress, canceled) -> None:
-    """Decodifica quadros com ffmpeg, amplia e codifica. O áudio vai copiado do arquivo de entrada."""
+def process(src: str, dst: str, make, side: int, progress, canceled) -> None:
+    """Decodifica quadros com ffmpeg, amplia e codifica. O áudio vai copiado do arquivo de entrada.
+    `make(largura, altura)` devolve (função que amplia um quadro, largura e altura de saída)."""
     import numpy as np
 
     width, height, fps, duration = probe(src)
-    out_w, out_h = width * scale, height * scale
+    enlarge, out_w, out_h = make(width, height)
     total = max(1, round(duration * float(fps)))
     size = width * height * 3
-    # o modelo tem escala fixa (2x, 4x): reduz já na saída para o lado pedido
+    # modelo de escala fixa (2x, 4x): reduz já na saída para o lado pedido
     vf = []
     if side and min(out_w, out_h) > side:
         vf = ["-vf", f"scale=w='if(gte(iw,ih),-2,{side})':h='if(gte(iw,ih),{side},-2)':flags=lanczos"]
@@ -164,7 +222,7 @@ def process(src: str, dst: str, run, scale: int, tile: int, side: int, progress,
                 if len(raw) < size:
                     break
                 frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
-                enc.stdin.write(upscale_frame(frame, run, scale, tile).tobytes())
+                enc.stdin.write(enlarge(frame).tobytes())
                 done += 1
                 progress(min(99.0, done / total * 100.0))
             enc.stdin.close()
@@ -176,6 +234,43 @@ def process(src: str, dst: str, run, scale: int, tile: int, side: int, progress,
             if p and p.poll() is None:
                 p.kill()
                 p.wait()
+
+
+def run_seedvr2(src: str, dst: str, side: int, progress, canceled) -> None:
+    """SeedVR2 pela linha de comando do próprio projeto. Ele não leva o áudio: entra depois, copiado."""
+    with tempfile.TemporaryDirectory(dir=Path(dst).parent) as tmp:
+        cmd = [sys.executable, str(Path(SEEDVR2_PATH) / "inference_cli.py"), src, "--output", tmp,
+               "--output_format", "mp4", "--video_backend", "ffmpeg", "--resolution", str(side or 1080),
+               "--model_dir", str(Path(MODELS_PATH) / "seedvr2"),
+               *shlex.split(os.environ.get("UPSCALE_SEEDVR2_ARGS") or SEEDVR2_ARGS)]
+        log = Path(tmp) / "seedvr2.log"
+        with open(log, "wb") as out:
+            proc = subprocess.Popen(cmd, cwd=tmp, stdout=out, stderr=subprocess.STDOUT,
+                                    env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
+        try:
+            while proc.poll() is None:
+                if canceled():
+                    raise Canceled()
+                chunks = re.findall(r"Chunk (\d+)/(\d+)", log.read_text(errors="replace"))
+                if chunks:
+                    i, n = map(int, chunks[-1])
+                    progress(min(99.0, (i - 1) / max(1, n) * 100.0))
+                time.sleep(1)
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        video = Path(tmp) / f"{Path(src).stem}.mp4"
+        if proc.returncode != 0 or not video.is_file():
+            tail = log.read_text(errors="replace")
+            print(tail[-4000:], flush=True)
+            oom = "out of memory" in tail.lower()
+            raise RuntimeError("SeedVR2 sem memória na placa (ajuste UPSCALE_SEEDVR2_ARGS)" if oom
+                               else "SeedVR2 falhou: " + tail.strip()[-300:])
+        mux = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-i", src, "-map", "0:v",
+                              "-map", "1:a?", "-c", "copy", dst], capture_output=True, text=True, timeout=1800)
+        if mux.returncode != 0:
+            raise RuntimeError("ffmpeg falhou ao juntar o áudio: " + mux.stderr[-300:])
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────
@@ -192,19 +287,25 @@ def inside_edits(path) -> str | None:
 
 def work(run_id: str, engine: str, src: str, dst: str, side: int) -> None:
     state = RUNS[run_id]
+    report, canceled = lambda p: state.update(progress=p), lambda: state["cancel"]
     try:
-        run, scale, tile = load_model(engine)
-        while True:
-            try:
-                process(src, dst, run, scale, tile, side, lambda p: state.update(progress=p), lambda: state["cancel"])
-                break
-            except Exception as exc:
-                if "out of memory" not in str(exc).lower() or tile <= 128:
-                    raise
-                tile //= 2
-                print(f"Sem memória na GPU: repetindo com blocos de {tile}px", flush=True)
-                import torch
-                torch.cuda.empty_cache()
+        if engine == "seedvr2":
+            run_seedvr2(src, dst, side, report, canceled)
+        elif engine == "rtx_vsr":
+            process(src, dst, rtx_model(side), side, report, canceled)
+        else:
+            run, scale, tile = load_model(engine)
+            while True:
+                try:
+                    process(src, dst, tiled_model(run, scale, tile), side, report, canceled)
+                    break
+                except Exception as exc:
+                    if "out of memory" not in str(exc).lower() or tile <= 128:
+                        raise
+                    tile //= 2
+                    print(f"Sem memória na GPU: repetindo com blocos de {tile}px", flush=True)
+                    import torch
+                    torch.cuda.empty_cache()
         state.update(status="done", progress=100.0)
     except Canceled:
         state.update(status="canceled")
@@ -239,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._send(200, {"engines": list(MODELS), "hardware": HARDWARE})
+            return self._send(200, {"engines": engines(), "hardware": HARDWARE})
         state = self._run()
         if not state:
             return self._send(404, {"error": "not_found"})
@@ -254,7 +355,7 @@ class Handler(BaseHTTPRequestHandler):
             src, dst = inside_edits(d["src"]), inside_edits(d["dst"])
         except (ValueError, KeyError, TypeError):
             return self._send(400, {"error": "bad_request"})
-        if engine not in MODELS or not src or not dst or not Path(src).is_file():
+        if engine not in engines() or not src or not dst or not Path(src).is_file():
             return self._send(400, {"error": "bad_request"})
         if not _busy.acquire(blocking=False):
             return self._send(409, {"error": "busy"})

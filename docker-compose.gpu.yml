@@ -33,6 +33,10 @@ services:
     build:
       args:
         TORCH_INDEX: https://download.pytorch.org/whl/cu126
+        RTX_VSR: "${UPSCALE_RTX_VSR:-0}"
+        SEEDVR2: "${UPSCALE_SEEDVR2:-0}"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
 
   # Só para codificar vídeo (NVENC). O admin liga em Configurações Globais; sem isso, a conversão usa a CPU.
   indexer:

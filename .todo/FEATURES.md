@@ -280,7 +280,9 @@ Vários motores, a pessoa escolhe; o que o servidor não roda aparece desativado
   - [ ] Validar na VM com os modelos reais: qualidade, tempo por minuto, VRAM e tremulação
 - [x] Script de instalação (`scripts/install.sh`) e guia (`docs/INSTALL.md`)
   - [ ] Testar o script numa máquina limpa
-- [ ] Fase 3: SeedVR2, FlashVSR e RTX Video Super Resolution (licença do SDK a conferir), um de cada
+- [x] Fase 3: RTX Video Super Resolution (pacote proprietário, opcional) e SeedVR2 (opcional), escritos sem rodar em placa real
+- [ ] Validar na VM a imagem com os extras, o RTX VSR e o SeedVR2 em 12 GB
+- [ ] FlashVSR: ficou de fora (exige extensão de atenção compilada e, por fontes de terceiros, muito mais de 12 GB)
       vez, depois de medidos na VM
 - [ ] Ampliar também pelos perfis de conversão (Downloader e Upload)
 - [ ] Para as fases 2 e 3:

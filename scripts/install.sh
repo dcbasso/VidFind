@@ -8,12 +8,13 @@
 #   VIDEOS_PATH=/videos ADMIN_EMAIL=a@b.c ADMIN_PASSWORD=... scripts/install.sh -y
 #
 # Opções: --preset <nome> (presets/<nome>.env), --upscaling, --no-upscaling, --no-start, -y
+#         --rtx-vsr / --no-rtx-vsr, --seedvr2 / --no-seedvr2  (motores que exigem placa NVIDIA)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ENV_FILE="${ENV_FILE:-.env}"
-CHECK=0; YES=0; START=1; UPSCALING=""; PRESET=""
+CHECK=0; YES=0; START=1; UPSCALING=""; PRESET=""; RTX=""; SEEDVR=""
 
 die()  { echo "❌ $*" >&2; exit 1; }
 info() { echo "• $*"; }
@@ -73,8 +74,12 @@ while [ $# -gt 0 ]; do
     --no-start) START=0 ;;
     --upscaling) UPSCALING=1 ;;
     --no-upscaling) UPSCALING=0 ;;
+    --rtx-vsr) RTX=1; UPSCALING=1 ;;
+    --no-rtx-vsr) RTX=0 ;;
+    --seedvr2) SEEDVR=1; UPSCALING=1 ;;
+    --no-seedvr2) SEEDVR=0 ;;
     --preset) PRESET="${2:-}"; shift; [ -f "presets/$PRESET.env" ] || die "preset desconhecido: $PRESET" ;;
-    -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "opção desconhecida: $1 (veja --help)" ;;
   esac
   shift
@@ -134,6 +139,27 @@ case "$UPSCALING" in
   0) env_set COMPOSE_PROFILES "$profiles"; info "upscaling por IA desligado"
      docker rm -f ad-search-upscaler >/dev/null 2>&1 || true ;;
 esac
+
+if [[ "$(env_get COMPOSE_PROFILES)" == *upscaling* ]]; then
+  if [[ "$(env_get COMPOSE_FILE)" == *gpu* ]]; then
+    if [ -z "$RTX" ] && [ -z "$(env_get UPSCALE_RTX_VSR)" ]; then
+      confirm "Instalar o RTX Video Super Resolution? (pacote proprietário da NVIDIA, sujeito à licença dela)" && RTX=1
+    fi
+    if [ -z "$SEEDVR" ] && [ -z "$(env_get UPSCALE_SEEDVR2)" ] && [ "$(vram_mb || echo 0)" -ge 11000 ] 2>/dev/null; then
+      confirm "Instalar o SeedVR2? (melhor qualidade, lento; baixa vários GB de modelo)" && SEEDVR=1
+    fi
+  elif [ "$RTX" = 1 ] || [ "$SEEDVR" = 1 ]; then
+    warn "RTX Video Super Resolution e SeedVR2 precisam de um perfil NVIDIA (--preset nvidia-...): não vão aparecer"
+  fi
+fi
+[ -z "$RTX" ] || env_set UPSCALE_RTX_VSR "$RTX"
+[ -z "$SEEDVR" ] || env_set UPSCALE_SEEDVR2 "$SEEDVR"
+if [ "$RTX" = 1 ]; then
+  driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 || true)"
+  if [ -n "$driver" ] && [ "$(printf '%s\n570.190\n' "$driver" | sort -V | head -n1)" != "570.190" ]; then
+    warn "o RTX Video Super Resolution pede driver 570.190 ou mais novo (instalado: $driver)"
+  fi
+fi
 
 [ "$START" = 1 ] || { info "pronto. Para subir: docker compose up -d --build"; exit 0; }
 

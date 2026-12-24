@@ -25,7 +25,7 @@ def _status(hw, disabled=(), service=SERVICE):
 def test_status_follows_hardware():
     cpu, rtx = _status(CPU), _status(RTX)
     assert cpu["lanczos"] == rtx["lanczos"] == "ready"
-    assert cpu["seedvr2"] == "needs_gpu" and rtx["seedvr2"] == "coming_soon"      # 12 GB informados como 11,8
+    assert cpu["seedvr2"] == "needs_gpu" and rtx["flashvsr"] == "coming_soon"      # 12 GB informados como 11,8
     assert cpu["realesrgan"] == "ready"                                           # roda em CPU
     assert _status(RTX, service=())["realesrgan"] == "not_installed"
     assert _status({**RTX, "vram_gb": 8})["seedvr2"] == "low_vram"
@@ -39,7 +39,7 @@ def test_auto_and_explicit_choice():
     assert up.resolve(None, "auto", "drawing", RTX, [], SERVICE) == "realesrgan_anime"
     assert up.resolve(None, "auto", "real", RTX, []) == "lanczos"               # serviço fora
     assert up.resolve("realesrgan", "auto", "real", RTX, []) is None
-    assert up.resolve("seedvr2", "auto", "real", RTX, [], SERVICE) is None      # ainda não executa
+    assert up.resolve("flashvsr", "auto", "real", RTX, [], SERVICE) is None      # ainda não executa
     assert up.resolve(None, "realcugan", "drawing", CPU, [], SERVICE) == "realcugan"   # padrão do admin
     assert up.resolve(None, "realcugan", "real", CPU, [], SERVICE) == "lanczos"
 
@@ -61,3 +61,10 @@ def test_plan_and_command():
 def test_source_side():
     assert up.source_side(1920, 1080) == 1080 and up.source_side(1080, 1920) == 1080
     assert up.source_side(1920, 1080, "crop") == 607
+
+
+def test_rtx_vsr_wins_for_real_video_but_not_for_drawings():
+    service = [*SERVICE, "rtx_vsr", "seedvr2"]
+    assert up.resolve("auto", "auto", "real", RTX, [], service) == "rtx_vsr"
+    assert up.resolve("auto", "auto", "drawing", RTX, [], service) == "realesrgan_anime"
+    assert up.resolve("seedvr2", "auto", "real", RTX, [], service) == "seedvr2"    # só a pedido

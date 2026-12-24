@@ -59,8 +59,13 @@
   async function manager(box) {
     let data, msg = "";
     // como sair do estado "desativado": o comando a rodar no servidor
-    const help = (status, cmd) => (data.engines.some((e) => e.status === status)
-      ? `<p class="muted">${esc(t("up.how." + status))}<br><code>${esc(cmd)}</code></p>` : "");
+    const flags = { rtx_vsr: " --rtx-vsr", seedvr2: " --seedvr2" };
+    function help(status, prefix) {
+      const off = data.engines.filter((e) => e.status === status);
+      if (!off.length) return "";
+      const extra = off.map((e) => flags[e.id] || "").join("");
+      return `<p class="muted">${esc(t("up.how." + status))}<br><code>${esc(prefix + "scripts/install.sh --upscaling" + extra)}</code></p>`;
+    }
     function render() {
       const hw = data.hardware;
       const card = !hw.tested ? t("up.hw.untested") : hw.nvidia ? t("up.hw.gpu", { name: hw.name, n: hw.vram_gb }) : t("up.hw.none");
@@ -71,8 +76,8 @@
           <p class="muted">${esc(t("up.autoNow", { real: name(data.auto.real), drawing: name(data.auto.drawing) }))}</p></div>
         ${data.engines.map((e) => `<label class="up-item"><input type="checkbox" value="${e.id}" ${e.status === "disabled_admin" ? "" : "checked"} ${e.id === "lanczos" ? "disabled" : ""}>
           <span><b>${esc(name(e.id))}</b> <em class="up-state${e.status === "ready" ? " on" : ""}">${esc(state(e))}</em><small>${esc(when(e.id))}</small></span></label>`).join("")}
-        ${help("not_installed", "scripts/install.sh --upscaling")}
-        ${help("needs_gpu", "sudo scripts/install-nvidia.sh && scripts/install.sh --upscaling")}
+        ${help("not_installed", "")}
+        ${help("needs_gpu", "sudo scripts/install-nvidia.sh && ")}
         <p class="muted" role="status">${esc(msg)}</p>`;
     }
     async function save(body) {

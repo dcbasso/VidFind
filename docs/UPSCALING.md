@@ -17,9 +17,9 @@ video, and the original file is never changed.
 | Real-ESRGAN | real footage | yes, very slow | 4 GB | `upscaler` | available |
 | Real-ESRGAN Anime | drawings and animation | yes, slow | 4 GB | `upscaler` | available |
 | Real-CUGAN | drawings and animation | yes, slow | 4 GB | `upscaler` | available |
-| SeedVR2 | best quality, real footage | no | 12 GB | | planned |
-| FlashVSR | real footage, faster than SeedVR2 | no | 12 GB | | planned |
-| RTX Video Super Resolution | very fast, real footage | no | 6 GB | | planned, SDK license to check |
+| SeedVR2 | best quality, real footage, very slow | no | 12 GB | `upscaler` (optional) | available |
+| RTX Video Super Resolution | very fast, real footage | no | 6 GB | `upscaler` (optional) | available |
+| FlashVSR | real footage, faster than SeedVR2 | no | 12 GB | | not included |
 
 The VRAM figures are estimates, not measured here.
 
@@ -45,13 +45,34 @@ Models are downloaded on first use into the `upscale_models` volume, from the of
 
 The projects publish no checksums, so only the download size is verified.
 
-They are loaded with [spandrel](https://github.com/chaiNNer-org/spandrel). The model works frame by frame: check for
+Real-ESRGAN and Real-CUGAN are loaded with [spandrel](https://github.com/chaiNNer-org/spandrel). They work frame by frame: check for
 flicker and artificial-looking faces before using the result.
+
+## RTX Video Super Resolution and SeedVR2
+
+Both need the NVIDIA overlay and are added to the `upscaler` image only when asked:
+
+```bash
+scripts/install.sh --rtx-vsr     # sets UPSCALE_RTX_VSR=1
+scripts/install.sh --seedvr2     # sets UPSCALE_SEEDVR2=1
+```
+
+- **RTX Video Super Resolution** uses NVIDIA's [`nvidia-vfx`](https://pypi.org/project/nvidia-vfx/) package (0.2.1.0).
+  It is **proprietary**, not covered by VidFind's MIT license: read NVIDIA's terms before turning it on. It needs a
+  Turing card or newer and Linux driver 570.190+. It scales up to 4x.
+- **SeedVR2** comes from [numz/ComfyUI-SeedVR2_VideoUpscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler)
+  v2.5.23 (Apache-2.0, pinned by commit; its authors no longer maintain it). The model (3B, several GB) is downloaded
+  on first use. The default settings aim at 12 GB cards; on larger cards, or if it runs out of memory, replace them with
+  `UPSCALE_SEEDVR2_ARGS` in `.env` (arguments of its `inference_cli.py`).
+
+**FlashVSR is not included**: it needs an attention extension compiled for the card, and third-party guides report far
+more VRAM than 12 GB (not verified here).
 
 ## How an AI upscale runs
 
 1. The indexer cuts (and crops, for 9:16) at the original size.
-2. The `upscaler` enlarges every frame, in tiles; if the card runs out of memory it retries with smaller tiles.
+2. The `upscaler` enlarges it: Real-ESRGAN and Real-CUGAN frame by frame in tiles (smaller tiles if the card runs out of
+   memory), RTX Video Super Resolution whole frames, SeedVR2 in blocks of frames.
 3. The indexer brings it to the exact size, sharpens and burns the subtitles.
 
 Intermediate files are removed, but they need free disk space while the job runs. The card is shared with Whisper and
@@ -60,8 +81,8 @@ Ollama: keep **max concurrent jobs** at 1.
 ## Automatic (the default)
 
 1. The admin's default engine, when it is available and fits the video type.
-2. Otherwise the best available one: AI is only picked on its own when there is an NVIDIA card (Real-ESRGAN for
-   footage, Real-ESRGAN Anime for drawings).
+2. Otherwise the best available one: AI is only picked on its own when there is an NVIDIA card (for footage, RTX Video
+   Super Resolution if installed, else Real-ESRGAN; for drawings, Real-ESRGAN Anime). SeedVR2 only runs when chosen.
 3. Lanczos when nothing else applies.
 
 ## Adding an engine

@@ -65,3 +65,42 @@ def test_worker_reports_missing_service(world, monkeypatch):     # noqa: F811
     op = {"op": "upscale", "engine": "realesrgan", "height": 1080}
     e, job = _run(world, {"summary": "", "ops": [op]})
     assert job["status"] == "failed" and "upscaling" in job["error_message"]
+
+
+def test_extras_need_gpu_and_the_image(monkeypatch, tmp_path):
+    (tmp_path / "inference_cli.py").write_text("")
+    monkeypatch.setattr(upscaler, "SEEDVR2_PATH", str(tmp_path))
+    monkeypatch.setattr(upscaler, "HARDWARE", {"nvidia": False})
+    assert "seedvr2" not in upscaler.engines()
+    monkeypatch.setattr(upscaler, "HARDWARE", {"nvidia": True})
+    assert "seedvr2" in upscaler.engines()
+
+
+def test_rtx_size_reaches_the_side_up_to_4x():
+    assert upscaler.rtx_size(1280, 720, 1080) == (1920, 1080)
+    assert upscaler.rtx_size(360, 640, 2160) == (1440, 2560)
+
+
+# imita a linha de comando do SeedVR2: grava <entrada>.mp4 sem áudio na pasta de --output
+FAKE_SEEDVR2 = '''
+import pathlib, subprocess, sys
+src, out, side = sys.argv[1], sys.argv[sys.argv.index("--output") + 1], sys.argv[sys.argv.index("--resolution") + 1]
+print("Chunk 1/1: 1 new + 0 context frames")
+subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-an", "-vf", f"scale=-2:{side}",
+                str(pathlib.Path(out) / (pathlib.Path(src).stem + ".mp4"))], check=True)
+'''
+
+
+def test_seedvr2_output_keeps_the_audio(service, monkeypatch, tmp_path):
+    cli = tmp_path / "seed"
+    cli.mkdir()
+    (cli / "inference_cli.py").write_text(FAKE_SEEDVR2)
+    monkeypatch.setattr(upscaler, "SEEDVR2_PATH", str(cli))
+    monkeypatch.setattr(upscaler, "HARDWARE", {"nvidia": True})
+    op = {"op": "upscale", "engine": "seedvr2", "height": 1080, "sharpen": False}
+    cut = {"op": "cut", "segments": [{"start": 0, "end": 1}]}
+    e, job = _run(service, {"summary": "", "ops": [cut, op]})
+    assert job["status"] == "completed", job.get("error_message")
+    _, kinds = _probe(e["output_path"])
+    assert kinds["video"]["height"] == 1080 and "audio" in kinds
+    assert [p.name for p in Path(e["output_path"]).parent.iterdir()] == [Path(e["output_path"]).name]
