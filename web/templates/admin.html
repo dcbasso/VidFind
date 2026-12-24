@@ -7,6 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/upscaling.js"></script>
   <script src="/static/collections.js"></script>
@@ -453,7 +454,7 @@
         return `<div class="job-card">
           <div class="row" style="justify-content:space-between;margin-bottom:8px">
             <div class="row">
-              <strong>#${j.id} · <a href="/video?path=${encodeURIComponent(j.play_path)}" style="color:var(--color-accent)">${esc(j.video_name)}</a></strong>
+              <strong>${VFJobs.link(j.id)} · <a href="/video?path=${encodeURIComponent(j.play_path)}" style="color:var(--color-accent)">${esc(j.video_name)}</a></strong>
               <span class="${badgeCls}">${esc(t("job.st." + j.status))}</span>
               <span class="badge">${t("prio.label")}: ${prioLabel}</span>
             </div>
@@ -546,6 +547,7 @@
       const data = await r.json();
       if (!r.ok) { flash(t("inbox.error", { error: data.error || "" }), true); return; }
       flash(t("inbox.done", { n: data.jobs.length }), false);
+      VFJobs.message(document.getElementById("global-msg"), t("inbox.done", { n: data.jobs.length }) + " " + data.jobs.map(j => "#" + j.id).join(" "));
       loadInbox();
     }
 

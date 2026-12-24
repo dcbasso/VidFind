@@ -7,6 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <style>
@@ -381,6 +382,7 @@
         document.getElementById("step-options").classList.add("hidden");
         document.getElementById("step-done").classList.remove("hidden");
         showMsg(t("up.jobOk", { id: data.job.id }), false);
+        VFJobs.message(document.getElementById("msg-box"), t("up.jobOk", { id: data.job.id }));
       } catch (err) {
         showMsg(t("up.pipelineFail", { error: err.message }), true);
         btn.disabled = false;

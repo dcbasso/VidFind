@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <style>
@@ -1091,7 +1092,7 @@
         const g2 = escHtml(VFColl.label(v.folder));
         const jobBadge = (v.job_status && v.job_status !== "completed")
           ? `<div style="margin-top:6px;font-size:11px;color:var(--color-accent);display:flex;align-items:center;gap:6px">
-               <span>● ${escHtml(t("job.st." + v.job_status).toUpperCase())} (${Math.round(v.job_progress || 0)}%)</span>
+               <span>● ${escHtml(t("job.st." + v.job_status).toUpperCase())} (${Math.round(v.job_progress || 0)}%) ${v.job_id ? VFJobs.link(v.job_id) : ""}</span>
                ${v.job_step ? `<span style="color:var(--color-neutral-500)">${escHtml(VFI18N.stepLabel({ label: v.job_step }))}</span>` : ""}
              </div>`
           : "";

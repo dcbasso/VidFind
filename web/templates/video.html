@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
   <script src="/static/upscaling.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
@@ -1017,7 +1018,7 @@
       banner.classList.remove("hidden");
       const status = t("job.st." + j.status).toUpperCase();
       const label = j.current_step ? `${status} · ${VFI18N.stepLabel({ label: j.current_step })}` : status;
-      document.getElementById("job-banner-text").textContent = `Pipeline #${j.id}: ${label}`;
+      VFJobs.message(document.getElementById("job-banner-text"), `Pipeline #${j.id}: ${label}`);
       document.getElementById("job-banner-pct").textContent = `${Math.round(j.progress_pct || 0)}%`;
       document.getElementById("job-banner-bar").style.width = `${j.progress_pct || 0}%`;
 
@@ -1055,6 +1056,11 @@
     const parts = String(text).trim().replace(",", ".").split(":");
     if (parts.length > 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return NaN;
     return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
+  }
+  // aviso de "entrou na fila", com o número do job clicável
+  function queuedMsg(el, made) {
+    const id = made && made.edit && made.edit.job_id;
+    VFJobs.message(el, t("cut.queued") + (id ? ` Job #${id}` : ""));
   }
   function cutRange() {
     const a = cutSeconds(cutEl("cut-start").value), b = cutSeconds(cutEl("cut-end").value);
@@ -1124,13 +1130,13 @@
     if (!r) { msg.textContent = t("cut.err.range"); return; }
     btn.disabled = true;
     try {
-      await cutApi("/api/edits/manual", "POST", {
+      const made = await cutApi("/api/edits/manual", "POST", {
         video_path: videoPath, start: r[0], end: r[1], title: cutEl("cut-title").value,
         vertical: cutEl("cut-vertical").value || null,
         burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
         upscale: upFields.value(), output: cutOutput,
       });
-      msg.textContent = t("cut.queued");
+      queuedMsg(msg, made);
       cutEl("cut-title").value = "";
       await loadCuts();
     } catch (err) { msg.textContent = cutError(err); }
@@ -1142,11 +1148,11 @@
     const msg = cutEl("cut-msg"), btn = cutEl("up-whole");
     btn.disabled = true;
     try {
-      await cutApi("/api/edits/manual", "POST", {
+      const made = await cutApi("/api/edits/manual", "POST", {
         video_path: videoPath, title: cutEl("cut-title").value, upscale: upFields.value(), output: cutOutput,
         vertical: cutEl("cut-vertical").value || null, burn_subtitles: cutEl("cut-subs").checked,
       });
-      msg.textContent = t("cut.queued");
+      queuedMsg(msg, made);
       await loadCuts();
     } catch (err) { msg.textContent = cutError(err); }
     btn.disabled = false;
@@ -1303,7 +1309,7 @@
       const time = (id, label, sec) => `<label><span>${label}</span><input type="text" class="cut-time" data-sug id="${id}-${c.id}" value="${escHtml(typed.get(`${id}-${c.id}`) ?? cutClock(sec))}"></label>`;
       return `<div class="cut-item" data-id="${c.id}">
         <div class="cut-row"><b>${escHtml(name)}</b><span class="cut-badge">${t("cut.origin." + kind)}</span>
-          <span class="cut-badge">${t("rcp.st." + st)}${pct}</span></div>
+          <span class="cut-badge">${t("rcp.st." + st)}${pct}</span>${c.job_id ? VFJobs.link(c.job_id, "Job #" + c.job_id) : ""}</div>
         ${suggestion ? `<div class="cut-note">${escHtml(c.reason || "")}</div>
         <div class="cut-row">${time("sug-start", t("cut.start"), seg.start)}${time("sug-end", t("cut.end"), seg.end)}
           <button type="button" class="action-btn" data-act="listen">▶ ${t("cut.preview")}</button>
@@ -1355,12 +1361,12 @@
       if (act === "listen") return playRange(a, b);
       btn.disabled = true;
       try {
-        await cutApi(`/api/edits/${c.id}/approve`, "POST", {
+        const made = await cutApi(`/api/edits/${c.id}/approve`, "POST", {
           start: a, end: b, vertical: cutEl("cut-vertical").value || null,
           burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
           upscale: upFields.value(), output: cutOutput,
         });
-        cutEl("cut-msg").textContent = t("cut.queued");
+        queuedMsg(cutEl("cut-msg"), made);
       } catch (err) { cutEl("cut-msg").textContent = cutError(err); }
       return loadCuts();
     }

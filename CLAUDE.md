@@ -161,6 +161,7 @@ Toda feature nova sai com: explicação na própria tela (inclusive como ligar o
 - **Upload resumível em chunks (`/upload`)**: `POST /api/uploads/init` → `PATCH /api/uploads/<id>/chunk` → `POST /api/uploads/<id>/complete` salva em `RAW/`, detecta resolução via `ffprobe` e libera apenas downscales (garantindo proxy web `720p`/`1080p` quando não há `profile_ids`).
 - **Ingestão Samba (`_inbox`)**: `/api/inbox` lista vídeos copiados via Samba (com verificação de estabilidade) e `/api/inbox/import` move para `RAW/` e enfileira.
 - **Worker persistente (`indexer/indexer.py`)**: roda contínuo (`restart: unless-stopped`), respeita `max_concurrent_jobs` (padrão `1`, claim atômico pronto para paralelismo), recupera jobs após queda de energia (`heartbeat_at`), e suporta **pause / resume / cancel / retry** preservando checkpoints por etapa/frame.
+- **Painel de jobs** (`web/static/jobs.js`, em todas as páginas logadas): aba lateral direita com os jobs recentes; qualquer elemento com `data-job="<id>"` abre o painel nele (`VFJobs.link`/`VFJobs.message`). Ao mostrar número de job novo na tela, usar esses helpers
 - **Multi-idioma**: idioma principal (`pt-BR`, `en`, `es`) + idiomas adicionais traduzidos via Ollama (`OLLAMA_TRANSLATE_MODEL`), com slider de intervalo de cenas de `2s` a `10s`.
 - **Novas páginas**: `/login` (`login.html`), `/upload` (`upload.html`) e `/admin` (`admin.html`), além de banner de progresso ao vivo e seletor de idioma de conteúdo em `/video` (`video.html`).
 
