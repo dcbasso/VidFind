@@ -187,6 +187,8 @@
     .ask-sources a { color: var(--color-neutral-300); text-decoration: none; }
     .ask-sources a:hover { color: var(--color-accent); }
     .ask-sources .snip { color: var(--color-neutral-500); }
+    .ask-agent { font-size: 12px; color: var(--color-neutral-300); display: flex; align-items: center; gap: 5px; cursor: pointer; }
+    .ask-step { font-size: 12px; color: var(--color-neutral-400); margin-bottom: 4px; }
     .ask-form { display: flex; gap: 8px; align-items: flex-end; }
     .ask-form textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; font: inherit; }
     /* ── Body: sidebar + main ──────────────────────────────────────────────── */
@@ -1303,7 +1305,7 @@
   });
 
   // ── Perguntar ao acervo (RAG + SSE) ─────────────────────────────────────────
-  const ask = { models: null, modelId: Number(localStorage.getItem("vf-ask-model")) || null, convId: null, convs: [], busy: false, skills: [], skillId: null, videoPath: "" };
+  const ask = { models: null, modelId: Number(localStorage.getItem("vf-ask-model")) || null, convId: null, convs: [], busy: false, skills: [], skillId: null, videoPath: "", agent: localStorage.getItem("vf-ask-agent") === "1" };
 
   function askModel() { return (ask.models || []).find((m) => m.id === ask.modelId) || (ask.models || [])[0]; }
 
@@ -1383,13 +1385,15 @@
     if (!ask.convId) document.getElementById("ask-log").innerHTML = "";
     askAddMsg("user", escHtml(skill ? `${skill.name} · ${askVideoName()}${question ? " — " + question : ""}` : question));
     const bubble = askAddMsg("assistant", loading());
-    let text = "", sources = [];
+    const agentOn = ask.agent && !skill;
+    let text = "", sources = [], steps = "";
+    const draw = (body) => { bubble.innerHTML = steps + body; };
     try {
       const r = await fetch(skill ? `/api/skills/${skill.id}/run` : "/api/ask", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(skill
           ? { video_path: ask.videoPath, instruction: question, model_id: model.id, conversation_id: ask.convId }
-          : { question, model_id: model.id, conversation_id: ask.convId, folder: folderSelect.value }),
+          : { question, model_id: model.id, conversation_id: ask.convId, folder: folderSelect.value, agent: agentOn }),
       });
       if (!r.ok && skill) { const e = await r.json().catch(() => ({})); throw new Error(e.error || "http"); }
       if (!r.ok) throw new Error("http");
@@ -1408,9 +1412,13 @@
           if (ev === "meta") {
             ask.convId = data.conversation_id;
             askNotice(data.queue_busy ? t("ask.queueBusy") : data.truncated ? t("ask.truncated") : (data.model.kind === "remote" ? t("ask.remoteWarn") : ""));
+          } else if (ev === "tool") {
+            const a = data.args || {};
+            steps += `<div class="ask-step">${escHtml(t("ask.tool." + data.name))}${a.query ? ": " + escHtml(a.query) : ""}…</div>`;
+            draw(loading());
           } else if (ev === "sources") sources = data.sources;
-          else if (ev === "token") { text += data.text; bubble.innerHTML = askCiteHtml(text, sources, !skill); }
-          else if (ev === "done") bubble.innerHTML = askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources);
+          else if (ev === "token") { text += data.text; draw(askCiteHtml(text, sources, !skill)); }
+          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources));
           else if (ev === "error") { bubble.className = "ask-msg error"; bubble.textContent = t(data.error === "search_failed" ? "ask.errSearch" : "ask.errModel"); }
           document.getElementById("ask-log").scrollTop = 1e9;
         }
@@ -1463,6 +1471,7 @@
             ${ask.models.map((m) => `<option value="${m.id}">${escHtml(m.label || m.model)} · ${t(m.kind === "remote" ? "ask.remote" : "ask.local")}</option>`).join("")}
           </select>
           <span class="ask-badge" id="ask-badge"></span>
+          <label class="ask-agent" title="${escHtml(t("ask.agentHint"))}"><input type="checkbox" id="ask-agent" ${ask.agent ? "checked" : ""}> ${t("ask.agent")}</label>
           ${ask.skills.length ? `<select class="input" id="ask-skill" title="${escHtml(t("ask.skill"))}">
             <option value="">${t("ask.freeQuestion")}</option>
             ${ask.skills.map((k) => `<option value="${k.id}" title="${escHtml(k.description)}">${escHtml(k.name)}</option>`).join("")}
@@ -1484,6 +1493,9 @@
       ask.modelId = Number(modelSel.value);
       localStorage.setItem("vf-ask-model", ask.modelId);
       askModelNotice();
+    });
+    document.getElementById("ask-agent").addEventListener("change", (e) => {
+      ask.agent = e.target.checked; localStorage.setItem("vf-ask-agent", ask.agent ? "1" : "0");
     });
     const skillSel = document.getElementById("ask-skill");
     if (skillSel) skillSel.addEventListener("change", () => askPickSkill(Number(skillSel.value) || null));

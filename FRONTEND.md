@@ -267,6 +267,7 @@ footer (48px)
 | `GET` | `/api/videos` | Aba Vídeos |
 | `GET` | `/api/ai/models` | Aba Perguntar: seletor de modelo (badge Local/Remoto) |
 | `POST` | `/api/ask` | Aba Perguntar: resposta em SSE (`meta`/`sources`/`token`/`done`/`error`) com citações `[n]` clicáveis para `/video?path=&t=` |
+| `POST` | `/api/ask` com `agent:true` | Modo agente (checkbox na aba Perguntar): evento `tool` mostra cada consulta feita |
 | `GET/DELETE` | `/api/ai/conversations[/<id>]` | Aba Perguntar: histórico por usuário |
 | `GET` | `/api/transcript?video_path=` | Modal de legenda (index), aba Legenda (video.html) |
 | `GET` | `/api/scenes?video_path=` | Aba Cenas (video.html) |

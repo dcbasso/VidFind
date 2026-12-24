@@ -183,6 +183,8 @@ começam com "Claro!" e o tempo dobra. Versão enxuta (só *Output Formats* + *W
 formato de hora variando (`00:01:27`). **Conclusão: importar skill de mercado exige passo de adaptação
 no fluxo de revisão do admin.**
 
+**Agente de leitura (passo 5)**: implementado (`shared/agent.py`, `agent:true` em `/api/ask`): 3 ferramentas só de leitura, laço de até 5 passos, citações validadas. Testado com `qwen2.5:7b`: escolhe a ferramenta certa, recusa "apague os vídeos" e responde "Não encontrei" fora do acervo; cita trechos demais.
+
 **Fases**: 1) importar só skills de instruções (sem sandbox); 2) sandbox para skills com scripts.
 
 **Status (passo 4, branch `feature/ai-assistant`)**: fase 1 implementada: importar (URL https / .zip / texto) → revisar no admin

@@ -7,7 +7,7 @@ import os
 
 from flask import Blueprint, Response, jsonify, request
 
-from shared import ai, rag
+from shared import agent as agent_mod, ai, rag
 from shared.db import (
     add_ai_message,
     count_running_jobs,
@@ -71,6 +71,34 @@ def ask():
     is_local = full["provider_kind"] == "local"
     busy = is_local and count_running_jobs() > 0
 
+    use_agent = d.get("agent") is True
+
+    def generate_agent():
+        yield _sse("meta", {
+            "conversation_id": conv["id"], "agent": True, "queue_busy": busy,
+            "model": {"id": model["id"], "label": model.get("label"), "kind": full["provider_kind"]},
+        })
+        add_ai_message(conv["id"], "user", question)
+        ctx = agent_mod.Context(MEILI_URL, MEILI_KEY, folder)
+
+        def chat_fn(messages, tools):
+            extra = {"tools": tools} if tools else {}
+            return ai.chat(provider, full["model"], messages, stream=False, temperature=0.2, **extra)
+
+        text = ""
+        try:
+            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question):
+                if kind == "tool":
+                    yield _sse("tool", payload)
+                else:
+                    text = payload
+        except Exception:
+            yield _sse("error", {"error": "model_failed"})
+            return
+        answer, cited = rag.validate_citations(text, ctx.pool)
+        add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
+        yield _sse("done", {"answer": answer, "sources": cited})
+
     def generate():
         yield _sse("meta", {
             "conversation_id": conv["id"],
@@ -102,7 +130,7 @@ def ask():
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
         yield _sse("done", {"answer": answer, "sources": cited})
 
-    return Response(generate(), mimetype="text/event-stream",
+    return Response(generate_agent() if use_agent else generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

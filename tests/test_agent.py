@@ -1,0 +1,121 @@
+"""Agente de leitura (passo 5): ferramentas, laço, citações e rota. Sem Meilisearch/modelo reais."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "web"))
+
+
+def _resp(content="", calls=()):
+    tcs = [SimpleNamespace(id=f"c{i}", function=SimpleNamespace(name=n, arguments=a)) for i, (n, a) in enumerate(calls)]
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=tcs or None))])
+
+
+SNIP = {"n": 1, "type": "caption", "video_name": "a", "video_path": "/a.mp4", "timestamp": "00:01", "start": 60, "text": "o gato"}
+
+
+def test_agent_loop_calls_tool_then_answers(monkeypatch):
+    from shared import agent
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP)])
+    seen = []
+    script = iter([_resp(calls=[("search_archive", '{"query": "gato"}')]), _resp("O gato aparece [1] e [9].")])
+
+    def chat_fn(messages, tools):
+        seen.append((len(messages), tools is not None))
+        return next(script)
+    ctx = agent.Context("u", "k")
+    ev = list(agent.run_agent(chat_fn, ctx, [], "tem gato?"))
+    assert [e[0] for e in ev] == ["tool", "final"] and ev[0][1] == {"name": "search_archive", "args": {"query": "gato"}}
+    assert seen == [(2, True), (4, True)]        # a 2ª chamada já traz assistant(tool_calls) + tool
+    from shared import rag
+    text, cited = rag.validate_citations(ev[1][1], ctx.pool)
+    assert "[9]" not in text and [c["n"] for c in cited] == [1]
+
+
+def test_unknown_tool_and_bad_args_are_refused():
+    from shared import agent
+    ctx = agent.Context("u", "k")
+    assert "desconhecida" in agent.run_tool(ctx, "delete_video", {"path": "x"})
+    assert agent.run_tool(ctx, "search_archive", {}) == "erro: query vazia"
+    assert agent._parse_args("não é json") == {} and agent._parse_args('["x"]') == {}
+    assert {t["function"]["name"] for t in agent.TOOLS} == {"search_archive", "list_videos", "get_transcript"}
+
+
+def test_pool_numbers_are_global_and_deduped():
+    from shared import agent
+    ctx = agent.Context("u", "k")
+    a = ctx.add([dict(SNIP, n=1)])
+    b = ctx.add([dict(SNIP, n=1), dict(SNIP, n=1, start=99, text="outro")])
+    assert a[0]["n"] == 1 and [x["n"] for x in b] == [1, 2] and len(ctx.pool) == 2
+
+
+def test_max_steps_forces_final_answer(monkeypatch):
+    from shared import agent
+    calls = []
+
+    def chat_fn(messages, tools):
+        calls.append(tools is not None)
+        return _resp(calls=[("list_videos", "{}")]) if tools else _resp("resposta forçada")
+    monkeypatch.setattr(agent, "run_tool", lambda *a, **k: "x")
+    ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "q", max_steps=2))
+    assert ev[-1] == ("final", "resposta forçada") and calls == [True, True, False]
+
+
+def test_transcript_tool_filters_range(monkeypatch):
+    from shared import agent
+    monkeypatch.setattr(agent.rag, "fetch_transcript", lambda *a: [
+        {"start": 5, "text": "um"}, {"start": 50, "text": "dois"}, {"start": 500, "text": "tres"}])
+    out = agent._tool_transcript(agent.Context("u", "k"), {"video_path": "/a.mp4", "from_s": 10, "to_s": 100})
+    assert out == "[00:50] dois"
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "vidfind.db"))
+    monkeypatch.setenv("VIDEOS_PATH", str(tmp_path))
+    monkeypatch.setenv("SRT_PATH", str(tmp_path))
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    for k in ("ADMIN_EMAIL", "ADMIN_PASSWORD", "OLLAMA_URL", "OLLAMA_CHAT_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    import shared.db as db_mod, shared.ai as ai_mod, shared.rag as rag_mod, shared.skills as sk_mod, shared.agent as ag_mod
+    import ai_routes, ask_routes, skill_routes
+    import app as web_app_mod
+    for m in (db_mod, ai_mod, rag_mod, sk_mod, ag_mod, ai_routes, ask_routes, skill_routes, web_app_mod):
+        importlib.reload(m)
+    web_app_mod.app.config["TESTING"] = True
+    return web_app_mod, db_mod, ask_routes
+
+
+def test_route_agent_mode_emits_tool_events(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    p = db_mod.create_ai_provider("L", "ollama", "http://x:1")
+    db_mod.add_ai_model(p["id"], "m")
+    monkeypatch.setattr(routes.agent_mod.rag, "retrieve", lambda *a, **k: [dict(SNIP)])
+    script = iter([_resp(calls=[("search_archive", '{"query": "gato"}')]), _resp("Tem gato [1].")])
+    got = {}
+
+    def fake_chat(prov, model, messages, **kw):
+        got.setdefault("tools", []).append("tools" in kw)
+        return next(script)
+    monkeypatch.setattr(routes.ai, "chat", fake_chat)
+    db_mod.create_user(email="ed@x.com", name="ed", password="secretpassword", role="editor")
+    c = app_mod.app.test_client()
+    c.post("/api/auth/login", json={"email": "ed@x.com", "password": "secretpassword"})
+    r = c.post("/api/ask", json={"question": "tem gato?", "agent": True})
+    ev = []
+    for block in r.get_data(as_text=True).strip().split("\n\n"):
+        e, d = block.split("\n", 1)
+        ev.append((e.removeprefix("event: "), json.loads(d.removeprefix("data: "))))
+    assert [e for e, _ in ev] == ["meta", "tool", "done"]
+    assert ev[0][1]["agent"] is True and ev[1][1]["name"] == "search_archive"
+    assert ev[2][1]["answer"] == "Tem gato [1]." and ev[2][1]["sources"][0]["video_name"] == "a"
+    assert got["tools"] == [True, True]
