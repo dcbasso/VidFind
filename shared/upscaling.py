@@ -15,7 +15,7 @@ import subprocess
 import urllib.error
 import urllib.request
 
-HEIGHTS = (1080, 1440, 2160)        # lado menor da saída: 1080p vale para vídeo deitado e em pé
+HEIGHTS = (1080, 1440, 2160, 4320)  # FHD, 2K, 4K, 8K; lado menor da saída: 1080p vale para vídeo deitado e em pé
 CONTENTS = ("real", "drawing")
 AUTO = "auto"
 FALLBACK = "lanczos"

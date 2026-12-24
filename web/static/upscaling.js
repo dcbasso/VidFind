@@ -10,7 +10,7 @@
   }
   const name = (id) => t("up.e." + id);
   const when = (id) => t("up.e." + id + ".when");
-  const size = (h) => (h === 2160 ? "4K" : h + "p");
+  const size = (h) => ({ 1080: "FHD (1080p)", 1440: "2K (1440p)", 2160: "4K (2160p)", 4320: "8K (4320p)" })[h] || h + "p";
   function state(e) {
     if (e.status === "ready") return t(e.runs_on === "nvidia" ? "up.st.readyGpu" : "up.st.readyCpu");
     const s = t("up.st." + e.status, { n: e.min_vram });
@@ -35,7 +35,7 @@
             ${fits.map((e) => opt(e.id, e.status === "ready" ? name(e.id) : `${name(e.id)} (${state(e)})`, cur.engine, e.status !== "ready")).join("")}</select></label>
           <label><input type="checkbox" data-up="sharpen" ${cur.sharpen ? "checked" : ""}><span>${t("up.sharpen")}</span></label>` : ""}
         </div>
-        ${cur.height ? `<div class="cut-note">${esc(when(picked))}</div>${slow(picked) ? `<div class="cut-note">${esc(t("up.slowCpu"))}</div>` : ""}
+        ${cur.height ? `<div class="cut-note">${esc(when(picked))}</div>${cur.height === 4320 ? `<div class="cut-note">${esc(t("up.eightK"))}</div>` : ""}${slow(picked) ? `<div class="cut-note">${esc(t("up.slowCpu"))}</div>` : ""}
         <details class="cut-note"><summary>${t("up.which")}</summary>${data.engines.map((e) =>
           `<p><b>${esc(name(e.id))}</b> · ${esc(state(e))}<br>${esc(when(e.id))}</p>`).join("")}
           ${data.engines.some((e) => ["not_installed", "needs_gpu"].includes(e.status)) ? `<p>${esc(t("up.askAdmin"))}</p>` : ""}</details>` : ""}`;
@@ -101,5 +101,5 @@
     .up-state { font-size: 12px; font-style: normal; color: var(--color-neutral-400); }
     .up-state.on { color: var(--color-accent); }`;
   document.head.appendChild(css);
-  window.VFUp = { fields, manager };
+  window.VFUp = { fields, manager, size };
 })();

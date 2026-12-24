@@ -1207,7 +1207,7 @@
     if (o.op === "cut") return o.segments.map(s => `${cutClock(s.start)}–${cutClock(s.end)}`).join(", ");
     if (o.op === "remove_silence") return t("cut.silence");
     if (o.op === "vertical") return t("rcp.op.vertical." + o.mode);
-    if (o.op === "upscale") return t("up.line", { size: o.height === 2160 ? "4K" : o.height + "p", name: t("up.e." + o.engine) });
+    if (o.op === "upscale") return t("up.line", { size: VFUp.size(o.height), name: t("up.e." + o.engine) });
     return t("rcp.op." + o.op);
   }
 

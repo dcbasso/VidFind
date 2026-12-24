@@ -68,3 +68,9 @@ def test_rtx_vsr_wins_for_real_video_but_not_for_drawings():
     assert up.resolve("auto", "auto", "real", RTX, [], service) == "rtx_vsr"
     assert up.resolve("auto", "auto", "drawing", RTX, [], service) == "realesrgan_anime"
     assert up.resolve("seedvr2", "auto", "real", RTX, [], service) == "seedvr2"    # só a pedido
+
+
+def test_8k_is_a_valid_target():
+    op = {"op": "upscale", "engine": "lanczos", "height": 4320}
+    plan = edits.validate_plan({"summary": "x", "ops": [op]}, 10.0)
+    assert "4320" in " ".join(edits.build_ffmpeg("a.mp4", "b.mp4", [(0.0, 5.0)], True, upscale=plan["ops"][-1]))

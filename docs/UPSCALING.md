@@ -5,9 +5,12 @@ video, and the original file is never changed.
 
 ## Where it is
 
-- **Video page > Cuts tab**: pick "Upscale to" (1080p, 1440p or 4K, measured on the shorter side). It applies to a
+- **Video page > Cuts tab**: pick "Upscale to" (FHD 1080p, 2K 1440p, 4K 2160p or 8K 4320p, measured on the shorter side). It applies to a
   manual cut, to an AI suggested cut, or to the whole video ("Upscale the whole video").
 - **Admin > Global settings**: the state of every engine, the default engine and which ones are turned on.
+
+**8K:** the AI models enlarge up to 4x, and Lanczos covers the rest (from 480p, 8K adds little over 4K). The output is
+H.264, which most browsers cannot play at 8K: download it. SeedVR2 at 4K/8K is likely to run out of memory on 12 GB.
 
 ## Engines
 
