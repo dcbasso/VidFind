@@ -257,6 +257,7 @@ CREATE TABLE IF NOT EXISTS ai_skills (
     original_body TEXT NOT NULL,
     has_scripts INTEGER NOT NULL DEFAULT 0,
     files TEXT NOT NULL DEFAULT '[]',
+    script_files TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','disabled')),
     roles TEXT NOT NULL DEFAULT 'admin,editor',
     created_at TEXT NOT NULL,
@@ -319,6 +320,9 @@ def init_db(db_path: str | None = None) -> None:
     conn = get_db(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
+        if "script_files" not in cols:        # bancos criados antes do passo 8
+            conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -937,6 +941,12 @@ def _skill_dict(row: sqlite3.Row, full: bool = False) -> dict:
     d = dict(row)
     d["has_scripts"] = bool(d["has_scripts"])
     d["files"] = json.loads(d.get("files") or "[]")
+    scripts = json.loads(d.get("script_files") or "{}")
+    d["scripts"] = sorted(scripts)               # nomes dos scripts executáveis no sandbox
+    if full:
+        d["script_files"] = scripts              # conteúdo: só no detalhe (revisão do admin)
+    else:
+        d.pop("script_files", None)
     d["roles"] = [r for r in (d.get("roles") or "").split(",") if r]
     if not full:
         d.pop("original_body", None)
@@ -945,16 +955,16 @@ def _skill_dict(row: sqlite3.Row, full: bool = False) -> dict:
 
 def create_ai_skill(name: str, description: str, body: str, license: str = "", source: str = "paste",
                     source_url: str = "", has_scripts: bool = False, files: list | None = None,
-                    db_path: str | None = None) -> dict:
+                    script_files: dict | None = None, db_path: str | None = None) -> dict:
     now = utc_now()
     conn = get_db(db_path)
     try:
         cur = conn.execute(
             "INSERT INTO ai_skills (name, description, license, source, source_url, body, original_body, "
-            "has_scripts, files, status, roles, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'admin,editor', ?, ?)",
+            "has_scripts, files, script_files, status, roles, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'admin,editor', ?, ?)",
             (name, description, license, source, source_url, body, body, int(has_scripts),
-             json.dumps(files or []), now, now),
+             json.dumps(files or []), json.dumps(script_files or {}), now, now),
         )
         row = conn.execute("SELECT * FROM ai_skills WHERE id = ?", (cur.lastrowid,)).fetchone()
         return _skill_dict(row, full=True)

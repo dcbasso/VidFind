@@ -1440,7 +1440,7 @@
             askNotice(data.queue_busy ? t("ask.queueBusy") : data.truncated ? t("ask.truncated") : (data.model.kind === "remote" ? t("ask.remoteWarn") : ""));
           } else if (ev === "tool") {
             const a = data.args || {};
-            steps += `<div class="ask-step">${escHtml(t("ask.tool." + data.name))}${a.query ? ": " + escHtml(a.query) : ""}…</div>`;
+            steps += `<div class="ask-step">${escHtml(t("ask.tool." + data.name))}${a.query ? ": " + escHtml(a.query) : a.script ? ": " + escHtml(a.script) : ""}…</div>`;
             draw(loading());
           } else if (ev === "sources") sources = data.sources;
           else if (ev === "token") { text += data.text; draw(askCiteHtml(text, sources, !skill)); }

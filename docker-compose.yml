@@ -90,13 +90,40 @@ services:
       - "${VIDEOS_PATH}:/videos"
       - srt_data:/srt:ro
       - db_data:/data
+      - skill_spool:/spool
     ports:
       - "8080:8080"
     depends_on:
       - meilisearch
+
+  # Sandbox de scripts de skills importadas. Sem rede, sem o acervo, sem o banco: só a caixa de
+  # correio `skill_spool` com o web. Veja docs/SKILLS-SANDBOX.md.
+  skill-runner:
+    build:
+      context: .
+      dockerfile: sandbox/Dockerfile
+    container_name: ad-search-skill-runner
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    # Só o SUPERVISOR tem estas capabilities (entregar a pasta, largar privilégio, limpar, matar
+    # sobreviventes). O script as perde ao virar uid 65534, e no-new-privileges impede recuperá-las.
+    cap_add: [SETUID, SETGID, CHOWN, KILL, DAC_OVERRIDE, FOWNER]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    tmpfs:
+      - /work:size=64m,mode=0711
+      - /tmp:size=8m
+    volumes:
+      - skill_spool:/spool
 
 volumes:
   meili_data:
   srt_data:
   ollama_data:
   db_data:
+  skill_spool:

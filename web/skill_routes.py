@@ -7,7 +7,7 @@ import sqlite3
 
 from flask import Blueprint, Response, jsonify, request
 
-from shared import ai, rag, skills
+from shared import ai, rag, sandbox, skill_exec, skills
 from shared.db import (
     add_ai_message,
     count_running_jobs,
@@ -74,7 +74,7 @@ def skill_import():
         return jsonify({"error": "invalid_skill", "detail": str(e)}), 400
     try:
         s = create_ai_skill(parsed["name"], parsed["description"], parsed["body"], parsed["license"],
-                            source, url, parsed.get("has_scripts", False), parsed.get("files"))
+                            source, url, parsed.get("has_scripts", False), parsed.get("files"), parsed.get("script_files"))
     except sqlite3.IntegrityError:
         return jsonify({"error": "name_taken"}), 409
     return jsonify({"skill": s}), 201
@@ -92,7 +92,11 @@ def skill_update(sid: int):
         return jsonify({"error": "invalid_status"}), 400
     if status == "active":
         if cur["has_scripts"]:
-            return jsonify({"error": "needs_sandbox"}), 409      # scripts só com sandbox (passo 8)
+            # o admin precisa ter visto os scripts (a tela mostra o código) e dito que aceita
+            if d.get("confirm_scripts") is not True:
+                return jsonify({"error": "confirm_scripts"}), 409
+            if cur["scripts"] and not sandbox.available():
+                return jsonify({"error": "sandbox_unavailable"}), 409
         if not str(d.get("body", cur["body"])).strip():
             return jsonify({"error": "empty_body"}), 400
     body = d.get("body")
@@ -103,6 +107,12 @@ def skill_update(sid: int):
         roles=d.get("roles"),
         status=status,
     )})
+
+
+@bp.get("/api/sandbox/status")
+@admin_required
+def sandbox_status():
+    return jsonify({"available": sandbox.available()})
 
 
 @bp.post("/api/skills/<int:sid>/suggest")
@@ -139,6 +149,9 @@ def skill_run(sid: int):
         segments = rag.fetch_transcript(MEILI_URL, MEILI_KEY, video_path)
     except Exception:
         return jsonify({"error": "search_failed"}), 502
+    script_mode = bool(skill.get("scripts"))
+    if script_mode and not sandbox.available():
+        return jsonify({"error": "sandbox_unavailable"}), 503
     transcript, truncated = skills.format_transcript(segments)
     if not transcript:
         return jsonify({"error": "no_transcript"}), 404
@@ -158,7 +171,7 @@ def skill_run(sid: int):
     full = get_ai_model(model["id"])
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
     busy = full["provider_kind"] == "local" and count_running_jobs() > 0
-    messages = skills.build_messages(skill, video_name, transcript, instruction)
+    messages = (skill_exec.build_messages if script_mode else skills.build_messages)(skill, video_name, transcript, instruction)
     label = f'{skill["name"]} · {video_name}' + (f" — {instruction}" if instruction else "")
 
     def generate():
@@ -167,6 +180,23 @@ def skill_run(sid: int):
             "model": {"id": model["id"], "label": model.get("label"), "kind": full["provider_kind"]},
         })
         add_ai_message(conv["id"], "user", label)
+        if script_mode:
+            def chat_fn(msgs, tools):
+                extra = {"tools": tools} if tools else {}
+                return ai.chat(provider, full["model"], msgs, stream=False, temperature=0.2, **extra)
+            try:
+                for kind, payload in skill_exec.run_skill(chat_fn, skill, messages, transcript, instruction):
+                    if kind == "tool":
+                        yield _sse("tool", payload)
+                    else:
+                        answer = payload or "Não consegui gerar o conteúdo."
+            except Exception:
+                yield _sse("error", {"error": "model_failed"})
+                return
+            add_ai_message(conv["id"], "assistant", answer, model["id"])
+            yield _sse("token", {"text": answer})
+            yield _sse("done", {"answer": answer, "sources": []})
+            return
         parts = []
         try:
             for chunk in ai.chat(provider, full["model"], messages, stream=True, temperature=0.3):

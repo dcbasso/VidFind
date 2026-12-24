@@ -224,8 +224,8 @@
       <p class="muted" style="margin-bottom:14px">
         Importe skills no formato <code>SKILL.md</code> (resumo, capítulos, posts…). O texto da skill vira a instrução enviada
         ao modelo junto com a transcrição do vídeo, então <b>revise e enxugue antes de ativar</b>: skills de mercado trazem
-        passos de instalação de outras plataformas que atrapalham modelos locais. Por ora só skills de <b>instruções</b>;
-        as que trazem scripts ficam bloqueadas até existir sandbox.
+        passos de instalação de outras plataformas que atrapalham modelos locais. Skills com <b>scripts</b> (.py/.sh num .zip)
+        só rodam no container isolado <code>skill-runner</code> e exigem que você leia o código e confirme na ativação.
       </p>
       <form id="skill-import-form" style="margin-bottom:18px">
         <div class="grid-2">
@@ -653,7 +653,7 @@
           <td><b>${esc(s.name)}</b></td>
           <td>${esc((s.description || "").slice(0, 140))}</td>
           <td>${esc(s.license || "—")}</td>
-          <td>${s.has_scripts ? '<span class="badge badge-failed">Tem scripts — bloqueada</span> ' : ""}<span class="badge ${s.status === "active" ? "badge-completed" : ""}">${SKILL_STATUS[s.status]}</span></td>
+          <td>${s.has_scripts ? '<span class="badge badge-failed">Tem scripts</span> ' : ""}<span class="badge ${s.status === "active" ? "badge-completed" : ""}">${SKILL_STATUS[s.status]}</span></td>
           <td><button class="btn btn-sm" onclick="skillEdit(${s.id})">Revisar</button>
               <button class="btn btn-sm" onclick="skillDelete(${s.id})">Remover</button></td></tr>`).join("") + `</tbody></table>`;
     }
@@ -673,12 +673,25 @@
       e.target.reset(); flash("Skill importada. Revise antes de ativar.", false);
       await loadSkills(); skillEdit(d.skill.id);
     });
+    function skillScriptsHtml(s) {
+      const run = s.scripts || [];
+      const other = (s.files || []).filter(f => (/\.(py|sh|bash|js|mjs|ts|rb|pl|ps1|bat)$/i.test(f) || f.startsWith("scripts/")) && !run.includes(f));
+      return `<div class="card" style="margin:10px 0;border:1px solid var(--color-accent-2)">
+        <div class="section-title" style="font-size:14px">Scripts desta skill <span id="sk-sandbox" class="badge">verificando sandbox…</span></div>
+        <p class="muted">Scripts de terceiros. <b>Leia o código antes de ativar.</b> Eles só rodam no container <code>skill-runner</code>:
+          sem internet, sem acesso ao acervo nem ao banco, sem pacotes extras (só a biblioteca padrão do Python/sh),
+          como usuário sem privilégios e com limite de tempo (20 s), memória e processos. O modelo só escolhe qual script rodar.</p>
+        ${run.length ? run.map(n => `<details style="margin:6px 0"><summary><code>${esc(n)}</code> — executável no sandbox</summary>
+          <pre style="max-height:260px;overflow:auto;font-size:12px;background:var(--color-surface);padding:8px;border-radius:6px">${esc((s.script_files || {})[n] || "")}</pre></details>`).join("") : '<p class="muted">Nenhum script executável (.py/.sh).</p>'}
+        ${other.length ? `<p class="muted">Sem suporte (não serão executados): ${other.map(f => "<code>" + esc(f) + "</code>").join(", ")}</p>` : ""}
+      </div>`;
+    }
     async function skillEdit(id) {
       const s = (await fetch("/api/skills/" + id).then(r => r.json())).skill;
       const ed = document.getElementById("skill-editor");
       ed.innerHTML = `<div class="card" style="margin-top:14px">
         <div class="section-title">Revisar: ${esc(s.name)}</div>
-        ${s.has_scripts ? '<p class="muted" style="color:var(--color-accent-2)">Esta skill traz scripts (' + esc(s.files.filter(f => /\.(py|sh|js|ts|rb|pl)$/i.test(f) || f.startsWith("scripts/")).join(", ")) + '). Não pode ser ativada até existir sandbox.</p>' : ""}
+        ${s.has_scripts ? skillScriptsHtml(s) : ""}
         <div class="field"><label>Descrição</label><input class="input" id="sk-desc" value="${esc(s.description)}"></div>
         <div class="field"><label>Instruções enviadas ao modelo (edite à vontade)</label>
           <textarea class="input" id="sk-body" rows="16" style="font-family:monospace;font-size:12px">${esc(s.body)}</textarea></div>
@@ -690,25 +703,38 @@
           <button class="btn btn-sm" onclick="skillSave(${s.id}, null)">Salvar</button>
           ${s.status === "active"
             ? `<button class="btn btn-sm" onclick="skillSave(${s.id}, 'disabled')">Desativar</button>`
-            : `<button class="btn btn-primary btn-sm" onclick="skillSave(${s.id}, 'active')" ${s.has_scripts ? "disabled" : ""}>Salvar e ativar</button>`}
+            : `<button class="btn btn-primary btn-sm" onclick="skillSave(${s.id}, 'active', ${s.has_scripts})">Salvar e ativar</button>`}
           <button class="btn btn-sm" onclick="document.getElementById('skill-editor').innerHTML=''">Fechar</button>
         </div></div>`;
       ed.scrollIntoView({ behavior: "smooth" });
+      const sb = document.getElementById("sk-sandbox");
+      if (sb) fetch("/api/sandbox/status").then(r => r.json()).then(d => {
+        sb.textContent = d.available ? "sandbox ativo" : "sandbox indisponível";
+        sb.className = "badge " + (d.available ? "badge-completed" : "badge-failed");
+      }).catch(() => { sb.textContent = "sandbox indisponível"; });
     }
     async function skillSuggest(id) {
       const d = await aiJson("POST", `/api/skills/${id}/suggest`).then(r => r.json());
       document.getElementById("sk-body").value = d.body;
       flash("Sugestão aplicada no campo. Revise e salve.", false);
     }
-    async function skillSave(id, status) {
+    async function skillSave(id, status, hasScripts) {
       const body = {
         description: document.getElementById("sk-desc").value,
         body: document.getElementById("sk-body").value,
         roles: [...document.querySelectorAll(".sk-role")].filter(i => i.checked).map(i => i.value),
       };
       if (status) body.status = status;
+      if (status === "active" && hasScripts) {
+        if (!confirm("Esta skill executa scripts de terceiros no sandbox.\nVocê leu o código mostrado acima e aceita ativá-la?")) return;
+        body.confirm_scripts = true;
+      }
       const r = await aiJson("PATCH", `/api/skills/${id}`, body);
-      if (r.status === 409) { flash("Skill com scripts não pode ser ativada (precisa de sandbox).", true); return; }
+      if (r.status === 409) {
+        const e = (await r.json()).error;
+        flash(e === "sandbox_unavailable" ? "O sandbox (container skill-runner) não está rodando. Suba-o e tente de novo." : "É preciso confirmar a leitura dos scripts.", true);
+        return;
+      }
       if (!r.ok) { flash("Não foi possível salvar.", true); return; }
       flash(status === "active" ? "Skill ativada." : "Skill salva.", false);
       await loadSkills(); skillEdit(id);

@@ -178,14 +178,14 @@ def test_import_review_activate_and_visibility(env):
     assert ed.get("/api/skills").get_json()["skills"] == []          # perfil não liberado
 
 
-def test_skill_with_scripts_cannot_be_activated(env):
+def test_skill_with_scripts_needs_admin_confirmation(env):
     app_mod, db_mod, _ = env
     admin = app_mod.app.test_client()
     _login(admin, db_mod, "root@x.com", "admin")
     r = admin.post("/api/skills/import", data={"file": (io.BytesIO(_zip({"SKILL.md": SKILL, "scripts/a.sh": "ls"})), "s.zip")})
     assert r.status_code == 201 and r.get_json()["skill"]["has_scripts"] is True
     r = admin.patch(f"/api/skills/{r.get_json()['skill']['id']}", json={"status": "active"})
-    assert r.status_code == 409 and r.get_json()["error"] == "needs_sandbox"
+    assert r.status_code == 409 and r.get_json()["error"] == "confirm_scripts"
 
 
 def _chunks(*texts):

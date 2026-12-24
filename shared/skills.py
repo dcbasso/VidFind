@@ -104,6 +104,25 @@ def suggest_trim(body: str) -> str:
 
 # ── Importação ───────────────────────────────────────────────────────────────
 
+def _collect_scripts(zf, infos, root: str) -> dict:
+    """Texto dos scripts que o sandbox sabe rodar (.py/.sh), com limites. O resto fica só listado."""
+    from shared import sandbox
+    out, total = {}, 0
+    for i in infos:
+        name = i.filename[len(root):] if i.filename.startswith(root) else ""
+        if not name or not sandbox.runnable(name) or not sandbox.safe_name(name):
+            continue
+        if len(out) >= sandbox.MAX_SCRIPTS or i.file_size > sandbox.MAX_FILE_BYTES \
+                or total + i.file_size > sandbox.MAX_TOTAL_BYTES:
+            continue
+        try:
+            out[name] = zf.read(i).decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        total += i.file_size
+    return out
+
+
 def read_zip(data: bytes) -> dict:
     """Lê um .zip de skill em memória (nada é extraído em disco)."""
     if len(data) > MAX_ZIP_BYTES:
@@ -125,6 +144,7 @@ def read_zip(data: bytes) -> dict:
     parsed = parse_skill_md(zf.read(mds[0]).decode("utf-8", "replace"))
     names = [i.filename[len(root):] for i in infos if i.filename.startswith(root) and i.filename != mds[0].filename]
     parsed["files"] = names[:100]
+    parsed["script_files"] = _collect_scripts(zf, infos, root)
     parsed["has_scripts"] = any(
         n.startswith("scripts/") or "." + n.rsplit(".", 1)[-1].lower() in SCRIPT_EXTS for n in names if "." in n or "/" in n)
     return parsed
