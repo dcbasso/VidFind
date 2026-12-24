@@ -64,7 +64,7 @@ from shared.db import (
     mark_upload_chunk,
     complete_upload_record,
 )
-from shared.conversion import CODEC_LABEL, ConversionError, web_safe
+from shared.conversion import CODEC_LABEL, DEVICES as CONVERSION_DEVICES, ConversionError, web_safe
 from shared.media import (
     available_downscales as _available_downscales,
     ensure_proxy_resolution as _ensure_proxy_resolution,
@@ -414,15 +414,31 @@ def api_keys_revoke(key_id: int):
     return jsonify({"ok": True})
 
 
+def _gpu_status() -> dict:
+    """Resultado do teste de codificação feito pelo worker; vazio até ele iniciar pela primeira vez."""
+    try:
+        st = json.loads(get_setting("conversion_gpu", "") or "{}")
+    except ValueError:
+        st = {}
+    return {"tested": bool(st), "available": bool(st.get("available")), "codecs": st.get("codecs") or [], "reason": st.get("reason") or ""}
+
+
 @app.route("/api/settings", methods=["GET", "PATCH"])
 @login_required
 def settings_endpoint():
     if request.method == "GET":
-        return jsonify({"settings": get_all_settings()})
+        return jsonify({"settings": get_all_settings(), "conversion_gpu": _gpu_status()})
     me = load_current_user()
     if me["role"] != "admin":
         return jsonify({"error": "admin_required"}), 403
     data = request.get_json(silent=True) or {}
+    if "conversion_device" in data:
+        if data["conversion_device"] not in CONVERSION_DEVICES:
+            return jsonify({"error": "conversion_device_invalid"}), 400
+        # manter "nvidia" já salvo não é erro: se a GPU sumiu, o worker usa a CPU
+        if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
+            return jsonify({"error": "gpu_unavailable"}), 409
+        set_setting("conversion_device", data["conversion_device"])
     if "default_timebox_interval" in data:
         val = max(2, min(10, int(data["default_timebox_interval"])))
         set_setting("default_timebox_interval", str(val))

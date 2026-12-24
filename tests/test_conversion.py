@@ -228,3 +228,48 @@ def test_real_ffmpeg_error_is_reported(env):
 def test_web_safe(path, codec, ok):
     from shared.conversion import web_safe
     assert web_safe(path, codec) is ok
+
+
+def test_gpu_setting_needs_a_working_encoder(env):
+    client, db, idx, _ = env
+    db.create_user(email="root@x.com", name="Root", password="secretpassword", role="admin")
+    root, ana = client("root"), client("ana")
+    st = root.get("/api/settings").get_json()
+    assert st["settings"]["conversion_device"] == "cpu" and st["conversion_gpu"]["tested"] is False
+    pick = lambda c, v: c.patch("/api/settings", json={"conversion_device": v}).status_code
+    assert (pick(root, "nvidia"), pick(root, "amd"), pick(ana, "cpu")) == (409, 400, 403)
+    db.set_setting("conversion_gpu", json.dumps({"available": True, "codecs": ["h264"], "reason": ""}))
+    assert pick(root, "nvidia") == 200
+    db.set_setting("conversion_gpu", json.dumps({"available": False, "codecs": [], "reason": "sem GPU"}))
+    assert pick(root, "nvidia") == 200 and root.get("/api/settings").get_json()["conversion_gpu"]["reason"] == "sem GPU"
+
+
+@needs_ffmpeg
+def test_gpu_is_used_only_when_tested_and_falls_back_to_cpu(env, monkeypatch):
+    client, db, idx, root = env
+    ana, used, real = client("ana"), [], idx._run_ffmpeg
+
+    def run(job, step, cmd, label, worker):
+        gpu = any("nvenc" in c for c in cmd)
+        used.append("gpu" if gpu else "cpu")
+        if gpu:
+            raise RuntimeError("Cannot load libnvidia-encode.so.1")
+        real(job, step, cmd, label, worker)
+
+    monkeypatch.setattr(idx, "_run_ffmpeg", run)
+    db.set_setting("conversion_device", "nvidia")
+    for name, codecs, expected in (("g1", [], ["cpu"]), ("g2", ["h265"], ["cpu"]), ("g3", ["h264"], ["gpu", "cpu"])):
+        src = root / f"RAW/Curso/{name}.mp4"
+        _make(src, secs=1)
+        idx.NVIDIA.update(available=bool(codecs), codecs=codecs)
+        used.clear()
+        job = _run(ana, db, idx, _video(db, src), ["Web 720p"])
+        assert job["status"] == "completed" and used == expected
+    assert job["steps"][0]["checkpoint"] == {"device": "cpu", "gpu_error": "Cannot load libnvidia-encode.so.1"}
+
+
+def test_nvenc_command():
+    from shared import conversion as c
+    cmd = c.build_command("in", "out", c.effective({**c.DEFAULT_SPEC, "codec": "h265", "speed": "slow"}, 1080, 30), "nvidia")
+    assert "hevc_nvenc" in cmd and "-crf" not in cmd and cmd[cmd.index("-preset") + 1] == "p7" and "hvc1" in cmd
+    assert cmd[cmd.index("-cq") + 1] == str(26 + c.NVENC_CQ_OFFSET["h265"])

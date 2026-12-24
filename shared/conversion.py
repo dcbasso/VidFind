@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 import unicodedata
 
 CODECS = ("h264", "h265")
@@ -22,6 +23,11 @@ CRF_RANGE = (16, 34)
 QUALITIES = {"h264": {"high": 19, "balanced": 22, "economy": 26}, "h265": {"high": 22, "balanced": 26, "economy": 30}}
 MAX_PROFILES_PER_USER = 30
 MAX_PER_VIDEO = 10
+DEVICES = ("cpu", "nvidia")
+# NVENC: a escala de qualidade (cq) não equivale ao CRF e os presets têm outros nomes.
+NVENC = {"h264": "h264_nvenc", "h265": "hevc_nvenc"}
+NVENC_CQ_OFFSET = {"h264": 5, "h265": 3}
+NVENC_PRESET = {"fast": "p3", "medium": "p5", "slow": "p7"}
 CODEC_LABEL = {"h264": "H.264", "h265": "H.265"}
 
 DEFAULT_SPEC = {"codec": "h264", "height": 720, "quality": "balanced", "crf": None, "speed": "medium", "fps": 0, "audio_kbps": 128}
@@ -83,14 +89,21 @@ def output_name(stem: str, video_id: int, name: str, eff: dict) -> str:
     return f"{stem}_{(slug or 'perfil')[:40]}_v{video_id}-{digest}.mp4"
 
 
-def build_command(src: str, dst: str, eff: dict) -> list[str]:
+def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[str]:
     # -2 e trunc: os codificadores exigem dimensões pares
     vf = f"scale=-2:'trunc(min({eff['height']},ih)/2)*2'" if eff["height"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'"
     if eff["fps"]:
         vf += f",fps={eff['fps']}"
-    video = (["-c:v", "libx264"] if eff["codec"] == "h264"
-             else ["-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error"])   # hvc1: exigido pela Apple
-    return ["ffmpeg", "-y", "-nostdin", "-i", src, "-vf", vf, *video, "-preset", eff["speed"], "-crf", str(eff["crf"]),
+    if device == "nvidia":
+        video = ["-c:v", NVENC[eff["codec"]], "-preset", NVENC_PRESET[eff["speed"]], "-rc", "vbr", "-b:v", "0",
+                 "-cq", str(eff["crf"] + NVENC_CQ_OFFSET[eff["codec"]])]
+    else:
+        video = ["-c:v", "libx264" if eff["codec"] == "h264" else "libx265", "-preset", eff["speed"], "-crf", str(eff["crf"])]
+        if eff["codec"] == "h265":
+            video += ["-x265-params", "log-level=error"]
+    if eff["codec"] == "h265":
+        video += ["-tag:v", "hvc1"]      # exigido pela Apple
+    return ["ffmpeg", "-y", "-nostdin", "-i", src, "-vf", vf, *video,
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{eff['audio_kbps']}k", "-movflags", "+faststart",
             "-progress", "pipe:1", "-nostats", dst]
 
@@ -98,3 +111,21 @@ def build_command(src: str, dst: str, eff: dict) -> list[str]:
 def web_safe(path: str, codec: str | None) -> bool:
     """O arquivo toca em qualquer navegador atual? `codec` é o do ffprobe (nome curto ou longo)."""
     return path.lower().endswith((".mp4", ".mov")) and bool(re.search(r"h\.?264|\bavc", (codec or "").lower()))
+
+
+def test_nvidia() -> dict:
+    """Codifica alguns quadros de verdade: só ter a placa não basta (driver, biblioteca e container precisam ajudar)."""
+    codecs, reason = [], ""
+    for codec, encoder in NVENC.items():
+        try:
+            r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:r=30:d=0.3",
+                                "-pix_fmt", "yuv420p", "-c:v", encoder, "-f", "null", "-"],
+                               capture_output=True, text=True, errors="replace", timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            reason = reason or str(e)[:200]
+            continue
+        if r.returncode == 0:
+            codecs.append(codec)
+        else:
+            reason = reason or re.sub(r"\[[^\]]*\]\s*", "", (r.stderr.strip().splitlines() or ["?"])[0])[:200]
+    return {"available": bool(codecs), "codecs": codecs, "reason": "" if codecs else reason}

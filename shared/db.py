@@ -41,6 +41,8 @@ DEFAULT_SETTINGS = {
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
+    "conversion_device": "cpu",
+    "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
 }
 
 

@@ -25,6 +25,11 @@ Web 4K e H.265 1080p) valem para todos e podem ser copiados, mas não alterados.
   nunca é escolhido para o player; a tela avisa quando não há versão H.264.
 - O arquivo do player não muda depois da primeira indexação, porque o índice identifica o vídeo por ele.
 
+## CPU ou GPU
+
+O padrão é CPU. O admin pode trocar para NVIDIA em **Admin > Configurações Globais > Conversão de vídeo**, se o teste feito
+quando o `indexer` inicia tiver funcionado. Se a GPU falhar em um vídeo, a conversão é refeita na CPU. Veja [GPU.md](GPU.md).
+
 ## Arquivos
 
 Os perfis H.264 do sistema usam as pastas de sempre (`720p/`, `1080p/`, `4k/`). Os demais vão para `CONVERTED/<pasta>/`.

@@ -9,7 +9,7 @@ Only the Docker layer changes. The VidFind code (`indexer`, `web`) is identical 
 | File | Role |
 |---|---|
 | `docker-compose.yml` | Base stack. Runs anywhere (CPU). |
-| `docker-compose.gpu.yml` | NVIDIA overlay: reserves the GPU for `whisper-worker` and `ollama` and uses the CUDA Whisper image. |
+| `docker-compose.gpu.yml` | NVIDIA overlay: reserves the GPU for `whisper-worker`, `ollama` and video conversion (`indexer`) and uses the CUDA Whisper image. |
 | `presets/*.env` | Model choices per hardware profile, appended to your `.env`. |
 
 The preset sets `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml`, so a plain `docker compose up -d` picks up the overlay. You don't need `-f` flags.
@@ -82,6 +82,22 @@ docker exec ad-search-ollama ollama ps
 # live view while a video is processed
 watch -n1 nvidia-smi
 ```
+
+## Video conversion on the GPU (NVENC)
+
+Conversion uses the CPU by default. An admin can switch it in **Admin > Configurações Globais > Conversão de vídeo**. The
+option is only enabled if the `indexer` managed to encode a test clip when it started, and the page shows the reason if not.
+
+The server/headless driver does not include the encoding library. Install it, then recreate the container:
+
+```bash
+sudo apt install -y libnvidia-encode-<version>-server    # same version as the driver
+docker compose up -d --force-recreate indexer
+docker compose logs indexer | grep "GPU NVIDIA"          # expect: h264, h265
+```
+
+If the GPU fails on a video, that conversion is redone on the CPU. Some datacenter GPUs have no NVENC.
+AMD (AMF/VAAPI) and Intel (Quick Sync/VAAPI) have similar encoders, but VidFind does not support them yet.
 
 ## Managing models (`scripts/models.sh`)
 

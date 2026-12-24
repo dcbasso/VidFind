@@ -296,6 +296,14 @@
           </select>
         </div>
         <div class="field">
+          <label for="set-device" data-i18n="conv.device"></label>
+          <select class="select" id="set-device">
+            <option value="cpu">CPU</option>
+            <option value="nvidia">GPU NVIDIA (NVENC)</option>
+          </select>
+          <p class="muted" id="set-device-info" style="margin-top:6px"></p>
+        </div>
+        <div class="field">
           <label for="set-inbox">Subpasta de entrada Samba</label>
           <input class="input" id="set-inbox" value="_inbox">
         </div>
@@ -394,6 +402,8 @@
             : reason === "no_speech" ? ` — ${t("job.stepNoSpeech")}`
             : reason === "duplicate" ? ` — ${t("job.stepDuplicate")}`
             : s.status === "failed" ? ` — ${t("job.stepFailed")}`
+            : s.checkpoint && s.checkpoint.gpu_error ? ` — ${t("job.stepGpuFallback")}`
+            : s.checkpoint && s.checkpoint.device === "nvidia" ? " — GPU"
             : s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
           return `<div class="step-item">
             <span>${esc(s.label)}${ckpt}</span>
@@ -839,6 +849,11 @@
       document.getElementById("set-interval-val").textContent = (s.default_timebox_interval || 10) + "s";
       document.getElementById("set-lang").value = s.default_language || "pt-BR";
       document.getElementById("set-proxy").value = s.default_proxy_resolution || "720p";
+      const gpu = data.conversion_gpu, dev = document.getElementById("set-device");
+      dev.value = s.conversion_device || "cpu";
+      dev.querySelector("[value=nvidia]").disabled = !gpu.available && dev.value !== "nvidia";
+      document.getElementById("set-device-info").textContent = !gpu.tested ? t("conv.gpuUntested")
+        : gpu.available ? t("conv.gpuOk") : t(dev.value === "nvidia" ? "conv.gpuLost" : "conv.gpuOff", { reason: gpu.reason });
       document.getElementById("set-inbox").value = s.inbox_subdir || "_inbox";
       document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
     }
@@ -877,6 +892,7 @@
           default_timebox_interval: parseInt(document.getElementById("set-interval").value, 10),
           default_language: document.getElementById("set-lang").value,
           default_proxy_resolution: document.getElementById("set-proxy").value,
+          conversion_device: document.getElementById("set-device").value,
           inbox_subdir: document.getElementById("set-inbox").value.trim(),
           max_concurrent_jobs: parseInt(document.getElementById("set-conc").value, 10),
         }),
@@ -890,6 +906,7 @@
       window.location.href = "/login";
     });
 
+    VFI18N.applyStatic();
     init();
   </script>
 </body>

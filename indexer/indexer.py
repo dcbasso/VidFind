@@ -98,6 +98,8 @@ SCENES_FLUSH_EVERY     = max(1, int(os.environ.get("SCENES_FLUSH_EVERY", "10")))
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
 
+NVIDIA: dict = {"available": False, "codecs": []}      # preenchido pelo teste na partida
+
 RES_HEIGHTS = {
     "720p": 720,
     "1080p": 1080,
@@ -510,11 +512,32 @@ def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str |
     return _convert(job, step, eff, out_path, item["name"], worker_id)
 
 
+def detect_nvidia() -> None:
+    NVIDIA.clear()
+    NVIDIA.update(conversion.test_nvidia())
+    set_setting("conversion_gpu", json.dumps(NVIDIA))
+    print("🎞️  Conversão por GPU NVIDIA: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
+
+
 def _convert(job: dict, step: dict, eff: dict, out_path: Path, label: str, worker_id: str) -> str:
+    done = {}
     if not (out_path.exists() and out_path.stat().st_size > 0):
         tmp_path = out_path.with_suffix(".tmp.mp4")
+        use_gpu = get_setting("conversion_device", "cpu") == "nvidia" and eff["codec"] in NVIDIA["codecs"]
+
+        def encode(device: str) -> None:
+            _run_ffmpeg(job, step, conversion.build_command(job["raw_path"], str(tmp_path), eff, device), label, worker_id)
+
         try:
-            _run_ffmpeg(job, step, conversion.build_command(job["raw_path"], str(tmp_path), eff), label, worker_id)
+            done = {"device": "nvidia" if use_gpu else "cpu"}
+            try:
+                encode(done["device"])
+            except RuntimeError as exc:
+                if not use_gpu:
+                    raise
+                print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+                done = {"device": "cpu", "gpu_error": str(exc)[-300:]}
+                encode("cpu")
             os.replace(tmp_path, out_path)
         finally:
             tmp_path.unlink(missing_ok=True)
@@ -522,7 +545,7 @@ def _convert(job: dict, step: dict, eff: dict, out_path: Path, label: str, worke
     register_video_file(job["video_id"], str(out_path), label, eff["codec"], height, out_path.stat().st_size)
     if eff["codec"] == "h264":
         _use_in_player(job, str(out_path), height or 0)
-    update_step(step["id"], status="completed", progress_pct=100.0)
+    update_step(step["id"], status="completed", progress_pct=100.0, checkpoint=done or None)
     return str(out_path)
 
 
@@ -1201,6 +1224,7 @@ def main():
 
     init_db()
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
+    detect_nvidia()
 
     wait_for_service(f"{MEILI_URL}/health", "Meilisearch")
     wait_for_service(f"{WHISPER_URL}/", "Whisper", retries=5, delay=2)
