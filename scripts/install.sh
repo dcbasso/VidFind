@@ -159,6 +159,9 @@ if [ "$RTX" = 1 ]; then
   if [ -n "$driver" ] && [ "$(printf '%s\n570.190\n' "$driver" | sort -V | head -n1)" != "570.190" ]; then
     warn "o RTX Video Super Resolution pede driver 570.190 ou mais novo (instalado: $driver)"
   fi
+  if ! ldconfig -p 2>/dev/null | grep -q libnvidia-ngx; then
+    warn "falta a libnvidia-ngx (drivers 'headless' não a trazem): sem ela o RTX VSR não aparece. No Ubuntu: sudo apt install libnvidia-gl-<versão do driver> e suba o upscaler de novo"
+  fi
 fi
 
 # A imagem do upscaler com CUDA é grande; disco cheio no meio da construção derruba o que já está no ar.

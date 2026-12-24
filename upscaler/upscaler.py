@@ -16,6 +16,7 @@ intermediários que o indexer prepara); cortes, legenda e tamanho final continua
 
 from __future__ import annotations
 
+import ctypes
 import importlib.util
 import json
 import os
@@ -92,11 +93,20 @@ def hardware() -> dict:
     return {"nvidia": False, "name": "", "vram_gb": 0}
 
 
+def has_ngx() -> bool:
+    """O RTX VSR precisa da libnvidia-ngx do driver, que instalações "headless" não trazem."""
+    try:
+        ctypes.CDLL("libnvidia-ngx.so.1")
+        return True
+    except OSError:
+        return False
+
+
 def engines() -> list[str]:
     """O que este container executa agora. Os extras dependem da imagem e da placa."""
     found = list(MODELS)
     if HARDWARE.get("nvidia"):
-        if importlib.util.find_spec("nvvfx"):
+        if importlib.util.find_spec("nvvfx") and has_ngx():
             found.append("rtx_vsr")
         if (Path(SEEDVR2_PATH) / "inference_cli.py").is_file():
             found.append("seedvr2")

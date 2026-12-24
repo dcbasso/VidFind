@@ -59,7 +59,10 @@ scripts/install.sh --seedvr2     # sets UPSCALE_SEEDVR2=1
 
 - **RTX Video Super Resolution** uses NVIDIA's [`nvidia-vfx`](https://pypi.org/project/nvidia-vfx/) package (0.2.1.0).
   It is **proprietary**, not covered by VidFind's MIT license: read NVIDIA's terms before turning it on. It needs a
-  Turing card or newer and Linux driver 570.190+. It scales up to 4x.
+  Turing card or newer and Linux driver 570.190+. It scales up to 4x. It also needs the driver's `libnvidia-ngx`, which
+  headless server drivers leave out: on Ubuntu install the matching `libnvidia-gl-<driver>` package (for example
+  `libnvidia-gl-620-server`) and run `docker compose up -d --force-recreate upscaler`. Without the library the engine
+  shows as not installed.
 - **SeedVR2** comes from [numz/ComfyUI-SeedVR2_VideoUpscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler)
   v2.5.23 (Apache-2.0, pinned by commit; its authors no longer maintain it). The model (3B, several GB) is downloaded
   on first use. The default settings aim at 12 GB cards; on larger cards, or if it runs out of memory, replace them with
