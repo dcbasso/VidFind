@@ -18,21 +18,24 @@ def server_state() -> dict:
         hw = json.loads(get_setting("upscale_hardware", "") or "{}")
     except ValueError:
         hw = {}
-    return {"hardware": hw, "tested": bool(hw), "default": get_setting("upscale_default", upscaling.AUTO),
+    health = upscaling.service_health() or {}
+    hw = health.get("hardware") or hw           # o que vale é a placa que o serviço enxerga
+    return {"hardware": hw, "tested": bool(hw), "service": health.get("engines") or [],
+            "default": get_setting("upscale_default", upscaling.AUTO),
             "disabled": upscaling.parse_disabled(get_setting("upscale_disabled", "[]"))}
 
 
 def resolve_choice(choice, content: str) -> str | None:
     st = server_state()
-    return upscaling.resolve(choice, st["default"], content, st["hardware"], st["disabled"])
+    return upscaling.resolve(choice, st["default"], content, st["hardware"], st["disabled"], st["service"])
 
 
 def _view() -> dict:
     st = server_state()
     return {
-        "engines": upscaling.catalog(st["hardware"], st["disabled"]),
+        "engines": upscaling.catalog(st["hardware"], st["disabled"], st["service"]),
         "default": st["default"],
-        "auto": {c: upscaling.resolve(None, st["default"], c, st["hardware"], st["disabled"]) for c in upscaling.CONTENTS},
+        "auto": {c: upscaling.resolve(None, st["default"], c, st["hardware"], st["disabled"], st["service"]) for c in upscaling.CONTENTS},
         "heights": upscaling.HEIGHTS,
         "hardware": {**st["hardware"], "tested": st["tested"]},
     }
@@ -61,7 +64,7 @@ def upscaling_patch():
     if "default" in d and default != upscaling.AUTO:
         if default not in upscaling.ENGINES:
             return jsonify({"error": "default_invalid"}), 400
-        if upscaling.resolve(default, upscaling.AUTO, "real", st["hardware"], disabled) != default:
+        if upscaling.resolve(default, upscaling.AUTO, "real", st["hardware"], disabled, st["service"]) != default:
             return jsonify({"error": "engine_unavailable"}), 409
     set_setting("upscale_disabled", json.dumps(disabled))
     set_setting("upscale_default", default)

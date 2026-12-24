@@ -1,5 +1,6 @@
 # Segredos e configuração local
 .env
+.env.bak-*
 
 # Configuração de servidor (local only)
 servidor/

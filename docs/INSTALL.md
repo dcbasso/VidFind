@@ -1,0 +1,55 @@
+# Installing VidFind
+
+## You need
+
+- A Linux server or VM with [Docker Engine and Compose](https://docs.docker.com/engine/install/).
+- A folder for the videos, with write permission.
+- Optional: an NVIDIA card (8 GB of VRAM or more). Without it everything runs on the CPU, slower.
+
+## With the script (recommended)
+
+```bash
+git clone https://github.com/dcbasso/VidFind.git && cd VidFind
+sudo scripts/install-nvidia.sh      # only with an NVIDIA card
+scripts/install.sh
+```
+
+It asks for the video folder and the administrator's e-mail and password, generates the secret keys, picks the hardware
+preset from the card it finds, asks whether to turn on AI upscaling, starts the containers and pulls the models.
+
+- `scripts/install.sh --check` only reports what was detected.
+- Without questions: `VIDEOS_PATH=/videos ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=... scripts/install.sh -y`.
+- Running it again keeps your `.env` (a backup is written next to it).
+
+## By hand
+
+```bash
+cp .env.example .env                  # fill in VIDEOS_PATH, both keys and the admin
+cat presets/cpu.env >> .env           # or presets/nvidia-12gb.env, see docs/GPU.md
+docker compose up -d --build
+docker exec ad-search-ollama ollama pull qwen2.5vl:7b     # the models named in your preset
+```
+
+## After installing
+
+1. Open `http://<server>:8080` and sign in.
+2. Upload a video, or copy it into `_inbox/` and import it.
+3. In **Admin > Global settings** check the GPU and the upscaling engines.
+
+## AI upscaling (optional)
+
+It runs in its own container, `upscaler`, with a large image (PyTorch). Turn it on or off at any time:
+
+```bash
+scripts/install.sh --upscaling
+scripts/install.sh --no-upscaling
+```
+
+By hand: set `COMPOSE_PROFILES=upscaling` in `.env` and run `docker compose up -d --build`. See
+[UPSCALING.md](UPSCALING.md).
+
+## Updating
+
+```bash
+git pull && scripts/install.sh
+```

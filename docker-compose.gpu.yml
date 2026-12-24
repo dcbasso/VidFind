@@ -28,6 +28,12 @@ services:
   ollama:
     <<: *gpu
 
+  upscaler:
+    <<: *gpu
+    build:
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu126
+
   # Só para codificar vídeo (NVENC). O admin liga em Configurações Globais; sem isso, a conversão usa a CPU.
   indexer:
     environment:

@@ -15,36 +15,33 @@ CPU = {"nvidia": False, "name": "", "vram_gb": 0}
 RTX = {"nvidia": True, "name": "RTX 3060", "vram_gb": 11.8}
 
 
-def _status(hw, disabled=()):
-    return {e["id"]: e["status"] for e in up.catalog(hw, disabled)}
+SERVICE = ("realesrgan", "realesrgan_anime", "realcugan")
+
+
+def _status(hw, disabled=(), service=SERVICE):
+    return {e["id"]: e["status"] for e in up.catalog(hw, disabled, service)}
 
 
 def test_status_follows_hardware():
     cpu, rtx = _status(CPU), _status(RTX)
     assert cpu["lanczos"] == rtx["lanczos"] == "ready"
     assert cpu["seedvr2"] == "needs_gpu" and rtx["seedvr2"] == "coming_soon"      # 12 GB informados como 11,8
-    assert cpu["realesrgan"] == "coming_soon"                                     # roda em CPU
+    assert cpu["realesrgan"] == "ready"                                           # roda em CPU
+    assert _status(RTX, service=())["realesrgan"] == "not_installed"
     assert _status({**RTX, "vram_gb": 8})["seedvr2"] == "low_vram"
     assert _status(RTX, ["realesrgan"])["realesrgan"] == "disabled_admin"
 
 
 def test_auto_and_explicit_choice():
-    for hw in (CPU, RTX):
-        assert up.resolve(None, "auto", "real", hw, []) == "lanczos"
-    assert up.resolve("seedvr2", "auto", "real", RTX, []) is None      # ainda não executa
-    assert up.resolve("lanczos", "auto", "drawing", CPU, []) == "lanczos"
-
-
-def test_auto_prefers_ai_only_with_gpu(monkeypatch):
-    for key in ("realesrgan", "realesrgan_anime", "seedvr2"):
-        monkeypatch.setitem(up.ENGINES, key, {**up.ENGINES[key], "implemented": True})
-    assert up.resolve(None, "auto", "real", RTX, []) == "realesrgan"           # SeedVR2 só se pedir
-    assert up.resolve(None, "auto", "drawing", RTX, []) == "realesrgan_anime"
-    assert up.resolve(None, "auto", "real", CPU, []) == "lanczos"              # IA na CPU só se pedir
-    assert up.resolve("realesrgan", "auto", "real", CPU, []) == "realesrgan"
-    assert up.resolve(None, "seedvr2", "real", RTX, []) == "seedvr2"           # padrão do admin
-    assert up.resolve(None, "seedvr2", "drawing", RTX, []) == "realesrgan_anime"
-    assert up.resolve(None, "seedvr2", "real", CPU, []) == "lanczos"           # padrão indisponível
+    assert up.resolve(None, "auto", "real", CPU, [], SERVICE) == "lanczos"      # IA na CPU só se pedir
+    assert up.resolve("realesrgan", "auto", "real", CPU, [], SERVICE) == "realesrgan"
+    assert up.resolve(None, "auto", "real", RTX, [], SERVICE) == "realesrgan"
+    assert up.resolve(None, "auto", "drawing", RTX, [], SERVICE) == "realesrgan_anime"
+    assert up.resolve(None, "auto", "real", RTX, []) == "lanczos"               # serviço fora
+    assert up.resolve("realesrgan", "auto", "real", RTX, []) is None
+    assert up.resolve("seedvr2", "auto", "real", RTX, [], SERVICE) is None      # ainda não executa
+    assert up.resolve(None, "realcugan", "drawing", CPU, [], SERVICE) == "realcugan"   # padrão do admin
+    assert up.resolve(None, "realcugan", "real", CPU, [], SERVICE) == "lanczos"
 
 
 def test_plan_and_command():

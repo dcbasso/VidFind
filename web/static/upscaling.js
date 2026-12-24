@@ -23,6 +23,7 @@
     try { data = await api(); } catch (e) { return { value: () => null, set() {}, redraw() {} }; }
     let cur = { height: 0, content: "real", engine: "auto", sharpen: false };
     const opt = (v, label, sel, off) => `<option value="${v}" ${String(v) === String(sel) ? "selected" : ""} ${off ? "disabled" : ""}>${esc(label)}</option>`;
+    const slow = (id) => id !== "lanczos" && (data.engines.find((e) => e.id === id) || {}).runs_on === "cpu";
     function redraw() {
       const fits = data.engines.filter((e) => e.content.includes(cur.content));
       if (!fits.some((e) => e.id === cur.engine && e.status === "ready")) cur.engine = "auto";
@@ -34,9 +35,10 @@
             ${fits.map((e) => opt(e.id, e.status === "ready" ? name(e.id) : `${name(e.id)} (${state(e)})`, cur.engine, e.status !== "ready")).join("")}</select></label>
           <label><input type="checkbox" data-up="sharpen" ${cur.sharpen ? "checked" : ""}><span>${t("up.sharpen")}</span></label>` : ""}
         </div>
-        ${cur.height ? `<div class="cut-note">${esc(when(picked))}</div>
+        ${cur.height ? `<div class="cut-note">${esc(when(picked))}</div>${slow(picked) ? `<div class="cut-note">${esc(t("up.slowCpu"))}</div>` : ""}
         <details class="cut-note"><summary>${t("up.which")}</summary>${data.engines.map((e) =>
-          `<p><b>${esc(name(e.id))}</b> · ${esc(state(e))}<br>${esc(when(e.id))}</p>`).join("")}</details>` : ""}`;
+          `<p><b>${esc(name(e.id))}</b> · ${esc(state(e))}<br>${esc(when(e.id))}</p>`).join("")}
+          ${data.engines.some((e) => ["not_installed", "needs_gpu"].includes(e.status)) ? `<p>${esc(t("up.askAdmin"))}</p>` : ""}</details>` : ""}`;
       if (onChange) onChange(!!cur.height);
     }
     box.addEventListener("change", (e) => {
@@ -56,6 +58,9 @@
   /* Admin: estado de cada motor, padrão global e o que fica ligado. */
   async function manager(box) {
     let data, msg = "";
+    // como sair do estado "desativado": o comando a rodar no servidor
+    const help = (status, cmd) => (data.engines.some((e) => e.status === status)
+      ? `<p class="muted">${esc(t("up.how." + status))}<br><code>${esc(cmd)}</code></p>` : "");
     function render() {
       const hw = data.hardware;
       const card = !hw.tested ? t("up.hw.untested") : hw.nvidia ? t("up.hw.gpu", { name: hw.name, n: hw.vram_gb }) : t("up.hw.none");
@@ -66,6 +71,8 @@
           <p class="muted">${esc(t("up.autoNow", { real: name(data.auto.real), drawing: name(data.auto.drawing) }))}</p></div>
         ${data.engines.map((e) => `<label class="up-item"><input type="checkbox" value="${e.id}" ${e.status === "disabled_admin" ? "" : "checked"} ${e.id === "lanczos" ? "disabled" : ""}>
           <span><b>${esc(name(e.id))}</b> <em class="up-state${e.status === "ready" ? " on" : ""}">${esc(state(e))}</em><small>${esc(when(e.id))}</small></span></label>`).join("")}
+        ${help("not_installed", "scripts/install.sh --upscaling")}
+        ${help("needs_gpu", "sudo scripts/install-nvidia.sh && scripts/install.sh --upscaling")}
         <p class="muted" role="status">${esc(msg)}</p>`;
     }
     async function save(body) {

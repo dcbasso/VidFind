@@ -276,7 +276,10 @@ Vários motores, a pessoa escolhe; o que o servidor não roda aparece desativado
 
 - [x] Fase 1: catálogo de motores, detecção da placa, padrão global "Automático", tela no Admin e
       **Lanczos** (cortes e vídeo inteiro, na aba Cortes)
-- [ ] Fase 2: Real-ESRGAN (geral e anime) e Real-CUGAN, em CPU e NVIDIA
+- [x] Fase 2: Real-ESRGAN (geral e anime) e Real-CUGAN, em CPU e NVIDIA (serviço `upscaler`)
+  - [ ] Validar na VM com os modelos reais: qualidade, tempo por minuto, VRAM e tremulação
+- [x] Script de instalação (`scripts/install.sh`) e guia (`docs/INSTALL.md`)
+  - [ ] Testar o script numa máquina limpa
 - [ ] Fase 3: SeedVR2, FlashVSR e RTX Video Super Resolution (licença do SDK a conferir), um de cada
       vez, depois de medidos na VM
 - [ ] Ampliar também pelos perfis de conversão (Downloader e Upload)

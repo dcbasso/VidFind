@@ -254,8 +254,9 @@ def cues_to_srt(cues: list[dict]) -> str:
 
 def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_audio: bool,
                  vertical: str | None = None, srt_path: str | None = None,
-                 upscale: dict | None = None) -> list[str]:
-    """Comando ffmpeg único: trim+concat dos trechos, depois vertical, depois legenda. Tudo montado aqui."""
+                 upscale: dict | None = None, prepare: bool = False) -> list[str]:
+    """Comando ffmpeg único: trim+concat dos trechos, depois vertical, depois legenda. Tudo montado aqui.
+    `prepare`: entrada para a IA — só corta e recorta, sem redimensionar (ela amplia depois)."""
     if not segments:
         raise EditError("nothing_left")
     g = []
@@ -269,10 +270,13 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     side = upscale["height"] if upscale else None
     # vertical + ampliar: recorta e redimensiona uma vez só, direto para o tamanho pedido
     out_w, out_h = (side, side * 16 // 9) if side else (OUT_W, OUT_H)
-    if vertical == "crop":
+    if vertical == "crop" and prepare:
+        g.append(f"[{cur}]crop=w=trunc(min(iw\\,ih*9/16)/2)*2:h=trunc(ih/2)*2,setsar=1[vv]")
+        cur = "vv"
+    elif vertical == "crop":
         g.append(f"[{cur}]crop=w=min(iw\\,ih*9/16):h=ih,scale={out_w}:{out_h}:flags=lanczos,setsar=1[vv]")
         cur = "vv"
-    elif vertical == "pad":
+    elif vertical == "pad" and not prepare:
         g.append(f"[{cur}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
                  f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[vv]")
         cur = "vv"
@@ -292,6 +296,7 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     cmd = ["ffmpeg", "-y", "-i", src, "-filter_complex", ";".join(g), "-map", f"[{cur}]"]
     if has_audio:
         cmd += ["-map", "[ac]", "-c:a", "aac", "-b:a", "128k"]
-    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "20" if upscale else "22", "-pix_fmt", "yuv420p",
+    quality = ["veryfast", "-crf", "10"] if prepare else ["medium", "-crf", "20" if upscale else "22"]
+    cmd += ["-c:v", "libx264", "-preset", *quality, "-pix_fmt", "yuv420p",
             "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
     return cmd

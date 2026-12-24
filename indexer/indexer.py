@@ -515,6 +515,9 @@ def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str |
     return _convert(job, step, eff, out_path, item["name"], worker_id, pref)
 
 
+UPSCALE_POLL = 2.0        # segundos entre consultas ao serviço de upscaling
+
+
 def detect_nvidia() -> None:
     NVIDIA.clear()
     NVIDIA.update(conversion.test_nvidia())
@@ -618,6 +621,64 @@ def _use_in_player(job: dict, path: str, height: int) -> None:
 
 # ── Edição por plano aprovado ────────────────────────────────────────────────
 
+def _edit_ffmpeg(job: dict, step: dict, cmd: list[str], total: float, worker_id: str, lo: float, hi: float) -> None:
+    """Roda um ffmpeg da edição; o progresso dele ocupa a faixa lo–hi da etapa."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    last = 0.0
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            now = time.monotonic()
+            if now - last >= 1.5:
+                check_interrupt(job["id"])
+                update_heartbeat(job["id"], worker_id)
+                last = now
+            if line.startswith("out_time_us="):
+                try:
+                    done = min(1.0, int(line.split("=", 1)[1]) / 1_000_000.0 / total)
+                    update_step(step["id"], progress_pct=max(lo, lo + (hi - lo) * done))
+                except ValueError:
+                    pass
+        rc = proc.wait()
+        if rc != 0 or not Path(cmd[-1]).exists():
+            raise RuntimeError(f"ffmpeg falhou na edição (rc={rc})")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def _ai_upscale(job: dict, step: dict, up: dict, src: Path, dst: Path, worker_id: str, lo: float, hi: float) -> None:
+    """Pede a ampliação ao serviço `upscaler` e acompanha. Pausar ou cancelar o job cancela lá também."""
+    body = {"engine": up["engine"], "src": str(src), "dst": str(dst), "side": up["height"]}
+    try:
+        run_id = upscaling.call("POST", "/run", body)["id"]
+    except OSError as exc:
+        raise RuntimeError(f"serviço de upscaling indisponível ou ocupado: {exc}")
+    state, misses = {"status": "running"}, 0
+    try:
+        while state["status"] == "running":
+            check_interrupt(job["id"])
+            update_heartbeat(job["id"], worker_id)
+            time.sleep(UPSCALE_POLL)
+            try:
+                state, misses = upscaling.call("GET", f"/run/{run_id}"), 0
+            except OSError as exc:
+                misses += 1
+                if misses >= 10:
+                    raise RuntimeError(f"o serviço de upscaling parou de responder: {exc}")
+                continue
+            update_step(step["id"], progress_pct=lo + (hi - lo) * state["progress"] / 100.0)
+    finally:
+        if state["status"] == "running":
+            try:
+                upscaling.call("DELETE", f"/run/{run_id}")
+            except OSError:
+                pass
+    if state["status"] != "done" or not dst.exists():
+        raise RuntimeError(f"a ampliação por IA falhou: {state.get('error') or state['status']}")
+
+
 def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None:
     """Executa um plano de edição JÁ APROVADO. O comando ffmpeg é montado por shared.edits a partir
     de um catálogo fechado; nada do que o modelo escreveu vira linha de comando. O original não é tocado."""
@@ -679,35 +740,25 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
         srt_file = out_dir / "sub.srt"
         srt_file.write_text(edits.cues_to_srt(edits.remap_cues(cues, segments)), encoding="utf-8")
 
-    cmd = edits.build_ffmpeg(src, str(tmp_path), segments, audio, vert["mode"] if vert else None,
-                             str(srt_file) if srt_file else None, upscale=up)
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    last = 0.0
+    mode = vert["mode"] if vert else None
+    srt = str(srt_file) if srt_file else None
+    pre_path, big_path = out_dir / "pre.tmp.mp4", out_dir / "big.tmp.mp4"
     try:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            now = time.monotonic()
-            if now - last >= 1.5:
-                check_interrupt(job["id"])
-                update_heartbeat(job["id"], worker_id)
-                last = now
-            if line.startswith("out_time_us="):
-                try:
-                    pct = min(99.0, max(5.0, int(line.split("=", 1)[1]) / 1_000_000.0 / total * 100.0))
-                    update_step(step["id"], progress_pct=pct)
-                except ValueError:
-                    pass
-        rc = proc.wait()
-        if rc != 0 or not tmp_path.exists():
-            raise RuntimeError(f"ffmpeg falhou na edição (rc={rc})")
+        if up and upscaling.ENGINES[up["engine"]].get("service"):
+            # 1) corta e recorta no tamanho original  2) a IA amplia  3) tamanho final, nitidez e legenda
+            _edit_ffmpeg(job, step, edits.build_ffmpeg(src, str(pre_path), segments, audio, mode, prepare=True),
+                         total, worker_id, 5, 15)
+            _ai_upscale(job, step, up, pre_path, big_path, worker_id, 15, 85)
+            cmd = edits.build_ffmpeg(str(big_path), str(tmp_path), [(0.0, total + 1)], audio, mode, srt, upscale=up)
+            _edit_ffmpeg(job, step, cmd, total, worker_id, 85, 99)
+        else:
+            cmd = edits.build_ffmpeg(src, str(tmp_path), segments, audio, mode, srt, upscale=up)
+            _edit_ffmpeg(job, step, cmd, total, worker_id, 5, 99)
         os.replace(tmp_path, out_path)
-    except BaseException:
-        proc.kill()
-        tmp_path.unlink(missing_ok=True)
-        raise
     finally:
-        if srt_file:
-            srt_file.unlink(missing_ok=True)
+        for f in (tmp_path, pre_path, big_path, srt_file):
+            if f:
+                f.unlink(missing_ok=True)
     set_edit_output(row["id"], str(out_path))
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"output": str(out_path)})
 
