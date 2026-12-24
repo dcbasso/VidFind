@@ -30,6 +30,22 @@ Measured on an RTX 3060 12GB: Whisper `medium` float16 uses about 2.1 GB.
 
 ## Host requirements
 
+On Debian 12/13 or Ubuntu 22.04+ (amd64), the script does steps 1 and 3 below and adds the NVENC library:
+
+```bash
+scripts/install-nvidia.sh --check   # only reports what is missing
+sudo scripts/install-nvidia.sh      # installs it, asking before each step
+```
+
+Run it on the machine that has the GPU and Docker. With GPU passthrough that is the VM, not the Proxmox host.
+It never replaces a working driver, and stops if apt wants to upgrade or remove packages to add the NVENC library.
+A new driver needs a reboot; run the script again afterwards. Setting up the Container Toolkit restarts Docker and its
+containers. On Debian it enables the `contrib` and `non-free` apt components, keeping a backup. It does not install Docker.
+
+Tested on Ubuntu 24.04 with a driver already present. The driver installation from scratch and Debian are not tested yet.
+
+To do it by hand:
+
 1. **NVIDIA driver.** On Ubuntu, use the server/compute variant:
    ```bash
    sudo ubuntu-drivers list --gpgpu
@@ -88,7 +104,8 @@ watch -n1 nvidia-smi
 Conversion uses the CPU by default. An admin can switch it in **Admin > Configurações Globais > Conversão de vídeo**. The
 option is only enabled if the `indexer` managed to encode a test clip when it started, and the page shows the reason if not.
 
-The server/headless driver does not include the encoding library. Install it, then recreate the container:
+The server/headless driver does not include the encoding library. `sudo scripts/install-nvidia.sh` adds it, or install it
+by hand, then recreate the container:
 
 ```bash
 sudo apt install -y libnvidia-encode-<version>-server    # same version as the driver
