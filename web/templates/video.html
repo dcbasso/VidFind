@@ -8,6 +8,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
+  <script src="/static/upscaling.js"></script>
+  <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -384,6 +387,16 @@
         <div class="video-folder" id="detail-folder">—</div>
         <div class="video-name" id="detail-name">Carregando…</div>
         <div class="cut-note" id="detail-source"></div>
+        <div class="cut-row" id="organize" hidden>
+          <label><span data-i18n="mv.to">Coleção</span><select id="detail-collection"></select></label>
+          <button type="button" class="action-btn" id="detail-move" data-i18n="mv.move">Mover</button>
+          <img id="detail-thumb" alt="" style="width:96px;border-radius:6px">
+          <button type="button" class="action-btn" id="thumb-frame" data-i18n="th.frame">Usar quadro atual</button>
+          <button type="button" class="action-btn" id="thumb-upload" data-i18n="th.upload">Enviar miniatura</button>
+          <input type="file" id="thumb-file" accept="image/jpeg,image/png,image/webp" hidden>
+          <button type="button" class="action-btn" id="thumb-reset" data-i18n="th.reset">Miniatura automática</button>
+          <span class="cut-note" id="organize-msg" role="status"></span>
+        </div>
         <div class="tag-row" id="detail-tags" hidden>
           <span id="tag-list" class="tag-row"></span>
           <input class="tag-input" id="tag-input" list="tag-options" maxlength="40" data-i18n-ph="tags.add">
@@ -471,6 +484,16 @@
           <label><input type="checkbox" id="cut-silence"><span data-i18n="cut.silence">Remover silêncios</span></label>
           <button type="submit" class="action-btn" id="cut-submit" data-i18n="cut.generate">Gerar corte</button>
         </div>
+        <div id="cut-upscale"></div>
+        <div class="cut-row">
+          <button type="button" class="action-btn" id="cut-output" data-i18n="conv.dlg.open">Ajustar saída</button>
+          <span class="cut-note" id="cut-output-sum"></span>
+          <button type="button" class="action-btn" id="cut-output-reset" data-i18n="conv.dlg.reset" hidden>Voltar ao padrão</button>
+        </div>
+        <div class="cut-row" id="up-whole-row" hidden>
+          <button type="button" class="action-btn" id="up-whole" data-i18n="up.whole">Ampliar o vídeo inteiro</button>
+          <span class="cut-note" data-i18n="up.wholeHint"></span>
+        </div>
         <div class="cut-note" id="cut-msg" role="status"></div>
       </form>
       <div id="cut-list"></div>
@@ -541,6 +564,7 @@
     VFI18N.setLang(ids[(ids.indexOf(VFI18N.lang) + 1) % ids.length]);
   });
   VFI18N.onChange(() => {
+    upFields.redraw();
     document.getElementById("lang-code").textContent = VFI18N.lang.toUpperCase();
     VFI18N.applyStatic();
     pollVideoJob();
@@ -643,6 +667,7 @@
   document.getElementById("btn-dl-video").addEventListener("click", (e) => {
     closeDownloadMenu();
     const btn = e.currentTarget;
+    resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
     fetchResolutionVariants()
       .then(variants => {
         if (variants.length <= 1) {
@@ -672,7 +697,7 @@
       .catch(() => triggerDownload(videoPath));
   });
   document.addEventListener("click", (e) => {
-    if (dlMenuEl && !e.target.closest(".dl-menu") && e.target.id !== "btn-dl-video") closeDownloadMenu();
+    if (dlMenuEl && !e.target.closest(".dl-menu") && !e.target.closest("#btn-dl-video")) closeDownloadMenu();
   });
   window.addEventListener("scroll", closeDownloadMenu, true);
   window.addEventListener("resize", closeDownloadMenu);
@@ -865,6 +890,46 @@
     });
   }
 
+  // ── Coleção e miniatura ─────────────────────────────────────────────────
+  function initOrganize(folder) {
+    const el = (id) => document.getElementById(id);
+    const say = (key) => { el("organize-msg").textContent = key ? t(key) : ""; };
+    const url = "/api/video/thumbnail", q = `?video_path=${encodeURIComponent(videoPath)}`;
+    const refresh = () => {
+      const src = `${url}${q}&v=${Date.now()}`;
+      el("detail-thumb").src = src;
+      document.getElementById("video-player").poster = src;
+    };
+    const thumbDone = async (req) => {
+      const r = await req.catch(() => null);
+      say(r && r.ok ? "th.saved" : "th.failed");
+      if (r && r.ok) refresh();
+    };
+    VFColl.fill(el("detail-collection"), { value: VFColl.key(folder), empty: "coll.none" });
+    el("organize").hidden = false;
+    refresh();
+    el("detail-move").addEventListener("click", async () => {
+      const chosen = el("detail-collection").value, target = (await VFColl.load()).find((c) => c.folder === chosen);
+      const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_paths: [videoPath], collection_id: target.id }) }).catch(() => null);
+      say(r && r.ok ? "mv.done" : r && r.status === 409 ? "mv.busy" : "mv.failed");
+      if (r && r.ok) el("detail-folder").textContent = VFColl.label((await r.json()).folder);
+    });
+    el("thumb-frame").addEventListener("click", () => thumbDone(fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_path: videoPath, time: document.getElementById("video-player").currentTime }) })));
+    el("thumb-upload").addEventListener("click", () => el("thumb-file").click());
+    el("thumb-file").addEventListener("change", () => {
+      const file = el("thumb-file").files[0];
+      if (!file) return;
+      const body = new FormData();
+      body.append("video_path", videoPath);
+      body.append("file", file);
+      el("thumb-file").value = "";
+      thumbDone(fetch(url, { method: "POST", body }));
+    });
+    el("thumb-reset").addEventListener("click", () => thumbDone(fetch(url + q, { method: "DELETE" })));
+  }
+
   // ── Video metadata → fill header info ─────────────────────────────────────
   Promise.all([fetch(`/api/videos`).then(r => r.json()), VFColl.load()]).then(([list]) => {
     const v = list.find(x => x.video_path === videoPath);
@@ -872,6 +937,7 @@
     document.getElementById("detail-name").textContent   = v.video_name || videoPath;
     document.getElementById("detail-folder").textContent = VFColl.label(v.folder);
     document.title = v.video_name || t("video.dlVideo");
+    if (v.video_id) initOrganize(v.folder);
   }).catch(() => {
     // Fallback: derive name from path
     const parts = videoPath.split("/");
@@ -953,7 +1019,7 @@
       banner.classList.remove("hidden");
       const status = t("job.st." + j.status).toUpperCase();
       const label = j.current_step ? `${status} · ${VFI18N.stepLabel({ label: j.current_step })}` : status;
-      document.getElementById("job-banner-text").textContent = `Pipeline #${j.id}: ${label}`;
+      VFJobs.message(document.getElementById("job-banner-text"), `Pipeline #${j.id}: ${label}`);
       document.getElementById("job-banner-pct").textContent = `${Math.round(j.progress_pct || 0)}%`;
       document.getElementById("job-banner-bar").style.width = `${j.progress_pct || 0}%`;
 
@@ -992,6 +1058,11 @@
     if (parts.length > 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return NaN;
     return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
   }
+  // aviso de "entrou na fila", com o número do job clicável
+  function queuedMsg(el, made) {
+    const id = made && made.edit && made.edit.job_id;
+    VFJobs.message(el, t("cut.queued") + (id ? ` Job #${id}` : ""));
+  }
   function cutRange() {
     const a = cutSeconds(cutEl("cut-start").value), b = cutSeconds(cutEl("cut-end").value);
     return b - a >= 0.5 ? [a, b] : null;
@@ -1029,7 +1100,25 @@
     if (!r.ok) throw Object.assign(new Error(data.error || String(r.status)), { reason: data.reason });
     return data;
   }
+  let cutOutput = null;       // codec, qualidade e áudio escolhidos; null = padrão
+  function showOutput() {
+    cutEl("cut-output-sum").textContent = cutOutput ? VFConv.describe(cutOutput) : t("conv.dlg.default");
+    cutEl("cut-output-reset").hidden = !cutOutput;
+  }
+  cutEl("cut-output").addEventListener("click", async () => {
+    try {
+      const r = await VFConv.dialog({ spec: cutOutput || { quality: upFields.value() ? "high" : "balanced", audio_kbps: upFields.value() ? 256 : 128 } });
+      if (!r) return;
+      cutOutput = r.profile ? r.profile.spec : r.spec;
+      showOutput();
+    } catch (e) { cutEl("cut-msg").textContent = e.message; }
+  });
+  cutEl("cut-output-reset").addEventListener("click", () => { cutOutput = null; showOutput(); });
+  let upFields = { value: () => null, set() {}, redraw() {} };
+  VFUp.fields(cutEl("cut-upscale"), (on) => { cutEl("up-whole-row").hidden = !on; VFI18N.applyStatic(); }).then((f) => { upFields = f; });
+
   function cutError(e) {
+    if (["upscale_not_needed", "engine_unavailable"].includes(e.reason)) return t("up.err." + e.reason);
     const code = e.reason === "no_transcript" ? "noTranscript"
       : ["segment_too_short", "param_out_of_range", "param_missing", "param_invalid"].includes(e.reason) ? "range"
       : e.reason === "video_duration_unknown" ? "duration" : "generic";
@@ -1042,13 +1131,29 @@
     if (!r) { msg.textContent = t("cut.err.range"); return; }
     btn.disabled = true;
     try {
-      await cutApi("/api/edits/manual", "POST", {
+      const made = await cutApi("/api/edits/manual", "POST", {
         video_path: videoPath, start: r[0], end: r[1], title: cutEl("cut-title").value,
         vertical: cutEl("cut-vertical").value || null,
         burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
+        upscale: upFields.value(), output: cutOutput,
       });
-      msg.textContent = t("cut.queued");
+      queuedMsg(msg, made);
       cutEl("cut-title").value = "";
+      await loadCuts();
+    } catch (err) { msg.textContent = cutError(err); }
+    btn.disabled = false;
+  });
+
+  // sem início e fim: o plano só tem a ampliação (e o formato/legenda marcados)
+  cutEl("up-whole").addEventListener("click", async () => {
+    const msg = cutEl("cut-msg"), btn = cutEl("up-whole");
+    btn.disabled = true;
+    try {
+      const made = await cutApi("/api/edits/manual", "POST", {
+        video_path: videoPath, title: cutEl("cut-title").value, upscale: upFields.value(), output: cutOutput,
+        vertical: cutEl("cut-vertical").value || null, burn_subtitles: cutEl("cut-subs").checked,
+      });
+      queuedMsg(msg, made);
       await loadCuts();
     } catch (err) { msg.textContent = cutError(err); }
     btn.disabled = false;
@@ -1180,12 +1285,15 @@
     if (o.op === "cut") return o.segments.map(s => `${cutClock(s.start)}–${cutClock(s.end)}`).join(", ");
     if (o.op === "remove_silence") return t("cut.silence");
     if (o.op === "vertical") return t("rcp.op.vertical." + o.mode);
+    if (o.op === "output") return VFConv.describe(o);
+    if (o.op === "upscale") return t("up.line", { size: VFUp.size(o.height), name: t("up.e." + o.engine) });
     return t("rcp.op." + o.op);
   }
 
   function renderCuts() {
     if (!cuts) return;
     showCutLength();
+    showOutput();
     const box = cutEl("cut-list");
     if (!cuts.length) { box.innerHTML = `<div class="state-msg"><p>${t("cut.empty")}</p></div>`; return; }
     // um prompt aberto continua aberto quando a lista é redesenhada
@@ -1202,7 +1310,7 @@
       const time = (id, label, sec) => `<label><span>${label}</span><input type="text" class="cut-time" data-sug id="${id}-${c.id}" value="${escHtml(typed.get(`${id}-${c.id}`) ?? cutClock(sec))}"></label>`;
       return `<div class="cut-item" data-id="${c.id}">
         <div class="cut-row"><b>${escHtml(name)}</b><span class="cut-badge">${t("cut.origin." + kind)}</span>
-          <span class="cut-badge">${t("rcp.st." + st)}${pct}</span></div>
+          <span class="cut-badge">${t("rcp.st." + st)}${pct}</span>${c.job_id ? VFJobs.link(c.job_id, "Job #" + c.job_id) : ""}</div>
         ${suggestion ? `<div class="cut-note">${escHtml(c.reason || "")}</div>
         <div class="cut-row">${time("sug-start", t("cut.start"), seg.start)}${time("sug-end", t("cut.end"), seg.end)}
           <button type="button" class="action-btn" data-act="listen">▶ ${t("cut.preview")}</button>
@@ -1234,6 +1342,9 @@
     cutEl("cut-subs").checked = !!op("burn_subtitles");
     cutEl("cut-silence").checked = !!op("remove_silence");
     cutEl("cut-title").value = c.title || "";
+    upFields.set(op("upscale"));
+    cutOutput = op("output") || null;
+    showOutput();
     cutEl("cut-msg").textContent = segs.length > 1 ? t("cut.manySegments") : "";
     showCutLength();
     cutEl("pane-cuts").scrollTop = 0;
@@ -1251,11 +1362,12 @@
       if (act === "listen") return playRange(a, b);
       btn.disabled = true;
       try {
-        await cutApi(`/api/edits/${c.id}/approve`, "POST", {
+        const made = await cutApi(`/api/edits/${c.id}/approve`, "POST", {
           start: a, end: b, vertical: cutEl("cut-vertical").value || null,
           burn_subtitles: cutEl("cut-subs").checked, remove_silence: cutEl("cut-silence").checked,
+          upscale: upFields.value(), output: cutOutput,
         });
-        cutEl("cut-msg").textContent = t("cut.queued");
+        queuedMsg(cutEl("cut-msg"), made);
       } catch (err) { cutEl("cut-msg").textContent = cutError(err); }
       return loadCuts();
     }

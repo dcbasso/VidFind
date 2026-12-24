@@ -33,7 +33,83 @@
     deliver: { codec: "h265", height: 2160, quality: "high", device: "auto" },
   };
 
-  /* Seletor. `selected()` devolve os ids; a última escolha fica no navegador.
+  const NEW = { codec: "h264", height: 1080, quality: "balanced", crf: null, speed: "medium", fps: 0, audio_kbps: 128, device: "auto" };
+  /* Resumo de um ajuste de saída (sem resolução). */
+  function describe(s) {
+    return [CODEC[s.codec], s.crf === null || s.crf === undefined ? t("conv.q." + s.quality) : "CRF " + s.crf,
+      s.speed !== "medium" ? t("conv.s." + s.speed) : "", s.fps ? s.fps + " fps" : "", "AAC " + s.audio_kbps + " kbps",
+      s.device && s.device !== "auto" ? s.device.toUpperCase() : ""].filter(Boolean).join(" · ");
+  }
+
+  /* Ajustes na hora, em qualquer tela. Resolve com null (cancelou), {name, spec} (só desta vez)
+     ou {profile} (salvou um perfil). `withHeight`: mostrar a resolução (nos cortes ela vem de outro campo). */
+  async function dialog(opts) {
+    opts = opts || {};
+    const data = await api("/api/conversion-profiles");
+    const start = { ...NEW, ...(opts.spec || {}) };
+    const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${esc(label)}</option>`;
+    const sel = (key, labels) => `<label class="conv-field"><span>${t("conv.f." + key)}</span>
+      <select data-f="${key}">${data.options[key].map((v) => opt(v, labels(v), start[key])).join("")}</select></label>`;
+    const el = document.createElement("dialog");
+    el.className = "conv-dialog";
+    el.innerHTML = `<form method="dialog">
+      <h3>${t("conv.dlg.title")}</h3>
+      <label class="conv-field"><span>${t("conv.dlg.from")}</span><select data-from>
+        <option value="">${t("conv.dlg.current")}</option>${data.profiles.map((p) => opt(p.id, title(p), "")).join("")}</select></label>
+      <div class="conv-grid">${sel("codec", (v) => CODEC[v])}${opts.withHeight ? sel("height", height) : ""}
+        ${sel("quality", (v) => t("conv.q." + v))}
+        <label class="conv-field"><span>${t("conv.f.crf")}</span><input data-f="crf" type="number" step="1"
+          min="${data.options.crf[0]}" max="${data.options.crf[1]}" value="${start.crf ?? ""}"></label>
+        ${sel("speed", (v) => t("conv.s." + v))}${sel("fps", (v) => (v ? t("conv.upToFps", { n: v }) : t("conv.original")))}
+        ${sel("audio_kbps", (v) => v + " kbps")}${sel("device", (v) => t("conv.d." + v))}</div>
+      <div class="conv-hint" data-hint role="status"></div>
+      <label class="conv-field"><span>${t("conv.dlg.name")}</span><input data-name maxlength="60" value="${esc(opts.name || "")}"></label>
+      <div class="conv-actions"><button type="button" data-do="cancel">${t("conv.cancel")}</button>
+        <button type="button" data-do="save">${t("conv.dlg.save")}</button>
+        <button type="button" data-do="use" class="primary">${t("conv.dlg.use")}</button></div></form>`;
+    document.body.appendChild(el);
+    const f = (k) => el.querySelector(`[data-f="${k}"]`);
+    const read = () => ({ codec: f("codec").value, height: opts.withHeight ? Number(f("height").value) : 0,
+      quality: f("quality").value, speed: f("speed").value, fps: Number(f("fps").value), audio_kbps: Number(f("audio_kbps").value),
+      device: f("device").value, crf: f("crf").value === "" ? null : Number(f("crf").value) });
+    const hint = el.querySelector("[data-hint]");
+    function sync() {
+      const s = read(), on = runsOn(s, data.server);
+      f("crf").placeholder = data.options.crf_by_quality[s.codec][s.quality];
+      hint.textContent = [t("conv.runsOn", { where: on.toUpperCase() }), s.codec === "h265" ? t("conv.h265Help") : "", t("conv.crfHelp")]
+        .filter(Boolean).join(" ");
+    }
+    el.addEventListener("change", (e) => {
+      if (e.target.matches("[data-from]") && e.target.value) {
+        const s = data.profiles.find((p) => p.id === Number(e.target.value)).spec;
+        Object.keys(NEW).forEach((k) => { if (f(k)) f(k).value = s[k] ?? (k === "device" ? "auto" : ""); });
+      }
+      sync();
+    });
+    sync();
+    return new Promise((resolve) => {
+      let result = null;
+      el.addEventListener("close", () => { el.remove(); resolve(result); });
+      el.addEventListener("click", async (e) => {
+        const what = e.target.dataset.do;
+        if (!what) return;
+        if (what === "cancel") return el.close();
+        const spec = read(), name = el.querySelector("[data-name]").value.trim();
+        const [lo, hi] = data.options.crf;
+        if (spec.crf !== null && !(Number.isInteger(spec.crf) && spec.crf >= lo && spec.crf <= hi)) {
+          hint.textContent = t("conv.dlg.crfRange", { lo, hi });
+          return;
+        }
+        if (what === "use") { result = { name: name || t("conv.dlg.custom"), spec }; return el.close(); }
+        if (!name) { hint.textContent = t("conv.err.name_invalid"); el.querySelector("[data-name]").focus(); return; }
+        try { result = await api("/api/conversion-profiles", "POST", { name, spec }); el.close(); }
+        catch (err) { hint.textContent = err.message; }
+      });
+      el.showModal();
+    });
+  }
+
+  /* Seletor. `selected()` devolve os ids e os ajustes avulsos ({name, spec}); a última escolha fica no navegador.
      `rawSafe`: true/false se já se sabe que o original toca no navegador; null se ainda não dá para saber. */
   async function picker(box, opts) {
     opts = opts || {};
@@ -43,22 +119,41 @@
     let rawSafe = opts.rawSafe === undefined ? null : opts.rawSafe, saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* sem escolha salva */ }
     const known = data.profiles.map((p) => p.id);
-    const on = opts.selected || (Array.isArray(saved) ? saved.filter((i) => known.includes(i)) : data.default_ids);
-    box.innerHTML = `<div class="conv-list">${data.profiles.map((p) => `
-      <label class="conv-item"><input type="checkbox" value="${p.id}" ${on.includes(p.id) ? "checked" : ""}>
-        <span><b>${esc(title(p))}</b><small>${esc(summary(p.spec, data.server))}</small></span></label>`).join("")}</div>
-      <div class="conv-hint" role="status"></div>
-      <a class="conv-link" href="/profile#conversion" target="_blank" rel="noopener">${t("conv.manage")}</a>`;
-    const hint = box.querySelector(".conv-hint");
-    const selected = () => [...box.querySelectorAll("input:checked")].map((x) => Number(x.value));
+    const chosen = opts.selected || (Array.isArray(saved) ? saved.filter((i) => known.includes(i)) : data.default_ids);
+    const custom = chosen.filter((i) => typeof i === "object");      // ajustes avulsos: {name, spec}
+    let on = [...chosen.filter((i) => typeof i !== "object").map(String), ...custom.map((_, i) => "c" + i)];
+    const item = (value, name, spec) => `<label class="conv-item"><input type="checkbox" value="${value}" ${on.includes(String(value)) ? "checked" : ""}>
+        <span><b>${esc(name)}</b><small>${esc(summary(spec, data.server))}</small></span></label>`;
+    const checked = () => [...box.querySelectorAll("input:checked")].map((x) => x.value);
+    const pick = (v) => (v.startsWith("c") ? custom[Number(v.slice(1))] : data.profiles.find((p) => p.id === Number(v)));
+    const selected = () => checked().map((v) => (v.startsWith("c") ? { name: pick(v).name, spec: pick(v).spec } : Number(v)));
     function sync() {
-      const ids = selected(), h264 = data.profiles.some((p) => ids.includes(p.id) && p.spec.codec === "h264");
+      const marked = checked(), h264 = marked.some((v) => pick(v).spec.codec === "h264"), hint = box.querySelector(".conv-hint");
       hint.textContent = h264 ? t("conv.each") : rawSafe === false ? t("conv.unsafe") : rawSafe ? t("conv.usesOriginal") : t("conv.maybeUnsafe");
       hint.classList.toggle("warn", !h264 && rawSafe !== true);
-      box.querySelectorAll("input:not(:checked)").forEach((x) => { x.disabled = ids.length >= data.max_per_video; });
+      box.querySelectorAll("input:not(:checked)").forEach((x) => { x.disabled = marked.length >= data.max_per_video; });
     }
-    box.onchange = () => { localStorage.setItem(KEY, JSON.stringify(selected())); sync(); };
-    sync();
+    function draw() {
+      box.innerHTML = `<div class="conv-list">${data.profiles.map((p) => item(p.id, title(p), p.spec)).join("")
+        }${custom.map((c, i) => item("c" + i, c.name, c.spec)).join("")}</div>
+        <div class="conv-hint" role="status"></div>
+        <button type="button" class="conv-tune">${t("conv.dlg.open")}</button>
+        <a class="conv-link" href="/profile#conversion" target="_blank" rel="noopener">${t("conv.manage")}</a>`;
+      box.querySelector(".conv-tune").onclick = async () => {
+        const first = checked()[0];
+        const r = await dialog({ withHeight: true, spec: first ? pick(first).spec : null });
+        if (!r) return;
+        on = checked();
+        if (r.profile) data.profiles.push(r.profile); else custom.push(r);
+        if (on.length < data.max_per_video) on.push(r.profile ? String(r.profile.id) : "c" + (custom.length - 1));
+        draw();
+        remember();
+      };
+      sync();
+    }
+    const remember = () => localStorage.setItem(KEY, JSON.stringify(selected().filter((i) => typeof i === "number")));
+    box.onchange = () => { remember(); sync(); };
+    draw();
     return { selected, setRawSafe(v) { rawSafe = v; sync(); } };
   }
 
@@ -174,6 +269,16 @@
     .conv-hint { font-size: 12px; color: var(--color-neutral-400); margin: 6px 0; }
     .conv-hint.warn { color: var(--color-accent-200, var(--color-accent)); }
     .conv-link { font-size: 12px; color: var(--color-accent); }
+    .conv-tune { font: inherit; font-size: 12px; margin-right: 12px; padding: 4px 10px; cursor: pointer; color: var(--color-accent); background: none; border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 6px); }
+    .conv-dialog { margin: auto; max-height: 92vh; overflow: auto; width: min(560px, 92vw); padding: 20px; background: var(--color-bg, var(--bg)); color: var(--color-text, var(--text)); border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 8px); }
+    .conv-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    .conv-dialog h3 { margin: 0 0 12px; font-size: 16px; }
+    .conv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; }
+    .conv-dialog label.conv-field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0 0 10px; font-size: 12px; text-transform: none; letter-spacing: normal; }
+    .conv-dialog select, .conv-dialog input { font: inherit; font-size: 13px; padding: 6px 8px; background: var(--color-bg, var(--bg)); color: inherit; border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 6px); }
+    .conv-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+    .conv-actions button { font: inherit; font-size: 13px; padding: 6px 14px; cursor: pointer; background: none; color: inherit; border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 6px); }
+    .conv-actions button.primary { border-color: var(--color-accent); color: var(--color-accent); }
     .conv-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--color-neutral-800); }
     .conv-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .conv-form { margin-top: 12px; }
@@ -183,5 +288,5 @@
     .conv-purposes label.conv-item:has(input:checked) { border-color: var(--color-accent); }
     .conv-form summary { cursor: pointer; margin: 6px 0 10px; font-size: 13px; }`;
   document.head.appendChild(css);
-  window.VFConv = { picker, manager };
+  window.VFConv = { picker, manager, dialog, describe };
 })();

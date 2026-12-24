@@ -198,7 +198,7 @@ def build_openapi_spec(server_url: str = "") -> dict:
                             "quality": {"type": "string", "enum": ["best", "2160", "1440", "1080", "720", "480"], "default": "1080", "description": "Qualidade do arquivo original (RAW)"},
                             "folder": {"type": "string", "default": "Downloads"},
                             "all_items": {"type": "boolean", "default": False, "description": "Playlist/carrossel inteiro (até 25 vídeos)"},
-                            "profile_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 10, "description": "Perfis de conversão (GET /api/conversion-profiles); cada um gera um arquivo. Substitui resolutions. spec.device de cada perfil: auto (padrão), cpu ou gpu"},
+                            "profile_ids": {"type": "array", "items": {"oneOf": [{"type": "integer"}, {"type": "object", "required": ["name", "spec"]}]}, "maxItems": 10, "description": "Ids ou ajustes avulsos {name, spec}. Perfis de conversão (GET /api/conversion-profiles); cada um gera um arquivo. Substitui resolutions. spec.device de cada perfil: auto (padrão), cpu ou gpu"},
                             "resolutions": {"type": "array", "items": {"type": "string", "enum": ["4k", "1080p", "720p"]}, "description": "Conversões a gerar (nunca aumenta a resolução)"},
                             "primary_lang": {"type": "string", "enum": ["pt-BR", "en", "es"]},
                             "extra_langs": {"type": "array", "items": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
@@ -249,6 +249,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
                 "get": {"summary": "Detalhe da edição, com o prompt enviado ao modelo (se houve IA)",
                         "parameters": [{"name": "edit_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                         "responses": {"200": {"description": "Edição"}, "404": {"description": "Não encontrada"}}},
+            },
+            "/api/upscaling": {
+                "get": {"summary": "Motores de upscaling e o estado de cada um neste servidor (ready, disabled_admin, needs_gpu, low_vram, coming_soon)",
+                        "responses": {"200": {"description": "engines, default, auto, heights, hardware"}}},
+                "patch": {"summary": "Admin: motor padrão e motores desligados: {default?, disabled?: [id]}",
+                          "responses": {"200": {"description": "Configuração atual"}, "409": {"description": "Motor indisponível"}}},
             },
             "/api/edits/manual": {
                 "post": {

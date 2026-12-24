@@ -7,7 +7,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
+  <script src="/static/upscaling.js"></script>
   <script src="/static/collections.js"></script>
   <style>
     .job-card {
@@ -311,6 +313,7 @@
         </div>
         <button class="btn btn-primary" type="submit" data-i18n="set.save"></button>
       </form>
+      <div id="up-box" style="max-width:520px;margin-top:24px"></div>
       <div id="ck-box" style="max-width:520px;margin-top:24px"></div>
     </div>
   </div>
@@ -412,7 +415,7 @@
         if (activeTab === "ai") loadAI();
         if (activeTab === "metrics") loadMetrics();
         if (activeTab === "skills") loadSkills();
-        if (activeTab === "settings") { loadSettings(); loadCookies(); }
+        if (activeTab === "settings") { loadSettings(); loadCookies(); loadUpscaling(); }
       });
     });
 
@@ -451,7 +454,7 @@
         return `<div class="job-card">
           <div class="row" style="justify-content:space-between;margin-bottom:8px">
             <div class="row">
-              <strong>#${j.id} · <a href="/video?path=${encodeURIComponent(j.play_path)}" style="color:var(--color-accent)">${esc(j.video_name)}</a></strong>
+              <strong>${VFJobs.link(j.id)} · <a href="/video?path=${encodeURIComponent(j.play_path)}" style="color:var(--color-accent)">${esc(j.video_name)}</a></strong>
               <span class="${badgeCls}">${esc(t("job.st." + j.status))}</span>
               <span class="badge">${t("prio.label")}: ${prioLabel}</span>
             </div>
@@ -544,6 +547,7 @@
       const data = await r.json();
       if (!r.ok) { flash(t("inbox.error", { error: data.error || "" }), true); return; }
       flash(t("inbox.done", { n: data.jobs.length }), false);
+      VFJobs.message(document.getElementById("global-msg"), t("inbox.done", { n: data.jobs.length }) + " " + data.jobs.map(j => "#" + j.id).join(" "));
       loadInbox();
     }
 
@@ -900,6 +904,13 @@
       document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
     }
 
+    // o manager registra o evento no elemento: um nó novo a cada abertura evita salvar em dobro
+    function loadUpscaling() {
+      const old = document.getElementById("up-box"), box = old.cloneNode(false);
+      old.replaceWith(box);
+      VFUp.manager(box);
+    }
+
     // Cookies de login do Downloader (a API só devolve os domínios)
     async function loadCookies(method = "GET", body = null, okMsg = "") {
       const r = await fetch("/api/downloads/cookies", { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
@@ -957,7 +968,7 @@
     }
     VFI18N.init();
     VFI18N.onChange(() => {
-      renderStatic(); renderUser(); fillInboxColl();
+      renderStatic(); renderUser(); fillInboxColl(); if (!document.getElementById("pane-settings").classList.contains("hidden")) loadUpscaling();
       inboxConv = null;   // o seletor de perfis é montado de novo na língua escolhida
       document.querySelector(".tab-btn.active").click();
     });

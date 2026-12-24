@@ -1,0 +1,394 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""Serviço de super-resolução: amplia um arquivo de vídeo, um por vez.
+
+Real-ESRGAN e Real-CUGAN (quadro a quadro) vêm sempre. RTX Video Super Resolution e SeedVR2 só existem
+se a imagem foi construída com eles e há placa NVIDIA (ver `engines()`).
+
+Só a rede interna do compose o alcança. Ele só lê e grava dentro de VIDEOS_PATH/.edits (arquivos
+intermediários que o indexer prepara); cortes, legenda e tamanho final continuam com o indexer.
+
+  GET    /health      motores que este serviço executa e a placa que ele enxerga
+  POST   /run         {engine, src, dst, side}  -> {id}
+  GET    /run/<id>    {status: running|done|failed|canceled, progress, error}
+  DELETE /run/<id>    cancela
+"""
+
+from __future__ import annotations
+
+import ctypes
+import importlib.util
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+import uuid
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
+MODELS_PATH = os.environ.get("MODELS_PATH", "/models")
+PORT = int(os.environ.get("PORT", "9100"))
+TILE_GPU = int(os.environ.get("UPSCALE_TILE", "512"))
+TILE_CPU = 256
+PAD = 16
+SEEDVR2_PATH = os.environ.get("SEEDVR2_PATH", "/opt/seedvr2")
+# Ajuste para placas de 12 GB (parte do modelo fica na RAM, VAE em blocos). UPSCALE_SEEDVR2_ARGS substitui.
+SEEDVR2_ARGS = ("--batch_size 5 --chunk_size 45 --temporal_overlap 3 --blocks_to_swap 32 --swap_io_components "
+                "--dit_offload_device cpu --vae_offload_device cpu --vae_encode_tiled --vae_decode_tiled")
+
+_ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
+# `bytes`: os projetos não publicam hash; o tamanho barra download incompleto ou trocado.
+MODELS = {
+    "realesrgan":       {"file": "realesr-general-x4v3.pth", "url": _ESRGAN + "realesr-general-x4v3.pth", "bytes": 4885111},
+    "realesrgan_anime": {"file": "realesr-animevideov3.pth", "url": _ESRGAN + "realesr-animevideov3.pth", "bytes": 2504012},
+    "realcugan":        {"file": "up2x-latest-conservative.pth", "zip": True, "bytes": 54001450,
+                         "url": "https://github.com/bilibili/ailab/releases/download/Real-CUGAN/updated_weights.zip"},
+}
+
+
+class Canceled(Exception):
+    pass
+
+
+def fetch_model(engine: str) -> str:
+    """Caminho do peso, baixando na primeira vez."""
+    m = MODELS[engine]
+    dest = Path(MODELS_PATH) / m["file"]
+    if dest.exists():
+        return str(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        got = Path(tmp) / "download"
+        print(f"Baixando {m['url']}", flush=True)
+        urllib.request.urlretrieve(m["url"], got)
+        if got.stat().st_size != m["bytes"]:
+            raise RuntimeError(f"download do modelo com tamanho inesperado ({got.stat().st_size} bytes)")
+        if m.get("zip"):
+            with zipfile.ZipFile(got) as z:
+                member = next((n for n in z.namelist() if n.rsplit("/", 1)[-1] == m["file"]), None)
+                if not member:
+                    raise RuntimeError(f"{m['file']} não está no pacote do modelo")
+                got.write_bytes(z.read(member))     # o nome de destino é nosso: nada de extrair por caminho do zip
+        os.replace(got, dest)
+    return str(dest)
+
+
+def hardware() -> dict:
+    try:
+        import torch
+        if torch.cuda.is_available():
+            p = torch.cuda.get_device_properties(0)
+            return {"nvidia": True, "name": p.name, "vram_gb": round(p.total_memory / 1024 ** 3, 1)}
+    except Exception as exc:      # driver incompatível não pode derrubar o serviço: cai para CPU
+        print(f"GPU indisponível: {exc}", flush=True)
+    return {"nvidia": False, "name": "", "vram_gb": 0}
+
+
+def has_ngx() -> bool:
+    """O RTX VSR precisa da libnvidia-ngx do driver, que instalações "headless" não trazem."""
+    try:
+        ctypes.CDLL("libnvidia-ngx.so.1")
+        return True
+    except OSError:
+        return False
+
+
+def engines() -> list[str]:
+    """O que este container executa agora. Os extras dependem da imagem e da placa."""
+    found = list(MODELS)
+    if HARDWARE.get("nvidia"):
+        if importlib.util.find_spec("nvvfx") and has_ngx():
+            found.append("rtx_vsr")
+        if (Path(SEEDVR2_PATH) / "inference_cli.py").is_file():
+            found.append("seedvr2")
+    return found
+
+
+def rtx_size(width: int, height: int, side: int) -> tuple[int, int]:
+    """Tamanho pedido ao RTX VSR: o lado menor em `side`, até 4x, com lados pares."""
+    scale = min(4.0, max(1.0, side / min(width, height))) if side else 2.0
+    return int(round(width * scale / 2)) * 2, int(round(height * scale / 2)) * 2
+
+
+def rtx_model(side: int):
+    """`make` do RTX VSR: a placa amplia o quadro inteiro direto para o tamanho final."""
+    def make(width: int, height: int):
+        import numpy as np
+        import torch
+        from nvvfx import VideoSuperRes
+
+        out_w, out_h = rtx_size(width, height, side)
+        sr = VideoSuperRes(quality=VideoSuperRes.QualityLevel.HIGH)
+        sr.output_width, sr.output_height = out_w, out_h
+        sr.load()
+
+        def fn(frame):
+            x = torch.from_numpy(np.array(frame)).cuda().permute(2, 0, 1).float() / 255.0
+            y = torch.from_dlpack(sr.run(x.contiguous()).image).clone()   # o buffer é reusado no próximo quadro
+            torch.cuda.current_stream().synchronize()
+            return (y.permute(1, 2, 0).clamp(0, 1) * 255.0).round().byte().cpu().numpy()
+
+        return fn, out_w, out_h
+    return make
+
+
+def tiled_model(run, scale: int, tile: int):
+    """`make` dos modelos de imagem (escala fixa, em blocos)."""
+    return lambda w, h: (lambda frame: upscale_frame(frame, run, scale, tile), w * scale, h * scale)
+
+
+def load_model(engine: str):
+    """(função que amplia um bloco RGB uint8, escala, tamanho do bloco)."""
+    import numpy as np
+    import torch
+    from spandrel import ImageModelDescriptor, ModelLoader
+
+    model = ModelLoader().load_from_file(fetch_model(engine))
+    if not isinstance(model, ImageModelDescriptor):
+        raise RuntimeError("o arquivo não é um modelo de imagem")
+    gpu = torch.cuda.is_available()
+    half = gpu and model.supports_half
+    model.eval()
+    if gpu:
+        model.cuda()
+    if half:
+        model.half()
+
+    def run(tile):
+        x = torch.from_numpy(np.ascontiguousarray(tile)).permute(2, 0, 1).unsqueeze(0)
+        x = (x.cuda() if gpu else x)
+        x = (x.half() if half else x.float()) / 255.0
+        with torch.inference_mode():
+            y = model(x)
+        return (y.squeeze(0).permute(1, 2, 0).float().clamp(0, 1) * 255.0).round().byte().cpu().numpy()
+
+    return run, model.scale, TILE_GPU if gpu else TILE_CPU
+
+
+def upscale_frame(frame, run, scale: int, tile: int, pad: int = PAD):
+    """Amplia em blocos com sobreposição (a memória não cresce com a resolução)."""
+    import numpy as np
+
+    h, w = frame.shape[:2]
+    out = np.empty((h * scale, w * scale, 3), dtype=np.uint8)
+    for y in range(0, h, tile):
+        for x in range(0, w, tile):
+            x0, y0 = max(0, x - pad), max(0, y - pad)
+            x1, y1 = min(w, x + tile + pad), min(h, y + tile + pad)
+            big = run(frame[y0:y1, x0:x1])
+            bw, bh = min(tile, w - x) * scale, min(tile, h - y) * scale
+            ox, oy = (x - x0) * scale, (y - y0) * scale
+            out[y * scale:y * scale + bh, x * scale:x * scale + bw] = big[oy:oy + bh, ox:ox + bw]
+    return out
+
+
+def probe(src: str) -> tuple[int, int, str, float]:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height,avg_frame_rate:format=duration", "-of", "json", src],
+                       capture_output=True, text=True, timeout=60)
+    d = json.loads(r.stdout or "{}")
+    s = d["streams"][0]
+    num, _, den = str(s.get("avg_frame_rate") or "").partition("/")
+    fps = float(num) / float(den or 1) if float(num or 0) > 0 and float(den or 1) > 0 else 30.0
+    return int(s["width"]), int(s["height"]), f"{fps:.6f}", float(d["format"]["duration"])
+
+
+def process(src: str, dst: str, make, side: int, progress, canceled) -> None:
+    """Decodifica quadros com ffmpeg, amplia e codifica. O áudio vai copiado do arquivo de entrada.
+    `make(largura, altura)` devolve (função que amplia um quadro, largura e altura de saída)."""
+    import numpy as np
+
+    width, height, fps, duration = probe(src)
+    enlarge, out_w, out_h = make(width, height)
+    total = max(1, round(duration * float(fps)))
+    size = width * height * 3
+    # modelo de escala fixa (2x, 4x): reduz já na saída para o lado pedido
+    vf = []
+    if side and min(out_w, out_h) > side:
+        vf = ["-vf", f"scale=w='if(gte(iw,ih),-2,{side})':h='if(gte(iw,ih),{side},-2)':flags=lanczos"]
+    dec = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-i", src, "-map", "0:v:0", "-vf", f"fps={fps}",
+                            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    enc = None
+    try:
+        with tempfile.TemporaryFile() as err:
+            enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                                    "-s", f"{out_w}x{out_h}", "-r", fps, "-i", "-", "-i", src, "-map", "0:v", "-map", "1:a?",
+                                    *vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
+                                    "-c:a", "copy", dst], stdin=subprocess.PIPE, stderr=err)
+            done = 0
+            while True:
+                if canceled():
+                    raise Canceled()
+                raw = dec.stdout.read(size)
+                if len(raw) < size:
+                    break
+                frame = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+                enc.stdin.write(enlarge(frame).tobytes())
+                done += 1
+                progress(min(99.0, done / total * 100.0))
+            enc.stdin.close()
+            if dec.wait() != 0 or enc.wait() != 0 or not done:
+                err.seek(0)
+                raise RuntimeError("ffmpeg falhou na ampliação: " + err.read().decode(errors="replace")[-300:])
+    finally:
+        for p in (dec, enc):
+            if p and p.poll() is None:
+                p.kill()
+                p.wait()
+
+
+def run_seedvr2(src: str, dst: str, side: int, progress, canceled) -> None:
+    """SeedVR2 pela linha de comando do próprio projeto. Ele não leva o áudio: entra depois, copiado."""
+    with tempfile.TemporaryDirectory(dir=Path(dst).parent) as tmp:
+        cmd = [sys.executable, str(Path(SEEDVR2_PATH) / "inference_cli.py"), src, "--output", tmp,
+               "--output_format", "mp4", "--video_backend", "ffmpeg", "--resolution", str(side or 1080),
+               "--model_dir", str(Path(MODELS_PATH) / "seedvr2"),
+               *shlex.split(os.environ.get("UPSCALE_SEEDVR2_ARGS") or SEEDVR2_ARGS)]
+        log = Path(tmp) / "seedvr2.log"
+        with open(log, "wb") as out:
+            proc = subprocess.Popen(cmd, cwd=tmp, stdout=out, stderr=subprocess.STDOUT,
+                                    env={**os.environ, "PYTHONUNBUFFERED": "1"}, start_new_session=True)
+        try:
+            while proc.poll() is None:
+                if canceled():
+                    raise Canceled()
+                chunks = re.findall(r"Chunk (\d+)/(\d+)", log.read_text(errors="replace"))
+                if chunks:
+                    i, n = map(int, chunks[-1])
+                    progress(min(99.0, (i - 1) / max(1, n) * 100.0))
+                time.sleep(1)
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        video = Path(tmp) / f"{Path(src).stem}.mp4"
+        if proc.returncode != 0 or not video.is_file():
+            tail = log.read_text(errors="replace")
+            print(tail[-4000:], flush=True)
+            oom = "out of memory" in tail.lower()
+            raise RuntimeError("SeedVR2 sem memória na placa (ajuste UPSCALE_SEEDVR2_ARGS)" if oom
+                               else "SeedVR2 falhou: " + tail.strip()[-300:])
+        mux = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-i", src, "-map", "0:v",
+                              "-map", "1:a?", "-c", "copy", dst], capture_output=True, text=True, timeout=1800)
+        if mux.returncode != 0:
+            raise RuntimeError("ffmpeg falhou ao juntar o áudio: " + mux.stderr[-300:])
+
+
+# ── HTTP ─────────────────────────────────────────────────────────────────────
+
+RUNS: dict[str, dict] = {}
+_busy = threading.Lock()
+
+
+def inside_edits(path) -> str | None:
+    root = (Path(VIDEOS_PATH) / ".edits").resolve()
+    p = Path(str(path or "")).resolve()
+    return str(p) if root in p.parents else None
+
+
+def work(run_id: str, engine: str, src: str, dst: str, side: int) -> None:
+    state = RUNS[run_id]
+    report, canceled = lambda p: state.update(progress=p), lambda: state["cancel"]
+    try:
+        if engine == "seedvr2":
+            run_seedvr2(src, dst, side, report, canceled)
+        elif engine == "rtx_vsr":
+            process(src, dst, rtx_model(side), side, report, canceled)
+        else:
+            run, scale, tile = load_model(engine)
+            while True:
+                try:
+                    process(src, dst, tiled_model(run, scale, tile), side, report, canceled)
+                    break
+                except Exception as exc:
+                    if "out of memory" not in str(exc).lower() or tile <= 128:
+                        raise
+                    tile //= 2
+                    print(f"Sem memória na GPU: repetindo com blocos de {tile}px", flush=True)
+                    import torch
+                    torch.cuda.empty_cache()
+        state.update(status="done", progress=100.0)
+    except Canceled:
+        state.update(status="canceled")
+    except Exception as exc:
+        print(f"Falha: {exc}", flush=True)
+        state.update(status="failed", error=str(exc)[-300:])
+    finally:
+        if state["status"] != "done":
+            Path(dst).unlink(missing_ok=True)
+        try:                              # devolve a VRAM para o Whisper e o Ollama
+            run = None
+            import gc
+            import torch
+            gc.collect()
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+        _busy.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code: int, body: dict) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _run(self) -> dict | None:
+        return RUNS.get(self.path.removeprefix("/run/"))
+
+    def do_GET(self):
+        if self.path == "/health":
+            return self._send(200, {"engines": engines(), "hardware": HARDWARE})
+        state = self._run()
+        if not state:
+            return self._send(404, {"error": "not_found"})
+        self._send(200, {k: v for k, v in state.items() if k != "cancel"})
+
+    def do_POST(self):
+        if self.path != "/run":
+            return self._send(404, {"error": "not_found"})
+        try:
+            d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)))
+            engine, side = d["engine"], int(d.get("side") or 0)
+            src, dst = inside_edits(d["src"]), inside_edits(d["dst"])
+        except (ValueError, KeyError, TypeError):
+            return self._send(400, {"error": "bad_request"})
+        if engine not in engines() or not src or not dst or not Path(src).is_file():
+            return self._send(400, {"error": "bad_request"})
+        if not _busy.acquire(blocking=False):
+            return self._send(409, {"error": "busy"})
+        run_id = uuid.uuid4().hex
+        RUNS.clear()                     # um por vez: só o atual interessa
+        RUNS[run_id] = {"status": "running", "progress": 0.0, "error": "", "cancel": False}
+        threading.Thread(target=work, args=(run_id, engine, src, dst, side), daemon=True).start()
+        self._send(202, {"id": run_id})
+
+    def do_DELETE(self):
+        state = self._run()
+        if not state:
+            return self._send(404, {"error": "not_found"})
+        state["cancel"] = True
+        self._send(200, {"ok": True})
+
+    def log_message(self, *args):        # a consulta de progresso encheria o log
+        pass
+
+
+HARDWARE: dict = {"nvidia": False, "name": "", "vram_gb": 0}
+
+if __name__ == "__main__":
+    HARDWARE.update(hardware())
+    print(f"Upscaler em :{PORT} ({HARDWARE['name'] or 'CPU'})", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

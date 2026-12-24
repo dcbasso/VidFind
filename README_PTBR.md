@@ -48,6 +48,9 @@ Os presets NVIDIA ativam o `docker-compose.gpu.yml` via `COMPOSE_FILE` e exigem 
 
 ## Primeira vez (instalação)
 
+Jeito rápido (servidor com Docker): `scripts/install.sh` cria o `.env`, escolhe o perfil de hardware, sobe tudo e
+baixa os modelos. Guia: [docs/INSTALL.md](docs/INSTALL.md) (em inglês). Abaixo, o passo a passo manual.
+
 ### 2. Suba os serviços base
 
 ```bash

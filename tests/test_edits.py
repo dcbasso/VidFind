@@ -99,9 +99,9 @@ def env(tmp_path, monkeypatch):
     import shared.db as db_mod
     import shared.ai as ai_mod
     import shared.rag as rag_mod
-    import ai_routes, ask_routes, skill_routes, recipe_routes, edit_routes
+    import ai_routes, ask_routes, skill_routes, recipe_routes, upscale_routes, edit_routes
     import app as web_app_mod
-    for m in (db_mod, ai_mod, rag_mod, ai_routes, ask_routes, skill_routes, recipe_routes, edit_routes, web_app_mod):
+    for m in (db_mod, ai_mod, rag_mod, ai_routes, ask_routes, skill_routes, recipe_routes, upscale_routes, edit_routes, web_app_mod):
         importlib.reload(m)
     web_app_mod.app.config["TESTING"] = True
     db_mod.create_user(email="root@x.com", name="Root", password="secretpassword", role="admin")
@@ -467,3 +467,28 @@ def test_suggest_with_nothing_usable(env, monkeypatch, reply, status):
     _fake_model(monkeypatch, er, reply, reply)
     r = _client(app_, "ana@x.com").post("/api/edits/suggest", json={"video_id": vid["id"], "instruction": "x"})
     assert r.status_code == status
+
+
+def test_upscale_settings_and_manual_plan(env):
+    app_, db_mod, er, vid, root = env
+    db_mod.upsert_video(raw_path=str(root / "a.mp4"), play_path=str(root / "a.mp4"), folder=".", name="a",
+                        duration=60.0, width=1280, height=720)
+    ana, boss = _client(app_, "ana@x.com"), _client(app_, "root@x.com")
+    st = ana.get("/api/upscaling").get_json()
+    assert st["default"] == "auto" and st["auto"]["real"] == "lanczos" and st["hardware"]["tested"] is False
+    assert ana.patch("/api/upscaling", json={"disabled": []}).status_code == 403
+    assert boss.patch("/api/upscaling", json={"default": "seedvr2"}).status_code == 409
+    assert boss.patch("/api/upscaling", json={"disabled": ["lanczos"]}).status_code == 400
+    assert boss.patch("/api/upscaling", json={"disabled": ["realcugan"]}).status_code == 200
+
+    post = lambda **kw: ana.post("/api/edits/manual", json={"video_path": str(root / "a.mp4"), **kw})
+    r = post(upscale={"height": 1080, "engine": "auto"})            # vídeo inteiro
+    assert r.status_code == 201
+    assert r.get_json()["edit"]["plan"]["ops"] == [{"op": "upscale", "engine": "lanczos", "height": 1080, "sharpen": False}]
+    cut = post(start=1, end=5, upscale={"height": 2160}).get_json()["edit"]["plan"]["ops"]
+    assert [o["op"] for o in cut] == ["cut", "upscale"]
+    assert post(upscale={"height": 1080, "engine": "seedvr2"}).get_json()["reason"] == "engine_unavailable"
+    db_mod.upsert_video(raw_path=str(root / "a.mp4"), play_path=str(root / "a.mp4"), folder=".", name="a",
+                        duration=60.0, width=1920, height=1080)
+    assert post(upscale={"height": 1080}).get_json()["reason"] == "upscale_not_needed"
+    assert post().status_code == 422                                # sem trecho e sem ampliar

@@ -4,6 +4,7 @@ venv
 __pycache__
 *.pyc
 .env
+.env.bak-*
 meili_data
 srt_data
 ollama_data

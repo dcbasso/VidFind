@@ -50,6 +50,7 @@ services:
       MEILI_KEY: "${MEILI_MASTER_KEY:-changeme123}"
       WHISPER_URL: http://whisper-worker:9000
       SRT_OUTPUT_PATH: /srt
+      UPSCALER_URL: http://upscaler:9100
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen2.5vl:7b}"
       OLLAMA_VISION_TEMPERATURE: "${OLLAMA_VISION_TEMPERATURE:-0.1}"
@@ -83,6 +84,7 @@ services:
       SECRET_KEY: "${SECRET_KEY:-change-me-in-production}"
       ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      UPSCALER_URL: http://upscaler:9100
       SEMANTIC_MIN_SCORE: "${SEMANTIC_MIN_SCORE:-0.72}"
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-}"
@@ -95,6 +97,26 @@ services:
       - "8080:8080"
     depends_on:
       - meilisearch
+
+  # Super-resolução por IA (Real-ESRGAN, Real-CUGAN). Opcional, porque a imagem com PyTorch é grande:
+  # ative com COMPOSE_PROFILES=upscaling no .env. Os modelos são baixados no primeiro uso. docs/UPSCALING.md.
+  upscaler:
+    profiles: [upscaling]
+    build:
+      context: .
+      dockerfile: upscaler/Dockerfile
+    container_name: ad-search-upscaler
+    restart: unless-stopped
+    environment:
+      VIDEOS_PATH: /videos
+      MODELS_PATH: /models
+      UPSCALE_TILE: "${UPSCALE_TILE:-512}"
+      UPSCALE_SEEDVR2_ARGS: "${UPSCALE_SEEDVR2_ARGS:-}"
+    volumes:
+      - "${VIDEOS_PATH}:/videos"
+      - upscale_models:/models
+    security_opt:
+      - no-new-privileges:true
 
   # Baixa vídeos de sites (yt-dlp) para RAW/ e os coloca na fila do indexer. Fica numa rede só dele:
   # uma URL enviada por usuário não alcança Meilisearch, Ollama nem Whisper. Veja docs/DOWNLOADER.md.
@@ -147,6 +169,7 @@ volumes:
   ollama_data:
   db_data:
   skill_spool:
+  upscale_models:
 
 networks:
   downloader_net:

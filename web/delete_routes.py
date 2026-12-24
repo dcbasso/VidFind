@@ -9,7 +9,7 @@ import requests
 from flask import Blueprint, current_app, jsonify, request
 
 from auth import load_current_user, login_required, scope_required
-from shared import video_delete
+from shared import thumbs, video_delete
 from shared.db import get_video_by_path
 
 bp = Blueprint("video_delete", __name__)
@@ -76,6 +76,7 @@ def delete_video():
     except requests.RequestException:
         current_app.logger.exception("busca indisponível ao apagar o vídeo %s", video["id"])
         return jsonify({"error": "search_unavailable"}), 503
+    thumbs.remove(video["id"])
     if result["failed"]:
         current_app.logger.warning("vídeo %s apagado, mas sobraram arquivos: %s", video["id"], result["failed"])
     return jsonify({"ok": True, "failed_files": len(result["failed"])})

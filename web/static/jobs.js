@@ -1,0 +1,159 @@
+/* VidFind — painel lateral de jobs e número de job clicável. Depende de i18n.js.
+   Qualquer elemento com data-job="<id>" abre o painel naquele job. */
+(function () {
+  const t = (k, v) => VFI18N.t(k, v);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const ACTIVE = ["running", "queued", "paused", "canceling"];
+
+  const CSS = `
+    .vfj-link { background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+      color: var(--color-accent); text-decoration: underline; }
+    .vfj-tab { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 90; writing-mode: vertical-rl;
+      background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-divider); border-right: 0;
+      border-radius: 8px 0 0 8px; padding: 10px 5px; font: 600 12px var(--font-body, sans-serif); cursor: pointer; }
+    .vfj-tab b { color: var(--color-accent); }
+    .vfj-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 100vw); z-index: 95; overflow-y: auto;
+      background: var(--color-surface); color: var(--color-text); border-left: 1px solid var(--color-divider);
+      box-shadow: -8px 0 24px rgba(0,0,0,.35); padding: 14px; font-size: 13px; line-height: 1.45; }
+    .vfj-panel[hidden], .vfj-tab[hidden] { display: none; }
+    .vfj-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .vfj-item { border: 1px solid var(--color-divider); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .vfj-item.sel { border-color: var(--color-accent); }
+    .vfj-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .vfj-item a { color: var(--color-accent); overflow-wrap: anywhere; }
+    .vfj-muted { opacity: .7; font-size: 12px; }
+    .vfj-bar { height: 5px; border-radius: 999px; background: var(--color-divider); overflow: hidden; margin: 5px 0; }
+    .vfj-bar i { display: block; height: 100%; background: var(--color-accent); }
+    .vfj-btn { background: none; color: inherit; border: 1px solid var(--color-divider); border-radius: 6px;
+      padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+    .vfj-err { color: var(--color-err, #f87171); font-size: 12px; overflow-wrap: anywhere; }`;
+
+  let tab, panel, jobs = [], selected = null, extra = null, timer = null;
+  const expanded = new Set();
+
+  const link = (id, text) => `<button type="button" class="vfj-link" data-job="${Number(id)}">${esc(text || "#" + id)}</button>`;
+  // escreve o texto num elemento, transformando cada "#123" em número clicável
+  function message(el, text) { el.innerHTML = esc(text).replace(/#(\d+)/g, (m, id) => link(id)); }
+
+  async function getJSON(url) {
+    try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch (e) { return null; }
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    if (!document.hidden) {
+      const data = await getJSON("/api/jobs?limit=30");
+      if (data) {
+        jobs = data.jobs || [];
+        // job antigo, fora da lista recente: busca só ele
+        extra = null;
+        if (selected && !jobs.some((j) => j.id === selected)) {
+          const one = await getJSON("/api/jobs/" + selected);
+          extra = one && one.job;
+        }
+        render();
+      }
+    }
+    timer = setTimeout(refresh, panel.hidden ? 15000 : 3000);
+  }
+
+  function actions(j) {
+    const b = (act, key) => `<button type="button" class="vfj-btn" data-act="${act}" data-id="${j.id}">${esc(t(key))}</button>`;
+    return [["queued", "running"].includes(j.status) ? b("pause", "q.pause") : "",
+      j.status === "paused" ? b("resume", "q.resume") : "",
+      ["failed", "canceled"].includes(j.status) ? b("retry", "q.retry") : "",
+      ["queued", "running", "paused"].includes(j.status) ? b("cancel", "q.cancel") : ""].join("");
+  }
+
+  function item(j) {
+    const pct = Math.round(j.progress_pct || 0);
+    const open = expanded.has(j.id);
+    const steps = open ? (j.steps || []).map((s) => `<div class="vfj-row vfj-muted"><span>${esc(VFI18N.stepLabel(s))}</span>
+      <span>${esc(s.status === "failed" ? t("job.stepFailed") : Math.round(s.progress_pct || 0) + "%")}</span></div>`).join("") : "";
+    const name = j.play_path ? `<a href="/video?path=${encodeURIComponent(j.play_path)}">${esc(j.video_name)}</a>` : esc(j.video_name);
+    return `<div class="vfj-item${j.id === selected ? " sel" : ""}" data-item="${j.id}">
+      <div class="vfj-row"><b>#${j.id}</b><span class="vfj-muted">${esc(t("job.st." + j.status))} · ${pct}%</span></div>
+      <div>${name}</div>
+      ${j.current_step ? `<div class="vfj-muted">${esc(VFI18N.stepLabel({ label: j.current_step }))}</div>` : ""}
+      <div class="vfj-bar"><i style="width:${pct}%"></i></div>
+      ${j.error_message ? `<div class="vfj-err">${esc(j.error_message)}</div>` : ""}
+      ${steps}
+      <div class="vfj-row" style="justify-content:flex-start;margin-top:6px">
+        <button type="button" class="vfj-btn" data-act="steps" data-id="${j.id}">${esc(t(open ? "jobs.hideSteps" : "jobs.steps"))}</button>${actions(j)}
+      </div>
+    </div>`;
+  }
+
+  function render() {
+    const active = jobs.filter((j) => ACTIVE.includes(j.status)).length;
+    tab.innerHTML = `${esc(t("jobs.tab"))}${active ? ` <b>${active}</b>` : ""}`;
+    tab.setAttribute("aria-label", t("jobs.title"));
+    if (panel.hidden) return;
+    const list = extra ? [extra, ...jobs] : jobs;
+    const top = panel.scrollTop;
+    panel.innerHTML = `<div class="vfj-head"><b>${esc(t("jobs.title"))}</b>
+        <button type="button" class="vfj-btn" data-act="close">${esc(t("jobs.close"))}</button></div>
+      ${list.length ? list.map(item).join("") : `<div class="vfj-muted">${esc(t("q.none"))}</div>`}`;
+    panel.scrollTop = top;
+  }
+
+  function show(visible) {
+    panel.hidden = !visible;
+    tab.hidden = visible;
+    render();
+    refresh();
+  }
+
+  async function open(id) {
+    selected = id ? Number(id) : null;
+    if (selected) expanded.add(selected);
+    panel.hidden = false;
+    tab.hidden = true;
+    render();
+    await refresh();
+    const el = selected && panel.querySelector(`[data-item="${selected}"]`);
+    if (el) el.scrollIntoView({ block: "nearest" });
+  }
+
+  async function act(name, id) {
+    if (name === "close") return show(false);
+    if (name === "steps") { expanded.has(id) ? expanded.delete(id) : expanded.add(id); return render(); }
+    if (name === "cancel" && !confirm(t("jobs.confirmCancel", { id }))) return;
+    const r = await fetch(`/api/jobs/${id}/${name}`, { method: "POST" }).catch(() => null);
+    if (!r || !r.ok) alert(t("q.updateError"));
+    refresh();
+  }
+
+  function start() {
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    document.head.appendChild(style);
+    tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "vfj-tab";
+    panel = document.createElement("aside");
+    panel.className = "vfj-panel";
+    panel.hidden = true;
+    document.body.append(tab, panel);
+    tab.addEventListener("click", () => show(true));
+    panel.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-act]");
+      if (b) act(b.dataset.act, Number(b.dataset.id));
+    });
+    // na fase de captura: o número pode estar dentro de um cartão que também é clicável
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-job]");
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      open(b.dataset.job);
+    }, true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !panel.hidden) show(false); });
+    VFI18N.onChange(render);
+    render();
+    refresh();
+  }
+
+  window.VFJobs = { open, link, message };
+  document.addEventListener("DOMContentLoaded", start);
+})();

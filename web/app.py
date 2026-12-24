@@ -86,6 +86,8 @@ from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
+from video_routes import bp as video_bp
+from upscale_routes import bp as upscaling_bp
 from shared import tags
 
 app = Flask(__name__)
@@ -100,7 +102,7 @@ SRT_PATH    = os.environ.get("SRT_PATH", "/srt")
 INDEX_NAME   = "videos"
 SCENES_INDEX = "video_scenes"
 
-VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
 DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB
 
 HEADERS = {
@@ -121,6 +123,8 @@ app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
+app.register_blueprint(video_bp)
+app.register_blueprint(upscaling_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
 

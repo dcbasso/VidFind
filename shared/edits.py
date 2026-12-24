@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import re
 
+from shared import conversion, upscaling
+
 MAX_SEGMENTS = 30
 MIN_SEGMENT = 0.5          # segundos
 MAX_SUMMARY = 400
@@ -27,6 +29,10 @@ OPS = {
                 'ou "pad" (barras pretas).',
     "burn_subtitles": "Grava a legenda do vídeo na imagem (usa a transcrição já existente). Sem parâmetros.",
 }
+
+# Só a pessoa pede (não vai no prompt do planejador): ampliar a resolução.
+MANUAL_OPS = ("upscale", "output")          # e escolher codec, qualidade e áudio do arquivo gerado
+OUTPUT_KEYS = ("codec", "quality", "crf", "speed", "fps", "audio_kbps", "device")
 
 
 class EditError(ValueError):
@@ -97,7 +103,7 @@ def validate_plan(raw, duration: float) -> dict:
         if not isinstance(o, dict):
             raise EditError("plan_invalid")
         name = o.get("op")
-        if name not in OPS:
+        if name not in OPS and name not in MANUAL_OPS:
             raise EditError("op_unknown")          # qualquer coisa fora do catálogo é recusada
         if name in seen:
             raise EditError("op_repeated")
@@ -124,6 +130,17 @@ def validate_plan(raw, duration: float) -> dict:
             if mode not in ("crop", "pad"):
                 raise EditError("param_invalid")
             ops.append({"op": name, "mode": mode})
+        elif name == "upscale":
+            height, engine = o.get("height"), o.get("engine")
+            if isinstance(height, bool) or height not in upscaling.HEIGHTS or engine not in upscaling.ENGINES:
+                raise EditError("param_invalid")
+            ops.append({"op": name, "engine": engine, "height": int(height), "sharpen": o.get("sharpen") is True})
+        elif name == "output":
+            try:
+                spec = conversion.clean_spec({**{k: o[k] for k in OUTPUT_KEYS if k in o}, "height": 0})
+            except conversion.ConversionError:
+                raise EditError("param_invalid")
+            ops.append({"op": name, **{k: spec[k] for k in OUTPUT_KEYS}})
         else:
             ops.append({"op": name})
     summary = raw.get("summary")
@@ -243,8 +260,11 @@ def cues_to_srt(cues: list[dict]) -> str:
 
 
 def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_audio: bool,
-                 vertical: str | None = None, srt_path: str | None = None) -> list[str]:
-    """Comando ffmpeg único: trim+concat dos trechos, depois vertical, depois legenda. Tudo montado aqui."""
+                 vertical: str | None = None, srt_path: str | None = None,
+                 upscale: dict | None = None, prepare: bool = False, output: dict | None = None,
+                 device: str = "cpu", src_fps: float | None = None) -> list[str]:
+    """Comando ffmpeg único: trim+concat dos trechos, depois vertical, depois legenda. Tudo montado aqui.
+    `prepare`: entrada para a IA — só corta e recorta, sem redimensionar (ela amplia depois)."""
     if not segments:
         raise EditError("nothing_left")
     g = []
@@ -255,13 +275,38 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
     ins = "".join(f"[v{i}]" + (f"[a{i}]" if has_audio else "") for i in range(len(segments)))
     g.append(f"{ins}concat=n={len(segments)}:v=1:a={1 if has_audio else 0}[vc]" + ("[ac]" if has_audio else ""))
     cur = "vc"
-    if vertical == "crop":
-        g.append(f"[{cur}]crop=w=min(iw\\,ih*9/16):h=ih,scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1[vv]")
+    side = upscale["height"] if upscale else None
+    # vertical + ampliar: recorta e redimensiona uma vez só, direto para o tamanho pedido
+    out_w, out_h = (side, side * 16 // 9) if side else (OUT_W, OUT_H)
+    if upscale or prepare:
+        # DVD e gravação antiga: desentrelaça o que vier marcado e deixa o pixel quadrado. A IA lê quadros
+        # crus, que não levam o formato do pixel: sem isto a imagem sairia esticada.
+        g.append(f"[{cur}]bwdif=mode=send_frame:deint=interlaced,"
+                 "scale=w=trunc(iw*sar/2)*2:h=ih:flags=lanczos,setsar=1[sq]")
+        cur = "sq"
+    if vertical == "crop" and prepare:
+        g.append(f"[{cur}]crop=w=trunc(min(iw\\,ih*9/16)/2)*2:h=trunc(ih/2)*2,setsar=1[vv]")
         cur = "vv"
-    elif vertical == "pad":
-        g.append(f"[{cur}]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=decrease,"
-                 f"pad={OUT_W}:{OUT_H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[vv]")
+    elif vertical == "crop":
+        g.append(f"[{cur}]crop=w=min(iw\\,ih*9/16):h=ih,scale={out_w}:{out_h}:flags=lanczos,setsar=1[vv]")
         cur = "vv"
+    elif vertical == "pad" and not prepare:
+        g.append(f"[{cur}]scale={out_w}:{out_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                 f"pad={out_w}:{out_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[vv]")
+        cur = "vv"
+    elif side:
+        g.append(f"[{cur}]scale=w='if(gte(iw,ih),-2,{side})':h='if(gte(iw,ih),{side},-2)':flags=lanczos,setsar=1[vu]")
+        cur = "vu"
+    if upscale and upscale.get("sharpen"):
+        g.append(f"[{cur}]unsharp=5:5:0.6:5:5:0.0[vn]")      # antes da legenda, para não realçar o texto
+        cur = "vn"
+    # sem escolha da pessoa: ampliação sai em qualidade alta e áudio melhor
+    spec = output or {**conversion.DEFAULT_SPEC, "quality": "high" if upscale else "balanced",
+                      "audio_kbps": 256 if upscale else 128}
+    eff = conversion.effective({**spec, "height": 0}, None, src_fps)
+    if eff["fps"] and not prepare:
+        g.append(f"[{cur}]fps={eff['fps']}[vf]")
+        cur = "vf"
     if srt_path:
         if not re.fullmatch(r"[A-Za-z0-9_./-]+", srt_path):      # caminho que o próprio worker gera; nada de aspas/dois-pontos
             raise EditError("srt_path_unsafe")
@@ -270,8 +315,11 @@ def build_ffmpeg(src: str, dst: str, segments: list[tuple[float, float]], has_au
         g.append(f"[{cur}]subtitles=filename={srt_path}:force_style='FontSize={size},Outline=1,MarginV=40'[vs]")
         cur = "vs"
     cmd = ["ffmpeg", "-y", "-i", src, "-filter_complex", ";".join(g), "-map", f"[{cur}]"]
+    if prepare:      # intermediário: áudio sem perdas, para só comprimir uma vez, no arquivo final
+        audio, video = ["alac"], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10"]
+    else:
+        audio, video = ["aac", "-b:a", f"{eff['audio_kbps']}k"], conversion.video_args(eff, device)
     if has_audio:
-        cmd += ["-map", "[ac]", "-c:a", "aac", "-b:a", "128k"]
-    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "22", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
+        cmd += ["-map", "[ac]", "-c:a", *audio]
+    cmd += [*video, "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", dst]
     return cmd

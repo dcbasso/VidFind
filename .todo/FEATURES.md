@@ -272,10 +272,20 @@ Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op des
 Hoje a conversão nunca aumenta a resolução; só o corte vertical amplia (de um original 1080p, recorta
 608×1080 e estica para 1080×1920 com Lanczos).
 
-- [ ] **Simples** (ffmpeg, Lanczos + nitidez leve opcional; CPU ou GPU): opção explícita para gerar
-      uma versão maior que o original. Entrega a resolução pedida, mas não cria detalhe
-- [ ] **Com IA** (super-resolução, ex.: Real-ESRGAN ou um modelo específico de vídeo): primeiro só em
-      **cortes** (curtos), como job na fila, com o original intacto
+Vários motores, a pessoa escolhe; o que o servidor não roda aparece desativado com o motivo (`docs/UPSCALING.md`).
+
+- [x] Fase 1: catálogo de motores, detecção da placa, padrão global "Automático", tela no Admin e
+      **Lanczos** (cortes e vídeo inteiro, na aba Cortes)
+- [x] Fase 2: Real-ESRGAN (geral e anime) e Real-CUGAN, em CPU e NVIDIA (serviço `upscaler`)
+  - [ ] Validar na VM com os modelos reais: qualidade, tempo por minuto, VRAM e tremulação
+- [x] Script de instalação (`scripts/install.sh`) e guia (`docs/INSTALL.md`)
+  - [ ] Testar o script numa máquina limpa
+- [x] Fase 3: RTX Video Super Resolution (pacote proprietário, opcional) e SeedVR2 (opcional), escritos sem rodar em placa real
+- [ ] Validar na VM a imagem com os extras, o RTX VSR e o SeedVR2 em 12 GB
+- [ ] FlashVSR: ficou de fora (exige extensão de atenção compilada e, por fontes de terceiros, muito mais de 12 GB)
+      vez, depois de medidos na VM
+- [ ] Ampliar também pelos perfis de conversão (Downloader e Upload)
+- [ ] Para as fases 2 e 3:
   - [ ] Antes de escolher o modelo, comparar na VM (RTX 3060 12GB): qualidade, tempo por minuto de
         vídeo, VRAM, tremulação entre frames, rostos artificiais e licença
   - [ ] Prévia antes/depois de um trecho antes de processar tudo

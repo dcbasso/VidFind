@@ -98,3 +98,11 @@ def test_worker_refuses_unapproved_plan(world):
     idx.execute_job(claimed, None, None, "w1")
     assert db_mod.get_job_detail(job["id"])["status"] == "failed"
     assert not (root / ".edits").exists()
+
+
+def test_upscale_whole_video(world):
+    op = {"op": "upscale", "engine": "lanczos", "height": 1080, "sharpen": True}
+    e, job = _run(world, {"summary": "", "ops": [op]})
+    assert job["status"] == "completed", job.get("error_message")
+    dur, kinds = _probe(e["output_path"])
+    assert (kinds["video"]["width"], kinds["video"]["height"]) == (1920, 1080) and 11.5 < dur < 12.5

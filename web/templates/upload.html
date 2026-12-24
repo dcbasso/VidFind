@@ -7,6 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <style>
@@ -61,7 +62,7 @@
       <div class="dropzone" id="dropzone">
         <div style="font-size:15px;font-weight:500;margin-bottom:6px" data-i18n="up.drop"></div>
         <div class="muted" data-i18n="up.formats"></div>
-        <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,video/*" class="hidden">
+        <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,.mpg,.mpeg,.vob,.ts,.m2ts,.mts,.avi,video/*" class="hidden">
       </div>
 
       <div id="upload-progress-wrap" class="hidden" style="margin-top:16px">
@@ -381,6 +382,7 @@
         document.getElementById("step-options").classList.add("hidden");
         document.getElementById("step-done").classList.remove("hidden");
         showMsg(t("up.jobOk", { id: data.job.id }), false);
+        VFJobs.message(document.getElementById("msg-box"), t("up.jobOk", { id: data.job.id }));
       } catch (err) {
         showMsg(t("up.pipelineFail", { error: err.message }), true);
         btn.disabled = false;
