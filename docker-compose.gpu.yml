@@ -1,4 +1,4 @@
-# Overlay NVIDIA — adiciona GPU ao Whisper e ao Ollama.
+# Overlay NVIDIA — adiciona GPU ao Whisper, ao Ollama e à conversão de vídeo (indexer).
 #
 # Requisitos no host: driver NVIDIA + NVIDIA Container Toolkit (ver docs/GPU.md).
 # Ativação (no .env):  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
@@ -27,3 +27,15 @@ services:
 
   ollama:
     <<: *gpu
+
+  # Só para codificar vídeo (NVENC). O admin liga em Configurações Globais; sem isso, a conversão usa a CPU.
+  indexer:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video]

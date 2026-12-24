@@ -15,6 +15,8 @@ COPY web/ask_routes.py .
 COPY web/skill_routes.py .
 COPY web/recipe_routes.py .
 COPY web/edit_routes.py .
+COPY web/download_routes.py .
+COPY web/conversion_routes.py .
 COPY web/profile_routes.py .
 COPY web/openapi.py .
 COPY web/config.json .

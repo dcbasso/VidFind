@@ -9,7 +9,7 @@ Only the Docker layer changes. The VidFind code (`indexer`, `web`) is identical 
 | File | Role |
 |---|---|
 | `docker-compose.yml` | Base stack. Runs anywhere (CPU). |
-| `docker-compose.gpu.yml` | NVIDIA overlay: reserves the GPU for `whisper-worker` and `ollama` and uses the CUDA Whisper image. |
+| `docker-compose.gpu.yml` | NVIDIA overlay: reserves the GPU for `whisper-worker`, `ollama` and video conversion (`indexer`) and uses the CUDA Whisper image. |
 | `presets/*.env` | Model choices per hardware profile, appended to your `.env`. |
 
 The preset sets `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml`, so a plain `docker compose up -d` picks up the overlay. You don't need `-f` flags.
@@ -29,6 +29,22 @@ The rule behind the presets: **every model must fit entirely in VRAM.** If Ollam
 Measured on an RTX 3060 12GB: Whisper `medium` float16 uses about 2.1 GB.
 
 ## Host requirements
+
+On Debian 12/13 or Ubuntu 22.04+ (amd64), the script does steps 1 and 3 below and adds the NVENC library:
+
+```bash
+scripts/install-nvidia.sh --check   # only reports what is missing
+sudo scripts/install-nvidia.sh      # installs it, asking before each step
+```
+
+Run it on the machine that has the GPU and Docker. With GPU passthrough that is the VM, not the Proxmox host.
+It never replaces a working driver, and stops if apt wants to upgrade or remove packages to add the NVENC library.
+A new driver needs a reboot; run the script again afterwards. Setting up the Container Toolkit restarts Docker and its
+containers. On Debian it enables the `contrib` and `non-free` apt components, keeping a backup. It does not install Docker.
+
+Tested on Ubuntu 24.04 with a driver already present. The driver installation from scratch and Debian are not tested yet.
+
+To do it by hand:
 
 1. **NVIDIA driver.** On Ubuntu, use the server/compute variant:
    ```bash
@@ -82,6 +98,33 @@ docker exec ad-search-ollama ollama ps
 # live view while a video is processed
 watch -n1 nvidia-smi
 ```
+
+## Video conversion on the GPU (NVENC)
+
+Conversion uses the CPU by default. An admin can switch it in **Admin > Configurações Globais > Conversão de vídeo**. The
+option is only enabled if the `indexer` managed to encode a test clip when it started, and the page shows the reason if not.
+
+The server/headless driver does not include the encoding library. `sudo scripts/install-nvidia.sh` adds it, or install it
+by hand, then recreate the container:
+
+```bash
+sudo apt install -y libnvidia-encode-<version>-server    # same version as the driver
+sudo systemctl restart nvidia-cdi-refresh.service        # updates the list of libraries Docker passes to containers
+docker compose up -d --force-recreate indexer
+docker compose logs indexer | grep "GPU NVIDIA"          # expect: h264, h265
+```
+
+Measured on an RTX 3060 against an 8-core VM (two 5 s clips, balanced quality, `medium` speed, similar SSIM):
+
+| | Time, GPU vs CPU | File size, GPU vs CPU |
+|---|---|---|
+| H.264 | about the same | 24–80% larger |
+| H.265 | 5–7x faster | 34–87% larger |
+
+So the GPU pays off mostly for H.265, or to keep the CPU free. For the smallest file, use the CPU.
+
+If the GPU fails on a video, that conversion is redone on the CPU. Some datacenter GPUs have no NVENC.
+AMD (AMF/VAAPI) and Intel (Quick Sync/VAAPI) have similar encoders, but VidFind does not support them yet.
 
 ## Managing models (`scripts/models.sh`)
 

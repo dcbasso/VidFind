@@ -500,6 +500,15 @@
   const player = document.getElementById("video-player");
   const vp     = encodeURIComponent(videoPath);
 
+  // formato que o navegador não abre (ex.: H.265): avisa e oferece o download
+  player.addEventListener("error", () => {
+    if (!videoPath || !player.error || player.error.code !== 4 || document.getElementById("player-error")) return;
+    const box = document.createElement("div");
+    box.id = "player-error";
+    box.className = "state-msg";
+    box.innerHTML = `<p>${t("video.cannotPlay")} <a href="/api/video?path=${vp}&download=1">${t("video.downloadIt")}</a></p>`;
+    player.after(box);
+  });
   player.src = `/api/video?path=${vp}`;
 
   if (startSec > 0) {

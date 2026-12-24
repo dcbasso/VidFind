@@ -3,13 +3,12 @@
 
 import os
 import sys
-import re
+import hashlib
 import json
 import math
 import time
 import uuid
 import shutil
-import subprocess
 from pathlib import Path
 
 # Allow importing shared/ both in repo layout and in Docker (/app/shared)
@@ -47,6 +46,8 @@ from shared.db import (
     list_api_keys,
     revoke_api_key,
     get_all_settings,
+    list_video_files,
+    resolve_conversions,
     get_setting,
     set_setting,
     upsert_video,
@@ -63,14 +64,24 @@ from shared.db import (
     mark_upload_chunk,
     complete_upload_record,
 )
+from shared.conversion import CODEC_LABEL, DEVICES as CONVERSION_DEVICES, ConversionError, web_safe
+from shared.media import (
+    available_downscales as _available_downscales,
+    ensure_proxy_resolution as _ensure_proxy_resolution,
+    probe_video as _probe_video,
+    sanitize_filename as _sanitize_filename,
+    sanitize_rel_folder as _sanitize_rel_folder,
+)
 from auth import load_current_user, login_required, scope_required, admin_required
 from openapi import build_openapi_spec
 from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
 from profile_routes import bp as profile_bp
 from skill_routes import bp as skills_bp
+from conversion_routes import bp as conversion_bp
 from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
+from download_routes import bp as downloads_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -102,6 +113,8 @@ app.register_blueprint(profile_bp)
 app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)
+app.register_blueprint(downloads_bp)
+app.register_blueprint(conversion_bp)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -116,110 +129,6 @@ def _safe_resolve(base: str, user_path: str) -> Path:
     if str(full_p) != str(base_p) and not str(full_p).startswith(str(base_p) + "/"):
         abort(403)
     return full_p
-
-
-def _sanitize_rel_folder(folder: str) -> str:
-    parts = [p.strip() for p in re.split(r"[\\/]+", (folder or "").strip()) if p.strip()]
-    clean = []
-    for p in parts:
-        if p in (".", "..") or p.startswith("."):
-            continue
-        safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", p).strip()
-        if safe:
-            clean.append(safe)
-    return "/".join(clean)
-
-
-def _sanitize_filename(filename: str) -> str:
-    name = Path(filename or "video.mp4").name
-    safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", name).strip()
-    if not safe or safe.startswith("."):
-        safe = f"video_{uuid.uuid4().hex[:8]}.mp4"
-    return safe
-
-
-def _probe_video(video_file: Path) -> dict | None:
-    try:
-        proc = subprocess.run(
-            [
-                "ffprobe", "-v", "quiet", "-print_format", "json",
-                "-show_format", "-show_streams", str(video_file),
-            ],
-            capture_output=True, text=True, timeout=30,
-        )
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return None
-        probe = json.loads(proc.stdout)
-    except Exception:
-        return None
-
-    fmt = probe.get("format", {})
-    streams = probe.get("streams", [])
-    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
-    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
-
-    def _fps(stream):
-        raw = stream.get("avg_frame_rate") or stream.get("r_frame_rate")
-        if not raw or raw == "0/0":
-            return None
-        num, _, den = raw.partition("/")
-        try:
-            return round(float(num) / float(den), 2) if den and float(den) else float(num)
-        except (ValueError, ZeroDivisionError):
-            return None
-
-    result = {
-        "file_name":   video_file.name,
-        "size":        video_file.stat().st_size if video_file.exists() else None,
-        "duration":    float(fmt.get("duration")) if fmt.get("duration") else None,
-        "bit_rate":    int(fmt.get("bit_rate")) if fmt.get("bit_rate") else None,
-        "format_name": fmt.get("format_long_name"),
-        "video": None,
-        "audio": None,
-    }
-    if video_stream:
-        result["video"] = {
-            "codec":    video_stream.get("codec_long_name") or video_stream.get("codec_name"),
-            "width":    video_stream.get("width"),
-            "height":   video_stream.get("height"),
-            "fps":      _fps(video_stream),
-            "bit_rate": int(video_stream["bit_rate"]) if video_stream.get("bit_rate") else None,
-            "pix_fmt":  video_stream.get("pix_fmt"),
-        }
-    if audio_stream:
-        result["audio"] = {
-            "codec":       audio_stream.get("codec_long_name") or audio_stream.get("codec_name"),
-            "sample_rate": audio_stream.get("sample_rate"),
-            "channels":    audio_stream.get("channels"),
-            "bit_rate":    int(audio_stream["bit_rate"]) if audio_stream.get("bit_rate") else None,
-        }
-    return result
-
-
-def _available_downscales(height: int | None) -> list[str]:
-    """Return allowed conversion targets (never upscale; always allow 720p web proxy)."""
-    if not height:
-        return ["1080p", "720p"]
-    opts = []
-    if height >= 2160:
-        opts.append("4k")
-    if height >= 1080:
-        opts.append("1080p")
-    opts.append("720p")
-    return opts
-
-
-def _ensure_proxy_resolution(resolutions: list[str], height: int | None) -> list[str]:
-    """Guarantee at least one web-friendly proxy (720p or 1080p)."""
-    allowed = _available_downscales(height)
-    selected = [r for r in resolutions if r in allowed]
-    if not any(r in ("720p", "1080p") for r in selected):
-        default_proxy = get_setting("default_proxy_resolution", "720p")
-        if default_proxy in allowed:
-            selected.append(default_proxy)
-        else:
-            selected.append("720p")
-    return selected
 
 
 def _fetch_segments(video_path: str, lang: str | None = None):
@@ -505,15 +414,31 @@ def api_keys_revoke(key_id: int):
     return jsonify({"ok": True})
 
 
+def _gpu_status() -> dict:
+    """Resultado do teste de codificação feito pelo worker; vazio até ele iniciar pela primeira vez."""
+    try:
+        st = json.loads(get_setting("conversion_gpu", "") or "{}")
+    except ValueError:
+        st = {}
+    return {"tested": bool(st), "available": bool(st.get("available")), "codecs": st.get("codecs") or [], "reason": st.get("reason") or ""}
+
+
 @app.route("/api/settings", methods=["GET", "PATCH"])
 @login_required
 def settings_endpoint():
     if request.method == "GET":
-        return jsonify({"settings": get_all_settings()})
+        return jsonify({"settings": get_all_settings(), "conversion_gpu": _gpu_status()})
     me = load_current_user()
     if me["role"] != "admin":
         return jsonify({"error": "admin_required"}), 403
     data = request.get_json(silent=True) or {}
+    if "conversion_device" in data:
+        if data["conversion_device"] not in CONVERSION_DEVICES:
+            return jsonify({"error": "conversion_device_invalid"}), 400
+        # manter "nvidia" já salvo não é erro: se a GPU sumiu, o worker usa a CPU
+        if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
+            return jsonify({"error": "gpu_unavailable"}), 409
+        set_setting("conversion_device", data["conversion_device"])
     if "default_timebox_interval" in data:
         val = max(2, min(10, int(data["default_timebox_interval"])))
         set_setting("default_timebox_interval", str(val))
@@ -1106,7 +1031,18 @@ def resolutions():
     video_path = request.args.get("video_path", "").strip()
     if not video_path:
         abort(400)
-    return jsonify({"variants": _resolution_variants(video_path)})
+    # o player pode estar usando uma conversão; as pastas espelhadas partem sempre do RAW
+    known = get_video_by_path(video_path)
+    variants = _resolution_variants(known["raw_path"] if known else video_path)
+    seen = {v["path"] for v in variants}
+    for f in list_video_files(known["id"]) if known else []:
+        if f["path"] in seen or not Path(f["path"]).is_file():
+            continue
+        height = f" {f['height']}p" if f["height"] else ""
+        variants.append({"token": f"file-{hashlib.sha1(f['path'].encode()).hexdigest()[:10]}",
+                         "label": f"{f['label']} · {CODEC_LABEL.get(f['codec'], f['codec'])}{height}",
+                         "path": f["path"], "size": f["size_bytes"]})
+    return jsonify({"variants": variants})
 
 
 @app.route("/api/scenes")
@@ -1304,6 +1240,7 @@ def upload_complete(upload_id: str):
         return jsonify({
             "video": video,
             "probe": probe,
+            "web_safe": web_safe(rec["raw_path"], ((probe or {}).get("video") or {}).get("codec")),
             "available_resolutions": _available_downscales(h),
         })
 
@@ -1348,6 +1285,7 @@ def upload_complete(upload_id: str):
     return jsonify({
         "video": video,
         "probe": probe,
+        "web_safe": web_safe(str(dest_file), vinfo.get("codec")),
         "available_resolutions": _available_downscales(height),
         "default_proxy": get_setting("default_proxy_resolution", "720p"),
     })
@@ -1414,6 +1352,10 @@ def inbox_import():
     req_resolutions = data.get("resolutions") or []
     gen_subs = bool(data.get("generate_subtitles", True))
     gen_scenes = bool(data.get("generate_scenes", True))
+    try:
+        conversions = resolve_conversions(data["profile_ids"], me["id"]) if "profile_ids" in data else None
+    except ConversionError as e:
+        return jsonify({"error": str(e)}), 400
 
     created_jobs = []
     errors = []
@@ -1437,7 +1379,7 @@ def inbox_import():
             probe = _probe_video(dest_file)
             vinfo = (probe.get("video") or {}) if probe else {}
             height = vinfo.get("height")
-            final_res = _ensure_proxy_resolution(req_resolutions, height)
+            final_res = _ensure_proxy_resolution(req_resolutions, height) if conversions is None else []
 
             folder_display = f"RAW/{sub_parent}" if sub_parent else "RAW"
             video = upsert_video(
@@ -1460,6 +1402,7 @@ def inbox_import():
                 "generate_scenes": gen_scenes,
                 "timebox_interval": interval,
                 "resolutions": final_res,
+                "conversions": conversions or [],
             }
             job = create_job(
                 video_id=video["id"],
@@ -1505,7 +1448,12 @@ def jobs_collection():
     priority = max(1, min(10, int(data.get("priority") or 5)))
     req_resolutions = data.get("resolutions") or []
     enforce_proxy = bool(data.get("enforce_proxy", True))
-    final_res = (
+    try:
+        conversions = resolve_conversions(data["profile_ids"], me["id"]) if "profile_ids" in data else None
+    except ConversionError as e:
+        return jsonify({"error": str(e)}), 400
+    # com `profile_ids` vale só o que foi escolhido (lista vazia = guardar só o original)
+    final_res = [] if conversions is not None else (
         _ensure_proxy_resolution(req_resolutions, video.get("height"))
         if enforce_proxy
         else [r for r in req_resolutions if r in _available_downscales(video.get("height"))]
@@ -1518,6 +1466,7 @@ def jobs_collection():
         "generate_scenes": bool(data.get("generate_scenes", True)),
         "timebox_interval": interval,
         "resolutions": final_res,
+        "conversions": conversions or [],
     }
     job = create_job(
         video_id=video["id"],

@@ -36,6 +36,8 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
+from shared import conversion
+from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
     LANG_LABELS,
@@ -49,6 +51,9 @@ from shared.db import (
     update_step,
     finalize_job,
     update_video_play_path,
+    register_video_file,
+    list_video_files,
+    video_indexing_started,
     upsert_video,
     create_job,
     get_video_by_path,
@@ -92,6 +97,8 @@ INDEX_RETRY_BACKOFF_S  = float(os.environ.get("INDEX_RETRY_BACKOFF", "5"))
 SCENES_FLUSH_EVERY     = max(1, int(os.environ.get("SCENES_FLUSH_EVERY", "10")))
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf"}
+
+NVIDIA: dict = {"available": False, "codecs": []}      # preenchido pelo teste na partida
 
 RES_HEIGHTS = {
     "720p": 720,
@@ -480,73 +487,118 @@ def _target_transcode_path(raw_path: str, res_token: str) -> Path:
 
 
 def run_transcode_step(job: dict, step: dict, res_token: str, worker_id: str) -> str:
-    raw_path = job["raw_path"]
-    duration = job.get("duration") or get_video_duration(raw_path) or 0.0
-    target_h = RES_HEIGHTS.get(res_token, 720)
-    out_path = _target_transcode_path(raw_path, res_token)
-    tmp_path = out_path.with_suffix(".tmp.mp4")
+    """API antiga (`resolutions`): H.264 fixo em 4k/1080p/720p."""
+    spec = {**conversion.DEFAULT_SPEC, "height": RES_HEIGHTS.get(res_token, 720)}
+    out_path = _target_transcode_path(job["raw_path"], res_token)
+    return _convert(job, step, conversion.effective(spec, None, None), out_path, res_token, worker_id)
 
-    if out_path.exists() and out_path.stat().st_size > 0:
-        update_step(step["id"], status="completed", progress_pct=100.0)
-        return str(out_path)
 
-    cmd = [
-        "ffmpeg", "-y", "-i", raw_path,
-        "-vf", f"scale=-2:'min({target_h},ih)'",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "22",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k",
-        "-movflags", "+faststart",
-        "-progress", "pipe:1", "-nostats",
-        str(tmp_path),
-    ]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    last_update = 0.0
+def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str | None:
+    """Um perfil de conversão = uma etapa. A configuração vem da cópia guardada no job."""
+    items = job["options"]["conversions"]
+    item, raw_path = items[index], job["raw_path"]
+    info = (probe_video(Path(raw_path)) or {}).get("video") or {}
+    effs = [conversion.effective(c["spec"], info.get("height"), info.get("fps")) for c in items[: index + 1]]
+    eff = effs[-1]
+    if eff in effs[:-1]:      # ex.: 1080p e 4K de um original em 720p dariam o mesmo arquivo
+        update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "duplicate"})
+        return None
+    token = item["spec"].get("token")
+    if token and (token == "720p" or eff["height"] == item["spec"]["height"]):
+        out_path = _target_transcode_path(raw_path, token)
+    else:
+        folder = _target_transcode_path(raw_path, "CONVERTED").parent
+        out_path = folder / conversion.output_name(Path(raw_path).stem, job["video_id"], item["name"], eff)
+    return _convert(job, step, eff, out_path, item["name"], worker_id)
 
-    try:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            now = time.monotonic()
-            if now - last_update >= 1.5:
-                check_interrupt(job["id"])
-                update_heartbeat(job["id"], worker_id)
-                last_update = now
-            line = line.strip()
-            if line.startswith("out_time_us=") and duration > 0:
-                try:
-                    us = int(line.split("=", 1)[1])
-                    pct = min(99.0, max(0.0, (us / 1_000_000.0) / duration * 100.0))
-                    update_step(step["id"], progress_pct=pct)
-                except ValueError:
-                    pass
-        rc = proc.wait()
-        if rc != 0 or not tmp_path.exists():
-            raise RuntimeError(f"ffmpeg falhou na conversão {res_token} (rc={rc})")
-        os.replace(tmp_path, out_path)
-    except JobInterrupted:
-        proc.terminate()
+
+def detect_nvidia() -> None:
+    NVIDIA.clear()
+    NVIDIA.update(conversion.test_nvidia())
+    set_setting("conversion_gpu", json.dumps(NVIDIA))
+    print("🎞️  Conversão por GPU NVIDIA: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
+
+
+def _convert(job: dict, step: dict, eff: dict, out_path: Path, label: str, worker_id: str) -> str:
+    done = {}
+    if not (out_path.exists() and out_path.stat().st_size > 0):
+        tmp_path = out_path.with_suffix(".tmp.mp4")
+        use_gpu = get_setting("conversion_device", "cpu") == "nvidia" and eff["codec"] in NVIDIA["codecs"]
+
+        def encode(device: str) -> None:
+            _run_ffmpeg(job, step, conversion.build_command(job["raw_path"], str(tmp_path), eff, device), label, worker_id)
+
         try:
-            proc.wait(timeout=10)
-        except Exception:
-            proc.kill()
-        if tmp_path.exists():
+            done = {"device": "nvidia" if use_gpu else "cpu"}
+            try:
+                encode(done["device"])
+            except RuntimeError as exc:
+                if not use_gpu:
+                    raise
+                print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+                done = {"device": "cpu", "gpu_error": str(exc)[-300:]}
+                encode("cpu")
+            os.replace(tmp_path, out_path)
+        finally:
             tmp_path.unlink(missing_ok=True)
-        raise
-    except Exception:
-        proc.kill()
-        if tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
-        raise
-
-    # Update playable proxy path if this is a web-friendly resolution
-    if res_token in ("720p", "1080p"):
-        cur_play = job.get("play_path") or raw_path
-        if cur_play == raw_path or (res_token == "1080p" and "_720p" in cur_play):
-            update_video_play_path(job["video_id"], str(out_path))
-            job["play_path"] = str(out_path)
-
-    update_step(step["id"], status="completed", progress_pct=100.0)
+    height = ((probe_video(out_path) or {}).get("video") or {}).get("height") or eff["height"] or None
+    register_video_file(job["video_id"], str(out_path), label, eff["codec"], height, out_path.stat().st_size)
+    if eff["codec"] == "h264":
+        _use_in_player(job, str(out_path), height or 0)
+    update_step(step["id"], status="completed", progress_pct=100.0, checkpoint=done or None)
     return str(out_path)
+
+
+def _run_ffmpeg(job: dict, step: dict, cmd: list[str], label: str, worker_id: str) -> None:
+    duration = job.get("duration") or get_video_duration(job["raw_path"]) or 0.0
+    last_update = 0.0
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True)
+        try:
+            for line in proc.stdout:
+                now = time.monotonic()
+                if now - last_update >= 1.5:
+                    check_interrupt(job["id"])
+                    update_heartbeat(job["id"], worker_id)
+                    last_update = now
+                if line.startswith("out_time_us=") and duration > 0:
+                    try:
+                        pct = int(line.split("=", 1)[1]) / 1_000_000 / duration * 100
+                    except ValueError:      # "N/A" no começo
+                        continue
+                    update_step(step["id"], progress_pct=min(99.0, max(0.0, pct)))
+            rc = proc.wait()
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+        if rc != 0:
+            err.seek(0)
+            tail = err.read().decode(errors="replace").strip()[-300:]
+            raise RuntimeError(f"ffmpeg falhou na conversão {label} (rc={rc}): {tail}")
+
+
+def _use_in_player(job: dict, path: str, height: int) -> None:
+    """Troca o arquivo do player por uma versão H.264 leve (até 1080p), só antes da primeira indexação."""
+    raw_path = job["raw_path"]
+    current = job.get("play_path") or raw_path
+    if current == path or video_indexing_started(job["video_id"]):
+        return
+    if current == raw_path:
+        info = (probe_video(Path(raw_path)) or {}).get("video") or {}
+        light = height <= 1080 and (height >= 720 or height >= (info.get("height") or 0))
+        if not light and conversion.web_safe(raw_path, info.get("codec")):
+            return
+    else:
+        cur_height = next((f["height"] or 0 for f in list_video_files(job["video_id"]) if f["path"] == current), 0)
+        if not cur_height < height <= 1080:
+            return
+    update_video_play_path(job["video_id"], path)
+    job["play_path"] = path
 
 
 # ── Edição por plano aprovado ────────────────────────────────────────────────
@@ -1062,6 +1114,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
     job_id = job["id"]
     print(f"\n🎬 Executando job #{job_id} — {job['video_name']} (prioridade {job['priority']})", flush=True)
 
+    failures: list[str] = []
     try:
         for step in job["steps"]:
             if step["status"] in ("completed", "skipped"):
@@ -1074,8 +1127,20 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
             kind, _, arg = stype.partition(":")
             print(f"   ▶ Etapa: {step['label']} ({stype})", flush=True)
 
-            if kind == "transcode":
-                run_transcode_step(job, step, arg, worker_id)
+            if kind in ("transcode", "convert"):
+                try:
+                    if kind == "convert":
+                        run_convert_step(job, step, int(arg), worker_id)
+                    else:
+                        run_transcode_step(job, step, arg, worker_id)
+                except JobInterrupted:
+                    raise
+                except Exception as exc:      # uma conversão com erro não impede as outras nem a indexação
+                    print(f"⚠️  {step['label']}: {exc}", flush=True)
+                    update_step(step["id"], status="failed", error_message=str(exc))
+                    step["status"] = "failed"
+                    failures.append(str(exc))
+                    continue
             elif kind == "subtitle":
                 run_subtitle_step(job, step, arg, sub_index, worker_id)
             elif kind == "translate_sub":
@@ -1090,6 +1155,10 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
                 update_step(step["id"], status="skipped", progress_pct=100.0)
             step["status"] = "completed"
 
+        if failures:
+            finalize_job(job_id, "failed", error_message=" | ".join(failures)[:1000])
+            print(f"⚠️  Job #{job_id}: {len(failures)} conversão(ões) falharam; o resto foi concluído.", flush=True)
+            return
         finalize_job(job_id, "completed")
         print(f"✅ Job #{job_id} concluído!", flush=True)
     except JobInterrupted as intr:
@@ -1110,13 +1179,14 @@ def enqueue_existing_videos() -> int:
     inbox_subdir = get_setting("inbox_subdir", "_inbox")
     scan_root = os.path.join(VIDEOS_PATH, SCAN_SUBDIR) if SCAN_SUBDIR else VIDEOS_PATH
     count = 0
+    generated = {f["path"] for f in list_video_files()}      # conversões não são vídeos novos
     for dirpath, dirnames, filenames in os.walk(scan_root):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != inbox_subdir]
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in (inbox_subdir, "CONVERTED")]
         for f in sorted(filenames):
             if Path(f).suffix.lower() not in VIDEO_EXTS:
                 continue
             full = os.path.join(dirpath, f)
-            if get_video_by_path(full):
+            if str(Path(full).resolve()) in generated or get_video_by_path(full):
                 continue
             rel = os.path.relpath(full, VIDEOS_PATH)
             folder = str(Path(rel).parent)
@@ -1154,6 +1224,7 @@ def main():
 
     init_db()
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
+    detect_nvidia()
 
     wait_for_service(f"{MEILI_URL}/health", "Meilisearch")
     wait_for_service(f"{WHISPER_URL}/", "Whisper", retries=5, delay=2)

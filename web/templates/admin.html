@@ -7,6 +7,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <script src="/static/conversion.js"></script>
   <style>
     .job-card {
       border: 1px solid var(--color-divider); border-radius: var(--radius-md);
@@ -111,12 +112,8 @@
           </div>
         </div>
         <div class="field">
-          <label>Resoluções (downscale)</label>
-          <div class="chip-group" id="inbox-resolutions">
-            <label class="chip"><input type="checkbox" value="720p" checked> 720p</label>
-            <label class="chip"><input type="checkbox" value="1080p"> 1080p</label>
-            <label class="chip"><input type="checkbox" value="4k"> 4K</label>
-          </div>
+          <label>Perfis de conversão</label>
+          <div id="inbox-conv"></div>
         </div>
       </div>
       <div class="grid-2">
@@ -299,6 +296,14 @@
           </select>
         </div>
         <div class="field">
+          <label for="set-device" data-i18n="conv.device"></label>
+          <select class="select" id="set-device">
+            <option value="cpu">CPU</option>
+            <option value="nvidia">GPU NVIDIA (NVENC)</option>
+          </select>
+          <p class="muted" id="set-device-info" style="margin-top:6px"></p>
+        </div>
+        <div class="field">
           <label for="set-inbox">Subpasta de entrada Samba</label>
           <input class="input" id="set-inbox" value="_inbox">
         </div>
@@ -308,6 +313,7 @@
         </div>
         <button class="btn btn-primary" type="submit">Salvar Configurações</button>
       </form>
+      <div id="ck-box" style="max-width:520px;margin-top:24px"></div>
     </div>
   </div>
 
@@ -362,13 +368,13 @@
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
-        if (activeTab === "inbox") loadInbox();
+        if (activeTab === "inbox") { loadInbox(); if (!inboxConv) VFConv.picker(document.getElementById("inbox-conv")).then(c => { inboxConv = c; }); }
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();
         if (activeTab === "ai") loadAI();
         if (activeTab === "metrics") loadMetrics();
         if (activeTab === "skills") loadSkills();
-        if (activeTab === "settings") loadSettings();
+        if (activeTab === "settings") { loadSettings(); loadCookies(); }
       });
     });
 
@@ -394,6 +400,10 @@
           const reason = (s.checkpoint || {}).reason;
           const ckpt = reason === "no_audio" ? ` — ${t("job.stepNoAudio")}`
             : reason === "no_speech" ? ` — ${t("job.stepNoSpeech")}`
+            : reason === "duplicate" ? ` — ${t("job.stepDuplicate")}`
+            : s.status === "failed" ? ` — ${t("job.stepFailed")}`
+            : s.checkpoint && s.checkpoint.gpu_error ? ` — ${t("job.stepGpuFallback")}`
+            : s.checkpoint && s.checkpoint.device === "nvidia" ? " — GPU"
             : s.checkpoint && s.checkpoint.total ? ` (${s.checkpoint.done || 0}/${s.checkpoint.total})` : "";
           return `<div class="step-item">
             <span>${esc(s.label)}${ckpt}</span>
@@ -471,12 +481,13 @@
         </tbody></table>`;
     }
 
+    let inboxConv = null;
     async function importInboxSelected() {
+      if (!inboxConv) return;
       const files = [...document.querySelectorAll(".inbox-cb:checked")].map(el => el.value);
       if (!files.length) { flash("Selecione ao menos um arquivo pronto.", true); return; }
       const primary_lang = document.getElementById("inbox-primary-lang").value;
       const extra_langs = [...document.querySelectorAll("#inbox-extra-langs input:checked")].map(el => el.value).filter(l => l !== primary_lang);
-      const resolutions = [...document.querySelectorAll("#inbox-resolutions input:checked")].map(el => el.value);
 
       const r = await fetch("/api/inbox/import", {
         method: "POST",
@@ -486,7 +497,7 @@
           folder: document.getElementById("inbox-folder").value.trim(),
           primary_lang,
           extra_langs,
-          resolutions,
+          profile_ids: inboxConv.selected(),
           timebox_interval: parseInt(document.getElementById("inbox-interval").value, 10),
           priority: parseInt(document.getElementById("inbox-priority").value, 10),
           generate_subtitles: document.getElementById("inbox-subs").checked,
@@ -838,8 +849,38 @@
       document.getElementById("set-interval-val").textContent = (s.default_timebox_interval || 10) + "s";
       document.getElementById("set-lang").value = s.default_language || "pt-BR";
       document.getElementById("set-proxy").value = s.default_proxy_resolution || "720p";
+      const gpu = data.conversion_gpu, dev = document.getElementById("set-device");
+      dev.value = s.conversion_device || "cpu";
+      dev.querySelector("[value=nvidia]").disabled = !gpu.available && dev.value !== "nvidia";
+      document.getElementById("set-device-info").textContent = !gpu.tested ? t("conv.gpuUntested")
+        : gpu.available ? t("conv.gpuOk") : t(dev.value === "nvidia" ? "conv.gpuLost" : "conv.gpuOff", { reason: gpu.reason });
       document.getElementById("set-inbox").value = s.inbox_subdir || "_inbox";
       document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
+    }
+
+    // Cookies de login do Downloader (a API só devolve os domínios)
+    async function loadCookies(method = "GET", body = null, okMsg = "") {
+      const r = await fetch("/api/downloads/cookies", { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+      const c = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        flash(t("dl.err." + (["cookies_invalid", "cookies_too_large"].includes(c.error) ? c.error : "failed")), true);
+        return;
+      }
+      if (okMsg) flash(okMsg, false);
+      document.getElementById("ck-box").innerHTML = `
+        <div class="section-title">${t("dl.cookies")}</div>
+        <p class="muted">${t("dl.cookiesHelp")}</p>
+        <p>${c.configured ? esc(t("dl.cookiesOn", { n: c.domains.length }) + ": " + c.domains.slice(0, 12).join(", ") + (c.domains.length > 12 ? "…" : "")) : t("dl.cookiesOff")}</p>
+        <input type="file" id="ck-file" accept=".txt,text/plain" class="hidden">
+        <button class="btn" type="button" id="ck-up">${t("dl.cookiesUpload")}</button>
+        ${c.configured ? `<button class="btn" type="button" id="ck-del">${t("dl.cookiesRemove")}</button>` : ""}`;
+      const file = document.getElementById("ck-file"), del = document.getElementById("ck-del");
+      document.getElementById("ck-up").onclick = () => file.click();
+      file.onchange = async () => {
+        if (file.files[0]) await loadCookies("PUT", { cookies: await file.files[0].text() }, t("dl.cookiesSaved"));
+        file.value = "";
+      };
+      if (del) del.onclick = () => loadCookies("DELETE", null, t("dl.cookiesRemoved"));
     }
 
     document.getElementById("settings-form").addEventListener("submit", async (e) => {
@@ -851,6 +892,7 @@
           default_timebox_interval: parseInt(document.getElementById("set-interval").value, 10),
           default_language: document.getElementById("set-lang").value,
           default_proxy_resolution: document.getElementById("set-proxy").value,
+          conversion_device: document.getElementById("set-device").value,
           inbox_subdir: document.getElementById("set-inbox").value.trim(),
           max_concurrent_jobs: parseInt(document.getElementById("set-conc").value, 10),
         }),
@@ -864,6 +906,7 @@
       window.location.href = "/login";
     });
 
+    VFI18N.applyStatic();
     init();
   </script>
 </body>

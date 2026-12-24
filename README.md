@@ -19,6 +19,7 @@ ad-search/
 ├── indexer/
 │   ├── Dockerfile
 │   └── indexer.py         ← transcribes + indexes
+├── downloader/            ← yt-dlp worker (YouTube, Instagram, TikTok…)
 └── web/
     ├── Dockerfile
     ├── app.py             ← Flask API
@@ -127,6 +128,8 @@ http://localhost:8080
 | Download subtitle (.srt) | "↓ SRT" button |
 | Download transcript (.txt) | "↓ TXT" button — speech only, no timestamps |
 | Download video | "↓ Video" button |
+| Import from YouTube, Instagram, TikTok… | "Downloader" tab — paste the links ([docs](docs/DOWNLOADER.md)); requires `docker compose up -d --build downloader web` |
+| Choose conversion formats (H.264, H.265…) | Profile > "Perfis de conversão" ([docs](docs/CONVERSION.md)) |
 
 ---
 

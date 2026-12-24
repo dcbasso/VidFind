@@ -14,6 +14,7 @@ ad-search/
 ├── indexer/
 │   ├── Dockerfile
 │   └── indexer.py         ← transcreve + indexa
+├── downloader/            ← baixa vídeos de sites (yt-dlp)
 └── web/
     ├── Dockerfile
     ├── app.py             ← API Flask
@@ -198,6 +199,8 @@ docker compose logs -f indexer
 | Baixar legenda (.srt) | Botão "↓ SRT" |
 | Baixar transcrição (.txt) | Botão "↓ TXT" — apenas as falas, sem timestamps |
 | Baixar vídeo | Botão "↓ Vídeo" |
+| Importar do YouTube, Instagram, TikTok… | Tab "Downloader" — cole os links ([docs](docs/DOWNLOADER.md)); exige `docker compose up -d --build downloader web` |
+| Escolher formatos de conversão (H.264, H.265…) | Perfil > Perfis de conversão ([docs](docs/CONVERSION.md)) |
 | Listar todos os vídeos indexados | Tab "Vídeos" |
 
 ---

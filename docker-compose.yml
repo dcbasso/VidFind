@@ -96,6 +96,26 @@ services:
     depends_on:
       - meilisearch
 
+  # Baixa vídeos de sites (yt-dlp) para RAW/ e os coloca na fila do indexer. Fica numa rede só dele:
+  # uma URL enviada por usuário não alcança Meilisearch, Ollama nem Whisper. Veja docs/DOWNLOADER.md.
+  downloader:
+    build:
+      context: .
+      dockerfile: downloader/Dockerfile
+    container_name: ad-search-downloader
+    restart: unless-stopped
+    environment:
+      VIDEOS_PATH: /videos
+      DB_PATH: /data/vidfind.db
+      YTDLP_AUTO_UPDATE: "${YTDLP_AUTO_UPDATE:-true}"
+      DOWNLOAD_MAX_FILESIZE: "${DOWNLOAD_MAX_FILESIZE:-10G}"
+    volumes:
+      - "${VIDEOS_PATH}:/videos"
+      - db_data:/data
+    networks: [downloader_net]
+    security_opt:
+      - no-new-privileges:true
+
   # Sandbox de scripts de skills importadas. Sem rede, sem o acervo, sem o banco: só a caixa de
   # correio `skill_spool` com o web. Veja docs/SKILLS-SANDBOX.md.
   skill-runner:
@@ -127,3 +147,6 @@ volumes:
   ollama_data:
   db_data:
   skill_spool:
+
+networks:
+  downloader_net:
