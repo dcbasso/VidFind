@@ -210,14 +210,16 @@ resultado continua passando por plano → aprovação → fila.
 
 Contexto reutilizável de edição: o usuário aponta para a receita e mantém o padrão.
 
-- [ ] Campos: objetivo; regras ("corte silêncios > 1s", "sem palavrões", "começar com frase de
-      impacto"); formato (9:16, 1080p, legenda queimada, fonte/cor); estrutura (vinheta, encerramento,
-      duração mín/máx); exemplos ("este corte ficou bom")
+- [x] Campos (texto livre, até 4000 caracteres cada): objetivo, regras, início, fim, formato de saída,
+      estrutura, exemplos ("este corte ficou bom")
 - [ ] Uso: "Aplique a receita *Reels Semanal* no vídeo X sobre Y" → plano → aprovação → fila
-- [ ] Compartilhamento: dono + pessoas com acesso **usar** ou **editar**
-- [ ] Duplicar (variação sem mexer na original)
-- [ ] Versionar (saber com qual versão um corte foi feito e reproduzir)
-- [ ] Expor via API/MCP (JSON + Markdown)
+- [x] Compartilhamento: dono + pessoas com acesso **usar** ou **editar** (só o dono compartilha e apaga)
+- [x] Duplicar (variação sem mexer na original; a cópia é de quem copiou)
+- [x] Versionar: cada edição real grava uma versão; restaurar cria versão nova (histórico nunca é reescrito).
+      Falta o passo 7 gravar a versão usada em cada job, para reproduzir o corte
+- [x] Expor via API/MCP (JSON + Markdown: `GET /api/recipes/<id>?format=md`)
+
+**Receitas (passo 6)**: implementado (`shared/recipes.py`, `web/recipe_routes.py`, tabela `ai_recipes`/`_versions`/`_shares`, aba "Receitas"). Isolamento por usuário: receita alheia responde 404, inclusive para admin. Ainda **não executa**: aplicar a receita (plano → aprovação → fila) é o passo 7.
 
 ---
 

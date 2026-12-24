@@ -189,6 +189,26 @@
     .ask-sources .snip { color: var(--color-neutral-500); }
     .ask-agent { font-size: 12px; color: var(--color-neutral-300); display: flex; align-items: center; gap: 5px; cursor: pointer; }
     .ask-step { font-size: 12px; color: var(--color-neutral-400); margin-bottom: 4px; }
+    .rcp { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
+    .rcp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .rcp-head h2 { margin: 0; font-size: 16px; flex: 1; }
+    .rcp-card { background: var(--color-surface); box-shadow: var(--shadow-sm); border-radius: var(--radius-lg); padding: 12px 14px; cursor: pointer; border: 1px solid transparent; }
+    .rcp-card:hover { border-color: var(--color-accent-700); }
+    .rcp-card b { font-size: 14px; }
+    .rcp-card .meta { font-size: 12px; color: var(--color-neutral-400); margin-top: 3px; }
+    .rcp-card p { margin: 6px 0 0; font-size: 13px; color: var(--color-neutral-300); }
+    .rcp-badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--color-neutral-600); color: var(--color-neutral-300); margin-left: 6px; }
+    .rcp-badge.shared { color: var(--color-accent-200); border-color: var(--color-accent-700); }
+    .rcp-form { display: flex; flex-direction: column; gap: 10px; }
+    .rcp-form label { font-size: 12px; color: var(--color-neutral-300); display: flex; flex-direction: column; gap: 4px; }
+    .rcp-form textarea { font: inherit; resize: vertical; min-height: 60px; }
+    .rcp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .rcp-panel { background: var(--color-surface); border-radius: var(--radius-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+    .rcp-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+    .rcp-row .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .rcp-row .note { color: var(--color-neutral-400); font-size: 12px; }
+    .rcp-row select.input { width: auto; }
+    .rcp-ro { font-size: 12px; color: var(--color-neutral-400); }
     .ask-form { display: flex; gap: 8px; align-items: flex-end; }
     .ask-form textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; font: inherit; }
     /* ── Body: sidebar + main ──────────────────────────────────────────────── */
@@ -426,13 +446,14 @@
         <button class="nav-item" data-tab="cenas"></button>
         <button class="nav-item" data-tab="videos"></button>
         <button class="nav-item" data-tab="perguntar"></button>
+        <button class="nav-item" data-tab="receitas"></button>
       </div>
       <div class="hr"></div>
       <div class="shortcuts">
         <label data-i18n="shortcuts.title">ATALHOS</label>
         <div class="rows">
           <div class="row"><span data-i18n="shortcuts.search">Buscar</span><kbd>/</kbd></div>
-          <div class="row"><span data-i18n="shortcuts.switchTab">Trocar aba</span><kbd>1·2·3·4·5</kbd></div>
+          <div class="row"><span data-i18n="shortcuts.switchTab">Trocar aba</span><kbd>1·2·3·4·5·6</kbd></div>
           <div class="row"><span data-i18n="shortcuts.closePlayer">Fechar player</span><kbd>Esc</kbd></div>
         </div>
       </div>
@@ -460,7 +481,7 @@
             <option value="semantic" data-i18n="mode.semantic">Por significado</option>
           </select>
         </div>
-        <div class="field folder">
+        <div class="field folder" id="folder-field">
           <label data-i18n="filter.folder">FILTRAR PASTA</label>
           <select class="input" id="folder-select"></select>
         </div>
@@ -547,6 +568,7 @@
     globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16"/><path d="M12 4c2.5 2.5 2.5 13 0 16-2.5-3-2.5-13.5 0-16z"/>',
     github: '<path fill="currentColor" stroke="none" d="M12 3a9 9 0 0 0-2.85 17.54c.45.08.62-.2.62-.44v-1.5c-2.5.54-3.03-1.2-3.03-1.2-.4-1.05-1-1.32-1-1.32-.82-.56.06-.55.06-.55.9.07 1.38.94 1.38.94.8 1.37 2.1 1 2.62.76.08-.6.32-1 .57-1.24-2-.23-4.1-1-4.1-4.45 0-.98.35-1.79.93-2.42-.1-.23-.4-1.15.08-2.4 0 0 .76-.24 2.5.92a8.6 8.6 0 0 1 4.55 0c1.73-1.16 2.49-.92 2.49-.92.49 1.25.18 2.17.09 2.4.58.63.93 1.44.93 2.42 0 3.46-2.11 4.22-4.12 4.44.33.28.61.83.61 1.68v2.48c0 .24.16.53.62.44A9 9 0 0 0 12 3z"/>',
     rocket: '<path d="M13 4c3-1 6 0 6 0s1 3 0 6c-1.1 3.4-4.5 6-6.5 6.7L9 13.5C9.7 11.5 12.3 8.1 15.7 7"/><circle cx="14.5" cy="8.5" r="1.4"/><path d="M6.5 14.5c-1.2 1.2-1.5 4.5-1.5 4.5s3.3-.3 4.5-1.5"/>',
+    recipe: '<path d="M6 3h12v18H6z"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/>',
     chat: '<path d="M4 5h16v11H9l-5 4z"/><line x1="8" y1="9.5" x2="16" y2="9.5"/><line x1="8" y1="12.5" x2="13" y2="12.5"/>',
     external: '<path d="M14 4h6v6"/><path d="M20 4l-8 8"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
   };
@@ -717,7 +739,7 @@
   let foldersCaptions = [];
   let allVideos = [];
   let videosLoaded = false;
-  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "" };
+  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "" };
   const TEXT_TABS = ["geral", "legendas", "cenas"];
   const SEARCH_LABELS = {
     geral: ["filter.searchAll", "filter.searchAllPh"],
@@ -780,6 +802,7 @@
     { id: "cenas", labelKey: "nav.scenes", icon: "scene" },
     { id: "videos", labelKey: "nav.videos", icon: "film" },
     { id: "perguntar", labelKey: "nav.ask", icon: "chat" },
+    { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
   ];
 
   // ── Recent searches ─────────────────────────────────────────────────────────
@@ -801,7 +824,7 @@
       const def = TAB_DEFS.find((t) => t.id === b.dataset.tab);
       const tab = b.dataset.tab;
       const count = tab === "geral" ? statsData.captions + statsData.scenes
-        : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : tab === "perguntar" ? 0 : statsData.videos;
+        : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : tab === "perguntar" || tab === "receitas" ? 0 : statsData.videos;
       b.classList.toggle("active", b.dataset.tab === activeTab);
       b.innerHTML = `${icon(def.icon)}<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
     });
@@ -824,7 +847,7 @@
   }
   folderSelect.addEventListener("change", () => {
     folderByTab[activeTab] = folderSelect.value;
-    if (activeTab === "perguntar") return; // a conversa não é refeita ao trocar a pasta
+    if (activeTab === "perguntar" || activeTab === "receitas") return; // nada a refazer ao trocar a pasta
     render();
   });
 
@@ -838,6 +861,7 @@
     modeField.classList.toggle("hidden", !isText);
     langField.classList.toggle("hidden", !isText);
     if (isText) applySearchLabels(tab);
+    document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas");
     buildFolderSelect();
     if (tab === "videos" && !videosLoaded) loadVideos();
     else render();
@@ -847,6 +871,7 @@
   function render() {
     if (activeTab === "videos") return renderVideos();
     if (activeTab === "perguntar") return renderAsk();
+    if (activeTab === "receitas") return renderRecipes();
     const q = searchInput.value.trim();
     if (!q) return renderEmptyState();
     runTextSearch(q);
@@ -859,7 +884,7 @@
 
   // ── Empty state ─────────────────────────────────────────────────────────────
   function renderEmptyState() {
-    if (activeTab === "perguntar") return;
+    if (activeTab === "perguntar" || activeTab === "receitas") return;
     const hint = t(activeTab === "geral" ? "empty.hintAll" : activeTab === "legendas" ? "empty.hintSpeech" : "empty.hintScene");
     const stats = [
       { icon: "caption", value: num(statsData.captions), label: t("empty.captionsIndexed") },
@@ -1302,6 +1327,7 @@
     else if (e.key === "3") setTab("cenas");
     else if (e.key === "4") setTab("videos");
     else if (e.key === "5") setTab("perguntar");
+    else if (e.key === "6") setTab("receitas");
   });
 
   // ── Perguntar ao acervo (RAG + SSE) ─────────────────────────────────────────
@@ -1515,6 +1541,137 @@
     await askLoadConvs(ask.convId);
     askOpenConv(ask.convId);
     document.getElementById("ask-input").focus();
+  }
+
+
+  // ── Receitas (pedidos de edição reutilizáveis) ─────────────────────────────
+  const RCP_FIELDS = ["goal", "rules", "start", "end", "format", "structure", "examples"];
+  const rcp = { list: null, open: null, panel: "", people: null, shares: [], versions: [] };
+  const rcpDate = (s) => String(s || "").slice(0, 16).replace("T", " ");
+  const rcpJson = async (url, method, body) => {
+    const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    let data = {}; try { data = await r.json(); } catch (e) { /* sem corpo */ }
+    if (!r.ok) throw new Error(data.error || String(r.status));
+    return data;
+  };
+
+  async function renderRecipes() {
+    contentEl.innerHTML = loading();
+    try { rcp.list = (await rcpJson("/api/recipes", "GET")).recipes; } catch (e) { rcp.list = []; }
+    if (activeTab !== "receitas") return;
+    if (rcp.open) return renderRecipeEditor();
+    const cards = rcp.list.map((r) => `
+      <div class="rcp-card" data-id="${r.id}">
+        <b>${escHtml(r.name)}</b>${r.access === "owner" ? "" : `<span class="rcp-badge shared">${t("rcp.sharedBy", { name: escHtml(r.owner_name || "") })}</span>`}
+        <span class="rcp-badge">v${r.version}</span>
+        <div class="meta">${t("rcp.updated")} ${rcpDate(r.updated_at)}</div>
+        ${r.description ? `<p>${escHtml(r.description)}</p>` : ""}
+      </div>`).join("");
+    contentEl.innerHTML = `<div class="rcp">
+      <div class="rcp-head"><h2>${t("rcp.title")}</h2><button class="btn btn-primary" id="rcp-new">+ ${t("rcp.new")}</button></div>
+      <div class="rcp-ro">${t("rcp.intro")}</div>
+      ${cards || `<div class="empty-hint">${icon("recipe")}<div>${t("rcp.empty")}</div></div>`}
+    </div>`;
+    document.getElementById("rcp-new").onclick = () => { rcp.open = { id: null, access: "owner", name: "", description: "", content: {}, version: 0 }; rcp.panel = ""; renderRecipeEditor(); };
+    contentEl.querySelectorAll(".rcp-card").forEach((c) => c.onclick = () => {
+      rcp.open = rcp.list.find((r) => r.id === Number(c.dataset.id)); rcp.panel = ""; renderRecipeEditor();
+    });
+  }
+
+  function rcpPanelHtml() {
+    if (rcp.panel === "shares") {
+      const cur = Object.fromEntries(rcp.shares.map((s) => [s.user_id, s.access]));
+      return `<div class="rcp-panel"><b>${t("rcp.shareWith")}</b>
+        ${rcp.people.length ? rcp.people.map((p) => `<div class="rcp-row"><span class="who">${escHtml(p.name)} <span class="note">${escHtml(p.email)}</span></span>
+          <select class="input rcp-share" data-uid="${p.id}">
+            ${["", "use", "edit"].map((v) => `<option value="${v}" ${(cur[p.id] || "") === v ? "selected" : ""}>${t("rcp.access." + (v || "none"))}</option>`).join("")}
+          </select></div>`).join("") : `<div class="rcp-ro">${t("rcp.noPeople")}</div>`}
+        <div class="rcp-actions"><button class="btn btn-primary" id="rcp-share-save">${t("rcp.save")}</button></div></div>`;
+    }
+    if (rcp.panel === "versions") {
+      return `<div class="rcp-panel"><b>${t("rcp.versions")}</b>
+        ${rcp.versions.map((v) => `<div class="rcp-row"><span class="who">v${v.version} · ${escHtml(v.author || "—")} · ${rcpDate(v.created_at)}
+          ${v.note ? `<span class="note"> — ${escHtml(v.note)}</span>` : ""}</span>
+          ${v.version !== rcp.open.version && rcp.open.access !== "use" ? `<button class="btn btn-secondary rcp-restore" data-v="${v.version}">${t("rcp.restore")}</button>` : `<span class="rcp-ro">${v.version === rcp.open.version ? t("rcp.current") : ""}</span>`}</div>`).join("")}</div>`;
+    }
+    return "";
+  }
+
+  function renderRecipeEditor() {
+    const r = rcp.open, isNew = !r.id, ro = r.access === "use", own = r.access === "owner";
+    const dis = ro ? "disabled" : "";
+    contentEl.innerHTML = `<div class="rcp">
+      <div class="rcp-head"><button class="btn btn-secondary" id="rcp-back">← ${t("rcp.back")}</button>
+        <h2>${isNew ? t("rcp.new") : escHtml(r.name)} ${isNew ? "" : `<span class="rcp-badge">v${r.version}</span>`}</h2></div>
+      ${ro ? `<div class="rcp-ro">${t("rcp.readOnly")}</div>` : ""}
+      <div class="rcp-form">
+        <label>${t("rcp.name")}<input class="input" id="rcp-name" maxlength="120" value="${escHtml(r.name)}" ${dis}></label>
+        <label>${t("rcp.description")}<input class="input" id="rcp-desc" maxlength="500" value="${escHtml(r.description)}" ${dis}></label>
+        ${RCP_FIELDS.map((k) => `<label>${t("rcp.f." + k)}<textarea class="input" data-f="${k}" rows="${k === "goal" || k === "rules" ? 3 : 2}" maxlength="4000" placeholder="${escHtml(t("rcp.ph." + k))}" ${dis}>${escHtml((r.content || {})[k] || "")}</textarea></label>`).join("")}
+        ${ro ? "" : `<label>${t("rcp.note")}<input class="input" id="rcp-note" maxlength="200" placeholder="${escHtml(t("rcp.notePh"))}"></label>`}
+      </div>
+      <div class="rcp-actions">
+        ${ro ? "" : `<button class="btn btn-primary" id="rcp-save">${t("rcp.save")}</button>`}
+        ${isNew ? "" : `<button class="btn btn-secondary" id="rcp-dup">${t("rcp.duplicate")}</button>
+          <button class="btn btn-secondary" id="rcp-versions">${t("rcp.versions")}</button>
+          <button class="btn btn-secondary" id="rcp-md">${t("rcp.copyMd")}</button>`}
+        ${own && !isNew ? `<button class="btn btn-secondary" id="rcp-shares">${t("rcp.share")}</button>
+          <button class="btn btn-secondary" id="rcp-del">${icon("x")}${t("rcp.delete")}</button>` : ""}
+      </div>
+      <div id="rcp-msg" class="rcp-ro"></div>
+      <div id="rcp-panel">${rcpPanelHtml()}</div>
+    </div>`;
+    const msg = (m) => { document.getElementById("rcp-msg").textContent = m || ""; };
+    const collect = () => ({
+      name: document.getElementById("rcp-name").value, description: document.getElementById("rcp-desc").value,
+      content: Object.fromEntries([...contentEl.querySelectorAll("[data-f]")].map((el) => [el.dataset.f, el.value])),
+    });
+    const fail = (e) => msg(t("rcp.err." + e.message) !== "rcp.err." + e.message ? t("rcp.err." + e.message) : t("rcp.err.generic"));
+    const reopen = (rec) => { rcp.open = rec; rcp.panel = ""; renderRecipeEditor(); };
+    document.getElementById("rcp-back").onclick = () => { rcp.open = null; renderRecipes(); };
+    const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    on("rcp-save", async () => {
+      try {
+        const body = collect();
+        if (isNew) reopen((await rcpJson("/api/recipes", "POST", body)).recipe);
+        else { body.note = document.getElementById("rcp-note").value; reopen((await rcpJson("/api/recipes/" + r.id, "PATCH", body)).recipe); }
+        msg(t("rcp.saved"));
+      } catch (e) { fail(e); }
+    });
+    on("rcp-dup", async () => { try { reopen((await rcpJson("/api/recipes/" + r.id + "/duplicate", "POST", {})).recipe); msg(t("rcp.duplicated")); } catch (e) { fail(e); } });
+    on("rcp-del", async () => {
+      if (!confirm(t("rcp.confirmDelete"))) return;
+      try { await rcpJson("/api/recipes/" + r.id, "DELETE"); rcp.open = null; renderRecipes(); } catch (e) { fail(e); }
+    });
+    on("rcp-md", async () => {
+      const text = await (await fetch("/api/recipes/" + r.id + "?format=md")).text();
+      try { await navigator.clipboard.writeText(text); msg(t("rcp.copied")); } catch (e) { window.prompt(t("rcp.copyMd"), text); }
+    });
+    on("rcp-versions", async () => {
+      if (rcp.panel === "versions") { rcp.panel = ""; } else {
+        try { rcp.versions = (await rcpJson("/api/recipes/" + r.id + "/versions", "GET")).versions; rcp.panel = "versions"; } catch (e) { return fail(e); }
+      }
+      document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel();
+    });
+    on("rcp-shares", async () => {
+      if (rcp.panel === "shares") { rcp.panel = ""; } else {
+        try {
+          rcp.people = (await rcpJson("/api/recipes/people", "GET")).people;
+          rcp.shares = (await rcpJson("/api/recipes/" + r.id + "/shares", "GET")).shares; rcp.panel = "shares";
+        } catch (e) { return fail(e); }
+      }
+      document.getElementById("rcp-panel").innerHTML = rcpPanelHtml(); bindPanel();
+    });
+    function bindPanel() {
+      on("rcp-share-save", async () => {
+        const shares = [...contentEl.querySelectorAll(".rcp-share")].filter((s) => s.value).map((s) => ({ user_id: Number(s.dataset.uid), access: s.value }));
+        try { rcp.shares = (await rcpJson("/api/recipes/" + r.id + "/shares", "PUT", { shares })).shares; msg(t("rcp.shared", { n: rcp.shares.length })); } catch (e) { fail(e); }
+      });
+      contentEl.querySelectorAll(".rcp-restore").forEach((b) => b.onclick = async () => {
+        try { reopen((await rcpJson("/api/recipes/" + r.id + "/restore/" + b.dataset.v, "POST", {})).recipe); msg(t("rcp.restored")); } catch (e) { fail(e); }
+      });
+    }
+    bindPanel();
   }
 
   // ── Logout ──────────────────────────────────────────────────────────────────

@@ -262,6 +262,39 @@ CREATE TABLE IF NOT EXISTS ai_skills (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ai_recipes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '{}',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_recipes_owner ON ai_recipes(owner_id);
+
+CREATE TABLE IF NOT EXISTS ai_recipe_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id INTEGER NOT NULL REFERENCES ai_recipes(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '{}',
+    note TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    UNIQUE(recipe_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS ai_recipe_shares (
+    recipe_id INTEGER NOT NULL REFERENCES ai_recipes(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    access TEXT NOT NULL DEFAULT 'use' CHECK(access IN ('use','edit')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (recipe_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_recipe_shares_user ON ai_recipe_shares(user_id);
 """
 
 
@@ -1669,3 +1702,202 @@ def complete_upload_record(
     finally:
         conn.close()
     return get_upload(upload_id, db_path=db_path)
+
+
+# ── Receitas (pedidos de edição reutilizáveis) ────────────────────────────────
+
+def _recipe_dict(row, access: str = "owner") -> dict:
+    d = dict(row)
+    d["content"] = json.loads(d.get("content") or "{}")
+    d["access"] = access
+    return d
+
+
+def _recipe_access(conn, recipe_id: int, user_id: int) -> tuple[sqlite3.Row | None, str | None]:
+    """(linha, acesso) do usuário: 'owner' | 'edit' | 'use' | None. Não existe 'admin vê tudo': isolamento por usuário."""
+    row = conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (recipe_id,)).fetchone()
+    if not row:
+        return None, None
+    if row["owner_id"] == user_id:
+        return row, "owner"
+    sh = conn.execute("SELECT access FROM ai_recipe_shares WHERE recipe_id = ? AND user_id = ?",
+                      (recipe_id, user_id)).fetchone()
+    return (row, sh["access"]) if sh else (row, None)
+
+
+def _snapshot(conn, recipe_id: int, version: int, name: str, description: str, content: dict,
+              note: str, user_id: int | None) -> None:
+    conn.execute(
+        "INSERT INTO ai_recipe_versions (recipe_id, version, name, description, content, note, created_by, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (recipe_id, version, name, description, json.dumps(content, ensure_ascii=False), note, user_id, utc_now()),
+    )
+
+
+def create_ai_recipe(owner_id: int, name: str, description: str = "", content: dict | None = None,
+                     note: str = "", db_path: str | None = None) -> dict:
+    now = utc_now()
+    content = content or {}
+    conn = get_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO ai_recipes (owner_id, name, description, content, version, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (owner_id, name, description, json.dumps(content, ensure_ascii=False), now, now),
+        )
+        _snapshot(conn, cur.lastrowid, 1, name, description, content, note, owner_id)
+        row = conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _recipe_dict(row)
+    finally:
+        conn.close()
+
+
+def get_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> dict | None:
+    """None se não existe OU se o usuário não tem acesso (o chamador responde 404 nos dois casos)."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or not access:
+            return None
+        d = _recipe_dict(row, access)
+        d["owner_name"] = (get_user_by_id(row["owner_id"], db_path) or {}).get("name", "")
+        return d
+    finally:
+        conn.close()
+
+
+def list_ai_recipes(user_id: int, db_path: str | None = None) -> list[dict]:
+    """Minhas receitas + as compartilhadas comigo."""
+    conn = get_db(db_path)
+    try:
+        mine = conn.execute("SELECT * FROM ai_recipes WHERE owner_id = ? ORDER BY name COLLATE NOCASE",
+                            (user_id,)).fetchall()
+        shared = conn.execute(
+            "SELECT r.*, s.access AS _access, u.name AS owner_name FROM ai_recipes r "
+            "JOIN ai_recipe_shares s ON s.recipe_id = r.id AND s.user_id = ? "
+            "JOIN users u ON u.id = r.owner_id ORDER BY r.name COLLATE NOCASE", (user_id,)).fetchall()
+        out = [_recipe_dict(r) for r in mine]
+        for r in shared:
+            d = _recipe_dict(r, r["_access"])
+            d.pop("_access", None)
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def update_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, description: str | None = None,
+                     content: dict | None = None, note: str = "", db_path: str | None = None) -> dict | None:
+    """Dono ou quem tem 'edit'. Cada alteração real grava uma nova versão. None = sem permissão/inexistente."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access not in ("owner", "edit"):
+            return None
+        new_name = row["name"] if name is None else name
+        new_desc = row["description"] if description is None else description
+        old_content = json.loads(row["content"] or "{}")
+        new_content = old_content if content is None else content
+        if (new_name, new_desc, new_content) != (row["name"], row["description"], old_content):
+            version = row["version"] + 1
+            conn.execute(
+                "UPDATE ai_recipes SET name = ?, description = ?, content = ?, version = ?, updated_at = ? WHERE id = ?",
+                (new_name, new_desc, json.dumps(new_content, ensure_ascii=False), version, utc_now(), recipe_id))
+            _snapshot(conn, recipe_id, version, new_name, new_desc, new_content, note, user_id)
+        return _recipe_dict(conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (recipe_id,)).fetchone(), access)
+    finally:
+        conn.close()
+
+
+def delete_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> bool:
+    """Só o dono."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM ai_recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def list_ai_recipe_versions(recipe_id: int, user_id: int, db_path: str | None = None) -> list[dict] | None:
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or not access:
+            return None
+        rows = conn.execute(
+            "SELECT v.*, u.name AS author FROM ai_recipe_versions v LEFT JOIN users u ON u.id = v.created_by "
+            "WHERE v.recipe_id = ? ORDER BY v.version DESC", (recipe_id,)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["content"] = json.loads(d["content"] or "{}")
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def restore_ai_recipe_version(recipe_id: int, user_id: int, version: int, db_path: str | None = None) -> dict | None:
+    """Volta ao conteúdo de uma versão antiga criando uma versão NOVA (o histórico nunca é reescrito)."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access not in ("owner", "edit"):
+            return None
+        v = conn.execute("SELECT * FROM ai_recipe_versions WHERE recipe_id = ? AND version = ?",
+                         (recipe_id, version)).fetchone()
+        if not v:
+            return None
+    finally:
+        conn.close()
+    return update_ai_recipe(recipe_id, user_id, name=v["name"], description=v["description"],
+                            content=json.loads(v["content"] or "{}"), note=f"restaurada da v{version}", db_path=db_path)
+
+
+def duplicate_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, db_path: str | None = None) -> dict | None:
+    """Qualquer um com acesso copia; a cópia é do usuário (sem compartilhamentos, versão 1)."""
+    src = get_ai_recipe(recipe_id, user_id, db_path)
+    if not src:
+        return None
+    return create_ai_recipe(user_id, name or f"{src['name']} (cópia)", src["description"], src["content"],
+                            note=f"cópia de #{recipe_id} v{src['version']}", db_path=db_path)
+
+
+def get_ai_recipe_shares(recipe_id: int, user_id: int, db_path: str | None = None) -> list[dict] | None:
+    """Só o dono vê/gerencia quem tem acesso."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access != "owner":
+            return None
+        rows = conn.execute(
+            "SELECT s.user_id, s.access, u.name, u.email FROM ai_recipe_shares s JOIN users u ON u.id = s.user_id "
+            "WHERE s.recipe_id = ? ORDER BY u.name", (recipe_id,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def set_ai_recipe_shares(recipe_id: int, user_id: int, shares: list[dict], db_path: str | None = None) -> list[dict] | None:
+    """Substitui a lista de compartilhamentos (só o dono). Ignora o próprio dono e usuários inexistentes/inativos."""
+    conn = get_db(db_path)
+    try:
+        row, access = _recipe_access(conn, recipe_id, user_id)
+        if not row or access != "owner":
+            return None
+        wanted = {}
+        for s in shares:
+            uid = int(s.get("user_id") or 0)
+            acc = s.get("access") if s.get("access") in ("use", "edit") else "use"
+            if uid and uid != user_id:
+                wanted[uid] = acc
+        valid = {r["id"] for r in conn.execute("SELECT id FROM users WHERE active = 1").fetchall()}
+        conn.execute("DELETE FROM ai_recipe_shares WHERE recipe_id = ?", (recipe_id,))
+        now = utc_now()
+        for uid, acc in wanted.items():
+            if uid in valid:
+                conn.execute("INSERT INTO ai_recipe_shares (recipe_id, user_id, access, created_at) VALUES (?, ?, ?, ?)",
+                             (recipe_id, uid, acc, now))
+    finally:
+        conn.close()
+    return get_ai_recipe_shares(recipe_id, user_id, db_path)
