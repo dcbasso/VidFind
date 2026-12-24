@@ -276,6 +276,17 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
                         "responses": {"200": {"description": "Relação entre vídeos"}}},
             },
+            "/api/video/delete-preview": {
+                "get": {"summary": "O que seria apagado junto com o vídeo (admin ou quem enviou; só sessão)",
+                        "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "Contagens e derivados"}, "403": {"description": "Sem permissão ou API key"}}},
+            },
+            "/api/video": {
+                "delete": {"summary": "Apaga o vídeo e tudo que é só dele (admin ou quem enviou; só sessão)",
+                           "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                           "responses": {"200": {"description": "Apagado"}, "409": {"description": "Job em execução"},
+                                         "503": {"description": "Busca fora do ar; nada foi apagado"}}},
+            },
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

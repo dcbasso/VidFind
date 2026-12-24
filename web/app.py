@@ -84,6 +84,7 @@ from shared import collections_registry as collections
 from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
+from delete_routes import bp as delete_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -116,6 +117,7 @@ app.register_blueprint(profile_bp)
 app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)
+app.register_blueprint(delete_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
 

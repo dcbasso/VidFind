@@ -271,6 +271,17 @@
     .cut-prompt { white-space: pre-wrap; font-size: 0.75rem; max-height: 220px; overflow: auto; background: var(--surface); padding: 8px; }
     @media (max-width: 700px) { .cut-form, .cut-item { padding: 12px 16px; } }
 
+    /* ── Apagar vídeo ─────────────────────────────────────────────────────── */
+    .action-btn[hidden] { display: none; }
+    .action-btn.danger { color: var(--accent); border-color: var(--accent); }
+    .action-btn:disabled { opacity: 0.45; cursor: default; }
+    #del-dialog { max-width: min(520px, 92vw); background: var(--surface); color: inherit; border: 1px solid var(--border2); border-radius: 4px; padding: 20px 24px; margin: auto; }
+    #del-dialog::backdrop { background: color-mix(in srgb, black 60%, transparent); }
+    #del-dialog h2 { font-size: 0.95rem; margin-bottom: 10px; overflow-wrap: anywhere; }
+    #del-dialog ul { margin: 8px 0 12px 18px; font-size: 0.82rem; line-height: 1.6; }
+    #del-dialog p, #del-dialog label { font-size: 0.82rem; margin-bottom: 10px; display: block; }
+    .del-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
     /* ── State / loading ─────────────────────────────────────────────────── */
     .state-msg {
       display: flex; flex-direction: column; align-items: center;
@@ -369,6 +380,7 @@
         <a id="btn-dl-txt"    class="action-btn" href="#" download>↓ <span data-i18n="video.dlTxt">TXT</span></a>
         <a id="btn-dl-scenes" class="action-btn" href="#" download>↓ <span data-i18n="video.dlScenes">Cenas</span></a>
         <button id="btn-dl-video" class="action-btn" type="button">↓ <span data-i18n="video.dlVideo">Vídeo</span></button>
+        <button id="btn-delete" class="action-btn danger" type="button" data-i18n="del.button" hidden>Apagar vídeo</button>
       </div>
     </div>
 
@@ -451,6 +463,17 @@
   </footer>
 
 </div>
+
+<dialog id="del-dialog" aria-labelledby="del-title">
+  <h2 id="del-title"></h2>
+  <div id="del-body"></div>
+  <label id="del-ack-wrap"><input type="checkbox" id="del-ack"> <span data-i18n="del.ack">Entendo que não dá para desfazer</span></label>
+  <p class="cut-note" id="del-msg" role="status"></p>
+  <div class="del-actions">
+    <button type="button" class="action-btn" id="del-cancel" data-i18n="del.cancel">Cancelar</button>
+    <button type="button" class="action-btn danger" id="del-confirm" data-i18n="del.confirm" disabled>Apagar tudo</button>
+  </div>
+</dialog>
 
 <script>
   // ── Utils ─────────────────────────────────────────────────────────────────
@@ -1003,6 +1026,46 @@
     } catch (err) { msg.textContent = cutError(err); }
     btn.disabled = false;
   });
+
+  // ── Apagar vídeo (admin ou quem enviou) ────────────────────────────────
+  const delUrl = `/api/video/delete-preview?video_path=${vp}`;
+  function renderDeletePreview(p) {
+    const size = p.bytes >= 1048576 ? `${(p.bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(p.bytes / 1024)} KB`;
+    const items = [t("del.files", { n: p.files, size }), t("del.subs", { n: p.subtitles }), t("del.index")];
+    if (p.cuts) items.push(t("del.cuts", { n: p.cuts }) + (p.other_users_cuts ? " " + t("del.otherCuts", { n: p.other_users_cuts }) : ""));
+    cutEl("del-title").textContent = t("del.title", { name: p.name });
+    cutEl("del-body").innerHTML = `<p>${t("del.intro")}</p><ul>${items.map(i => `<li>${escHtml(i)}</li>`).join("")}</ul>`
+      + (p.derived.length ? `<p>${escHtml(t("del.derived", { names: p.derived.join(", ") }))}</p>` : "")
+      + (p.busy ? `<p><b>${t("del.busy")}</b></p>` : "");
+    cutEl("del-ack-wrap").hidden = p.busy;
+  }
+  async function initDelete() {
+    try { await cutApi(delUrl); } catch (e) { return; }   // sem permissão ou vídeo fora do catálogo
+    cutEl("btn-delete").hidden = false;
+  }
+  cutEl("btn-delete").addEventListener("click", async () => {
+    cutEl("del-ack").checked = false;
+    cutEl("del-confirm").disabled = true;
+    cutEl("del-msg").textContent = "";
+    let preview;
+    try { preview = await cutApi(delUrl); } catch (e) { alert(t("del.error")); return; }
+    renderDeletePreview(preview);
+    cutEl("del-dialog").showModal();
+  });
+  cutEl("del-ack").addEventListener("change", (e) => { cutEl("del-confirm").disabled = !e.target.checked; });
+  cutEl("del-cancel").addEventListener("click", () => cutEl("del-dialog").close());
+  cutEl("del-confirm").addEventListener("click", async () => {
+    cutEl("del-confirm").disabled = true;
+    try {
+      const r = await cutApi(`/api/video?video_path=${vp}`, "DELETE");
+      if (r.failed_files) alert(t("del.leftover", { n: r.failed_files }));
+      location.href = "/";
+    } catch (e) {
+      cutEl("del-msg").textContent = t(e.message === "busy" ? "del.busy" : e.message === "search_unavailable" ? "del.noSearch" : "del.error");
+      cutEl("del-confirm").disabled = false;
+    }
+  });
+  initDelete();
 
   let lineage = null;
   const videoLink = (v) => `<a href="/video?path=${encodeURIComponent(v.video_path)}">${escHtml(v.name)}</a>`;
