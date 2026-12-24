@@ -246,6 +246,13 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id, id);
 
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS ai_metrics (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL,
@@ -946,6 +953,33 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
+USER_PREF_KEYS = ("debug",)     # preferências aceitas (valores "0"/"1")
+
+
+def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
+        saved = {r["key"]: r["value"] for r in rows}
+        return {"debug": saved.get("debug") == "1"}
+    finally:
+        conn.close()
+
+
+def set_user_pref(user_id: int, key: str, value: bool, db_path: str | None = None) -> None:
+    if key not in USER_PREF_KEYS:
+        raise ValueError("invalid pref")
+    conn = get_db(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?) "
+            "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+            (user_id, key, "1" if value else "0"),
+        )
+    finally:
+        conn.close()
+
+
 _METRIC_COLS = ("user_id", "kind", "status", "model_id", "model", "conversation_id", "total_ms", "ttft_ms",
                 "prompt_tokens", "completion_tokens", "tokens_per_sec", "estimated", "calls", "queue_busy")
 
@@ -956,7 +990,7 @@ def add_ai_metric(m: dict, db_path: str | None = None) -> None:
         conn.execute(
             f"INSERT INTO ai_metrics (created_at, {', '.join(_METRIC_COLS)}) "
             f"VALUES (?, {', '.join('?' * len(_METRIC_COLS))})",
-            (utc_now(), *[m.get(c) for c in _METRIC_COLS]),
+            (utc_now(), *[(m.get(c) or 0) if c in ("estimated", "calls", "queue_busy") else m.get(c) for c in _METRIC_COLS]),
         )
     finally:
         conn.close()

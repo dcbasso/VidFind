@@ -203,7 +203,7 @@ def skill_run(sid: int):
             return
         parts = []
         try:
-            for chunk in ai.chat(provider, full["model"], messages, stream=True, temperature=0.3):
+            for chunk in ai.chat(provider, full["model"], messages, stream=True, temperature=ai.ai_params()["ai_temperature_skill"]):
                 delta = chunk.choices[0].delta.content if chunk.choices else None
                 if not chunk.choices:
                     meter.usage(chunk)

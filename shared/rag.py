@@ -8,6 +8,7 @@ Funções puras (exceto `retrieve`) para serem testadas sem Meilisearch nem mode
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 
 import requests
@@ -81,7 +82,7 @@ def _shares_word(text: str, question: str) -> bool:
 
 
 def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
-             limit: int = MAX_SNIPPETS) -> list[dict]:
+             limit: int = MAX_SNIPPETS, trace: list | None = None) -> list[dict]:
     """Busca falas + cenas. Várias consultas, nesta ordem de prioridade:
     1) cada termo entre aspas como FRASE EXATA (só palavras-chave);
     2) a pergunta sem palavras vazias (híbrido);
@@ -113,12 +114,19 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
 
     merged, seen = [], set()
     for i, (q, hybrid, n) in enumerate(plan):
+        t_q = time.perf_counter()
         try:
             hits = hits_for(q, hybrid, n)
         except RuntimeError:
+            if trace is not None:
+                trace.append({"query": q, "mode": "hybrid" if hybrid else "keyword", "error": True})
             if i == len(plan) - 1 and not merged:
                 raise                      # nenhuma consulta funcionou: erro de verdade
             continue
+        before = len(merged)
+        if trace is not None:
+            trace.append({"query": q, "mode": "hybrid" if hybrid else "keyword", "hits": len(hits),
+                          "ms": int((time.perf_counter() - t_q) * 1000)})
         for h in hits:
             text = h.get("text") or ""
             if hybrid and text and len(text.split()) < MIN_WORDS and not _shares_word(text, question):
@@ -127,6 +135,8 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
             if key not in seen:
                 seen.add(key)
                 merged.append(h)
+        if trace is not None:
+            trace[-1]["new"] = len(merged) - before
     return to_snippets(merged)
 
 

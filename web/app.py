@@ -67,6 +67,7 @@ from auth import load_current_user, login_required, scope_required, admin_requir
 from openapi import build_openapi_spec
 from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
+from profile_routes import bp as profile_bp
 from skill_routes import bp as skills_bp
 from recipe_routes import bp as recipes_bp
 from edit_routes import bp as edits_bp
@@ -97,6 +98,7 @@ ensure_default_admin()
 ensure_default_ai_provider(os.environ.get("OLLAMA_URL", ""), os.environ.get("OLLAMA_CHAT_MODEL", ""))
 app.register_blueprint(ai_bp)
 app.register_blueprint(ask_bp)
+app.register_blueprint(profile_bp)
 app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(edits_bp)

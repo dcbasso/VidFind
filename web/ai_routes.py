@@ -10,6 +10,8 @@ from flask import Blueprint, Response, jsonify, request
 
 from shared import ai
 from shared.db import (
+    get_all_settings,
+    set_setting,
     AI_API_TYPES,
     add_ai_model,
     create_ai_provider,
@@ -205,3 +207,31 @@ def ai_metrics():
         "completion_tokens_avg": _avg([r["completion_tokens"] for r in v]),
     } for k, v in sorted(by_model.items())]
     return jsonify({"summary": summary, "errors": sum(1 for r in rows if r["status"] != "ok"), "items": rows})
+
+
+@bp.get("/api/ai/params")
+@admin_required
+def ai_params_get():
+    return jsonify({"params": ai.ai_params(),
+                    "limits": {k: {"default": v[0], "min": v[1], "max": v[2]} for k, v in ai.PARAM_SPECS.items()}})
+
+
+@bp.patch("/api/ai/params")
+@admin_required
+def ai_params_patch():
+    d = _body()
+    clean = {}
+    for k, v in d.items():
+        spec = ai.PARAM_SPECS.get(k)
+        if not spec:
+            return jsonify({"error": "invalid_param", "param": k}), 400
+        try:
+            n = spec[3](v)
+        except (TypeError, ValueError):
+            return jsonify({"error": "invalid_value", "param": k}), 400
+        if not spec[1] <= n <= spec[2]:
+            return jsonify({"error": "out_of_range", "param": k, "min": spec[1], "max": spec[2]}), 400
+        clean[k] = n
+    for k, n in clean.items():
+        set_setting(k, str(n))
+    return jsonify({"params": ai.ai_params()})

@@ -140,6 +140,7 @@
       "ask.errModel": "O modelo não respondeu. Tente de novo ou escolha outro modelo.",
       "nav.upload": "+ Enviar Vídeo",
       "nav.admin": "Fila & Admin",
+      "nav.profile": "Perfil",
       "nav.logout": "Sair",
 
       "shortcuts.title": "ATALHOS",
@@ -378,6 +379,7 @@
       "ask.errModel": "The model did not answer. Try again or pick another model.",
       "nav.upload": "+ Upload Video",
       "nav.admin": "Queue & Admin",
+      "nav.profile": "Profile",
       "nav.logout": "Sign out",
 
       "shortcuts.title": "SHORTCUTS",

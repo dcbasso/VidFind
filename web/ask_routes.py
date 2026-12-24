@@ -4,6 +4,7 @@
 
 import json
 import os
+import time
 
 from flask import Blueprint, Response, jsonify, request
 
@@ -16,6 +17,7 @@ from shared.db import (
     delete_ai_conversation,
     get_ai_conversation,
     get_ai_model,
+    get_user_prefs,
     list_ai_conversations,
     list_ai_models_for_role,
 )
@@ -73,6 +75,15 @@ def ask():
     busy = is_local and count_running_jobs() > 0
 
     use_agent = d.get("agent") is True
+    debug = get_user_prefs(me["id"])["debug"]
+    params = ai.ai_params()
+
+    def debug_info(m: dict, **extra) -> dict | None:
+        """Só vai para a tela de quem ligou o modo debug no perfil."""
+        if not debug:
+            return None
+        return {"model": full["model"], "provider": full["provider_kind"], "queue_busy": busy,
+                "num_ctx": params["ai_num_ctx"], **extra}
 
     def generate_agent():
         yield _sse("meta", {
@@ -86,12 +97,14 @@ def ask():
         @meter.wrap
         def chat_fn(messages, tools):
             extra = {"tools": tools} if tools else {}
-            return ai.chat(provider, full["model"], messages, stream=False, temperature=0.2, **extra)
+            return ai.chat(provider, full["model"], messages, stream=False, temperature=params["ai_temperature_ask"], **extra)
 
         text = ""
+        tools_used = []
         try:
-            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question):
+            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question, params["ai_agent_max_steps"]):
                 if kind == "tool":
+                    tools_used.append(payload.get("name"))
                     yield _sse("tool", payload)
                 else:
                     text = payload
@@ -101,7 +114,9 @@ def ask():
             return
         answer, cited = rag.validate_citations(text, ctx.pool)
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
-        yield _sse("done", {"answer": answer, "sources": cited, "metrics": meter.finish()})
+        m = meter.finish()
+        yield _sse("done", {"answer": answer, "sources": cited, "metrics": m,
+                            "debug": debug_info(m, tools=tools_used, max_steps=params["ai_agent_max_steps"])})
 
     def generate():
         yield _sse("meta", {
@@ -109,11 +124,14 @@ def ask():
             "model": {"id": model["id"], "label": model.get("label"), "kind": full["provider_kind"]},
             "queue_busy": busy,
         })
+        trace: list = []
+        t_search = time.perf_counter()
         try:
-            snippets = rag.retrieve(MEILI_URL, MEILI_KEY, question, folder)
+            snippets = rag.retrieve(MEILI_URL, MEILI_KEY, question, folder, trace=trace)
         except Exception:
             yield _sse("error", {"error": "search_failed"})
             return
+        search_ms = int((time.perf_counter() - t_search) * 1000)
         yield _sse("sources", {"sources": snippets})
         add_ai_message(conv["id"], "user", question)
 
@@ -121,7 +139,7 @@ def ask():
         meter = Meter("ask", me["id"], model["id"], full["model"], conv["id"], busy)
         try:
             stream = ai.chat(provider, full["model"], rag.build_messages(question, snippets, history),
-                             stream=True, temperature=0.2)
+                             stream=True, temperature=params["ai_temperature_ask"])
             for chunk in stream:
                 delta = chunk.choices[0].delta.content if chunk.choices else None
                 if chunk.choices is not None and not chunk.choices:
@@ -137,7 +155,10 @@ def ask():
 
         answer, cited = rag.validate_citations("".join(parts), snippets)
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
-        yield _sse("done", {"answer": answer, "sources": cited, "metrics": meter.finish()})
+        m = meter.finish()
+        yield _sse("done", {"answer": answer, "sources": cited, "metrics": m,
+                            "debug": debug_info(m, search_ms=search_ms, snippets=len(snippets), queries=trace,
+                                                cited=len(cited))})
 
     return Response(generate_agent() if use_agent else generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
