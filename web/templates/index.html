@@ -363,6 +363,11 @@
     .no-results div { font-family: var(--font-heading); font-size: 14px; }
 
     /* ── Video grid ────────────────────────────────────────────────────────── */
+    .vthumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-md); }
+    .rthumb { width: 112px; margin-top: 6px; }
+    .vpick { margin-left: auto; accent-color: var(--color-accent); cursor: pointer; }
+    .move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
+    .move-bar select { width: auto; min-width: 180px; }
     .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
     .vcard { gap: 10px; cursor: pointer; }
     .vcard .vpath { font-size: 11px; color: var(--color-neutral-500); display: flex; align-items: center; gap: 6px; }
@@ -991,6 +996,7 @@
         <div class="card rcard">
           <div class="ts-col">
             <span class="ts-time">${escHtml(r.timestamp)}</span>
+            ${thumb(r.video_path, "rthumb")}
             <span class="tag tag-accent">${t(isScenes ? "tag.scene" : "tag.caption")}</span>
             ${!contentLang && r.lang ? `<span class="tag">${escHtml(r.lang)}</span>` : ""}
           </div>
@@ -1030,6 +1036,34 @@
       });
   }
 
+  const thumb = (path, cls) => `<img class="vthumb ${cls || ""}" loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(path)}" onerror="this.remove()">`;
+  const picked = new Set();      // vídeos marcados para mudar de coleção
+
+  async function renderMoveBar(msg) {
+    const bar = document.getElementById("move-bar");
+    if (!bar) return;
+    bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("mv.all")}</button>`
+      + (picked.size ? `<span>${t("mv.selected", { n: picked.size })}</span><select class="input" id="move-to" aria-label="${t("mv.to")}"></select>
+        <button type="button" class="btn btn-primary" data-move="go">${t("mv.move")}</button>
+        <button type="button" class="btn btn-ghost" data-move="clear">${t("mv.clear")}</button>` : `<span>${t("mv.hint")}</span>`)
+      + `<span role="status">${escHtml(msg || "")}</span>`;
+    if (!picked.size) return;
+    await VFColl.load();
+    if (document.getElementById("move-to")) VFColl.fill(document.getElementById("move-to"), { empty: "coll.none" });
+  }
+
+  async function moveBarClick(what) {
+    if (what === "clear") picked.clear();
+    if (what === "all") lastVideos.forEach((v) => picked.add(v.video_path));
+    if (what !== "go") return renderVideos();
+    const folder = document.getElementById("move-to").value, target = (await VFColl.load()).find((c) => c.folder === folder);
+    const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_paths: [...picked], collection_id: target.id }) }).catch(() => null);
+    if (!r || !r.ok) return renderMoveBar(t(r && r.status === 409 ? "mv.busy" : "mv.failed"));
+    picked.clear();
+    loadVideos();
+  }
+
   function renderVideos() {
     const folder = folderByTab.videos;
     const filtered = allVideos.filter((v) => (!folder || collOf(v.folder) === folder) && (!tagFilter || (v.tags || []).includes(tagFilter)));
@@ -1038,6 +1072,7 @@
       return;
     }
     lastVideos = filtered;
+    [...picked].forEach((p) => { if (!allVideos.some((v) => v.video_path === p)) picked.delete(p); });
     const groups = {};
     filtered.forEach((v) => {
       const key = collOf(v.folder);
@@ -1045,6 +1080,7 @@
     });
     const showHeaders = Object.keys(groups).length > 1;
     let html = `<div class="result-count"><strong>${filtered.length}</strong> ${t(filtered.length === 1 ? "videos.one" : "videos.many")}</div>`;
+    html += `<div class="move-bar" id="move-bar"></div>`;
     let idx = 0;
     Object.entries(groups).sort(([a], [b]) => VFColl.label(a).localeCompare(VFColl.label(b))).forEach(([g, vids]) => {
       if (showHeaders) html += `<div class="folder-header">${escHtml(VFColl.label(g))}</div>`;
@@ -1061,7 +1097,8 @@
           : "";
         html += `
           <div class="card vcard" data-video-idx="${i}">
-            <div class="vpath">${icon("folder")}${g2}</div>
+            ${thumb(v.video_path)}
+            <div class="vpath">${icon("folder")}${g2}${v.video_id ? `<input type="checkbox" class="vpick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}" ${picked.has(v.video_path) ? "checked" : ""}>` : ""}</div>
             <div class="card-title" title="${escHtml(v.video_name)}">${escHtml(v.video_name)}</div>
             <div class="card-meta">${icon("clock")}${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</div>
             ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${escHtml(n)}</span>`).join("")}</div>` : ""}
@@ -1077,6 +1114,7 @@
       html += `</div>`;
     });
     contentEl.innerHTML = html;
+    renderMoveBar();
   }
 
   // ── Content delegation (play / copy / recent / vcard) ───────────────────────
@@ -1088,6 +1126,15 @@
       render();
       return;
     }
+    const pick = e.target.closest("[data-pick]");
+    if (pick) {
+      const path = allVideos[+pick.dataset.pick].video_path;
+      if (pick.checked) picked.add(path); else picked.delete(path);
+      renderMoveBar();
+      return;
+    }
+    const moveBtn = e.target.closest("[data-move]");
+    if (moveBtn) return void moveBarClick(moveBtn.dataset.move);
     const actionBtn = e.target.closest("[data-action]");
     if (actionBtn) {
       const { action, src, idx } = actionBtn.dataset;

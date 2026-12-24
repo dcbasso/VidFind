@@ -386,6 +386,16 @@
         <div class="video-folder" id="detail-folder">—</div>
         <div class="video-name" id="detail-name">Carregando…</div>
         <div class="cut-note" id="detail-source"></div>
+        <div class="cut-row" id="organize" hidden>
+          <label><span data-i18n="mv.to">Coleção</span><select id="detail-collection"></select></label>
+          <button type="button" class="action-btn" id="detail-move" data-i18n="mv.move">Mover</button>
+          <img id="detail-thumb" alt="" style="width:96px;border-radius:6px">
+          <button type="button" class="action-btn" id="thumb-frame" data-i18n="th.frame">Usar quadro atual</button>
+          <button type="button" class="action-btn" id="thumb-upload" data-i18n="th.upload">Enviar miniatura</button>
+          <input type="file" id="thumb-file" accept="image/jpeg,image/png,image/webp" hidden>
+          <button type="button" class="action-btn" id="thumb-reset" data-i18n="th.reset">Miniatura automática</button>
+          <span class="cut-note" id="organize-msg" role="status"></span>
+        </div>
         <div class="tag-row" id="detail-tags" hidden>
           <span id="tag-list" class="tag-row"></span>
           <input class="tag-input" id="tag-input" list="tag-options" maxlength="40" data-i18n-ph="tags.add">
@@ -878,6 +888,46 @@
     });
   }
 
+  // ── Coleção e miniatura ─────────────────────────────────────────────────
+  function initOrganize(folder) {
+    const el = (id) => document.getElementById(id);
+    const say = (key) => { el("organize-msg").textContent = key ? t(key) : ""; };
+    const url = "/api/video/thumbnail", q = `?video_path=${encodeURIComponent(videoPath)}`;
+    const refresh = () => {
+      const src = `${url}${q}&v=${Date.now()}`;
+      el("detail-thumb").src = src;
+      document.getElementById("video-player").poster = src;
+    };
+    const thumbDone = async (req) => {
+      const r = await req.catch(() => null);
+      say(r && r.ok ? "th.saved" : "th.failed");
+      if (r && r.ok) refresh();
+    };
+    VFColl.fill(el("detail-collection"), { value: VFColl.key(folder), empty: "coll.none" });
+    el("organize").hidden = false;
+    refresh();
+    el("detail-move").addEventListener("click", async () => {
+      const chosen = el("detail-collection").value, target = (await VFColl.load()).find((c) => c.folder === chosen);
+      const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_paths: [videoPath], collection_id: target.id }) }).catch(() => null);
+      say(r && r.ok ? "mv.done" : r && r.status === 409 ? "mv.busy" : "mv.failed");
+      if (r && r.ok) el("detail-folder").textContent = VFColl.label((await r.json()).folder);
+    });
+    el("thumb-frame").addEventListener("click", () => thumbDone(fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_path: videoPath, time: document.getElementById("video-player").currentTime }) })));
+    el("thumb-upload").addEventListener("click", () => el("thumb-file").click());
+    el("thumb-file").addEventListener("change", () => {
+      const file = el("thumb-file").files[0];
+      if (!file) return;
+      const body = new FormData();
+      body.append("video_path", videoPath);
+      body.append("file", file);
+      el("thumb-file").value = "";
+      thumbDone(fetch(url, { method: "POST", body }));
+    });
+    el("thumb-reset").addEventListener("click", () => thumbDone(fetch(url + q, { method: "DELETE" })));
+  }
+
   // ── Video metadata → fill header info ─────────────────────────────────────
   Promise.all([fetch(`/api/videos`).then(r => r.json()), VFColl.load()]).then(([list]) => {
     const v = list.find(x => x.video_path === videoPath);
@@ -885,6 +935,7 @@
     document.getElementById("detail-name").textContent   = v.video_name || videoPath;
     document.getElementById("detail-folder").textContent = VFColl.label(v.folder);
     document.title = v.video_name || t("video.dlVideo");
+    if (v.video_id) initOrganize(v.folder);
   }).catch(() => {
     // Fallback: derive name from path
     const parts = videoPath.split("/");

@@ -270,7 +270,7 @@
     .conv-hint.warn { color: var(--color-accent-200, var(--color-accent)); }
     .conv-link { font-size: 12px; color: var(--color-accent); }
     .conv-tune { font: inherit; font-size: 12px; margin-right: 12px; padding: 4px 10px; cursor: pointer; color: var(--color-accent); background: none; border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 6px); }
-    .conv-dialog { width: min(560px, 92vw); padding: 20px; background: var(--color-bg, var(--bg)); color: var(--color-text, var(--text)); border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 8px); }
+    .conv-dialog { margin: auto; max-height: 92vh; overflow: auto; width: min(560px, 92vw); padding: 20px; background: var(--color-bg, var(--bg)); color: var(--color-text, var(--text)); border: 1px solid var(--color-neutral-700); border-radius: var(--radius-md, 8px); }
     .conv-dialog::backdrop { background: rgba(0, 0, 0, .6); }
     .conv-dialog h3 { margin: 0 0 12px; font-size: 16px; }
     .conv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; }
