@@ -166,3 +166,56 @@ def test_queue_busy_flag_only_for_local(env, monkeypatch):
     c = app_mod.app.test_client()
     _login(c, db_mod, "ed@x.com", "editor")
     assert _events(c.post("/api/ask", json={"question": "q"}))[0][1]["queue_busy"] is True
+
+
+# ── recuperação: termo exato entre aspas e ruído de falas curtas ─────────────
+
+def _fake_meili(monkeypatch, rag_mod, by_query):
+    sent = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        q = json["queries"][0]["q"]
+        hybrid = "hybrid" in json["queries"][0]
+        sent.append((q, hybrid))
+        hits = by_query.get(q, [])
+        return SimpleNamespace(status_code=200, json=lambda: {"hits": hits})
+    monkeypatch.setattr(rag_mod.requests, "post", post)
+    return sent
+
+
+def _hit(text, start=1.0, vp="/v/a.mp4"):
+    return {"text": text, "video_name": "a", "video_path": vp, "timestamp": "00:00:01", "start": start,
+            "_federation": {"indexUid": "videos"}}
+
+
+def test_quoted_term_is_searched_as_exact_phrase_first(monkeypatch):
+    from shared import rag
+    sent = _fake_meili(monkeypatch, rag, {'"peraí"': [_hit("Não, peraí.", 73)],
+                                          "foi dito alguma vez a palavra \"peraí\"?": [_hit("assunto qualquer longo o bastante")]})
+    out = rag.retrieve("http://m", "k", 'foi dito alguma vez a palavra "peraí"?')
+    assert sent[0] == ('"peraí"', False)                       # frase exata, só palavras-chave
+    assert out[0]["text"] == "Não, peraí." and out[0]["n"] == 1   # acerto exato vem primeiro, mesmo curto
+    assert any(q == "peraí" and h for q, h in sent)            # e a pergunta sem palavras vazias
+
+
+def test_short_semantic_noise_is_dropped_but_exact_hits_kept(monkeypatch):
+    from shared import rag
+    _fake_meili(monkeypatch, rag, {"qual o diferencial do atendimento": [_hit("Tá."), _hit("Mais focada."),
+                                                                          _hit("Respeito pelas suas necessidades e esse investimento.", 5)]})
+    out = rag.retrieve("http://m", "k", "qual o diferencial do atendimento")
+    assert [x["text"] for x in out] == ["Respeito pelas suas necessidades e esse investimento."]
+
+
+def test_short_hit_with_a_question_word_survives_without_quotes(monkeypatch):
+    from shared import rag
+    _fake_meili(monkeypatch, rag, {"peraí": [_hit("Não, peraí.", 73), _hit("Tá.", 80)],
+                                   "foi dito peraí nos vídeos?": [_hit("Mais focada.", 90)]})
+    out = rag.retrieve("http://m", "k", "foi dito peraí nos vídeos?")
+    assert [x["text"] for x in out] == ["Não, peraí."]          # "Tá." e "Mais focada." são ruído
+
+
+def test_content_query_and_quotes():
+    from shared import rag
+    assert rag.content_query("foi dito alguma vez a palavra peraí nos vídeos?") == "peraí"
+    assert rag.quoted_terms("alguém falou 'peraí' ou “ok então”?") == ["peraí", "ok então"]
+    assert rag.quoted_terms("it's fine, don't worry") == []

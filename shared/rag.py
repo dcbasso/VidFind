@@ -8,6 +8,7 @@ Funções puras (exceto `retrieve`) para serem testadas sem Meilisearch nem mode
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import requests
 
@@ -17,6 +18,7 @@ SEMANTIC_MIN_SCORE = 0.72
 MAX_SNIPPETS = 12
 MAX_SNIPPET_CHARS = 600
 MAX_HISTORY = 6
+MIN_WORDS = 4          # fala mais curta ("Tá.", "Mais focada.") só entra se repetir uma palavra da pergunta
 
 SYSTEM_PROMPT = """Você responde perguntas sobre um acervo de vídeos usando SOMENTE os trechos numerados enviados abaixo.
 
@@ -44,26 +46,88 @@ def _query(index_uid: str, q: str, flt: str, hybrid: bool) -> dict:
     return body
 
 
+_QUOTED = re.compile(r"[\"“”«»]([^\"“”«»]{2,60})[\"“”«»]|(?<!\w)'([^']{2,60})'(?!\w)")
+_STOP = set("""a o as os um uma uns umas de do da dos das em no na nos nas por para com sem sobre entre ate até
+e ou mas que se como qual quais quem quando onde foi fui era eram ser sao são esta está estao estão tem tém tenho temos
+ha há ja já nao não sim mais menos muito muita muitos muitas algum alguma alguns algumas alguem alguém ninguem ninguém
+dito disse falou fala falar falam vez vezes palavra palavras frase termo videos vídeos video vídeo acervo eu voce você
+nos nós ele ela eles elas meu minha meus minhas seu sua seus suas isso isto aquilo esse essa esses essas este esta""".split())
+
+
+def quoted_terms(question: str) -> list[str]:
+    """Termos entre aspas: o usuário quer a palavra EXATA ("peraí"), não o assunto."""
+    out = []
+    for m in _QUOTED.finditer(question):
+        t = (m.group(1) or m.group(2)).strip()
+        if t and t.lower() not in [o.lower() for o in out]:
+            out.append(t)
+    return out[:3]
+
+
+def content_query(question: str) -> str:
+    """A pergunta sem palavras de enchimento ("foi dito alguma vez…"), para a parte por palavras."""
+    words = [w for w in re.findall(r"\w+", question, re.U) if len(w) >= 3 and w.lower() not in _STOP]
+    return " ".join(words)
+
+
+def _norm(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _shares_word(text: str, question: str) -> bool:
+    """A fala curta repete (pelo radical) alguma palavra relevante da pergunta?"""
+    body = _norm(text)
+    return any(_norm(t)[: max(4, len(t) - 2)] in body for t in content_query(question).split())
+
+
 def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
              limit: int = MAX_SNIPPETS) -> list[dict]:
-    """Busca falas + cenas (híbrido; cai para palavra-chave se o embedder falhar)."""
+    """Busca falas + cenas. Várias consultas, nesta ordem de prioridade:
+    1) cada termo entre aspas como FRASE EXATA (só palavras-chave);
+    2) a pergunta sem palavras vazias (híbrido);
+    3) a pergunta inteira (híbrido).
+    Cai para palavra-chave se o embedder falhar."""
     headers = {"Authorization": f"Bearer {meili_key}", "Content-Type": "application/json"}
     flt = f'folder = "{_escape(folder)}"' if folder else ""
 
-    def run(hybrid: bool):
+    def run(q: str, hybrid: bool, n: int):
         payload = {
-            "queries": [_query("videos", question, flt, hybrid),
-                        _query("video_scenes", question, flt, hybrid)],
-            "federation": {"limit": limit},
+            "queries": [_query("videos", q, flt, hybrid), _query("video_scenes", q, flt, hybrid)],
+            "federation": {"limit": n},
         }
         return requests.post(f"{meili_url}/multi-search", headers=headers, json=payload, timeout=30)
 
-    r = run(True)
-    if r.status_code != 200:
-        r = run(False)
-    if r.status_code != 200:
-        raise RuntimeError(f"meilisearch {r.status_code}")
-    return to_snippets(r.json().get("hits", []))
+    def hits_for(q: str, hybrid: bool, n: int) -> list[dict]:
+        r = run(q, hybrid, n)
+        if r.status_code != 200 and hybrid:
+            r = run(q, False, n)
+        if r.status_code != 200:
+            raise RuntimeError(f"meilisearch {r.status_code}")
+        return r.json().get("hits", [])
+
+    plan = [(f'"{t}"', False, 6) for t in quoted_terms(question)]
+    stripped = content_query(question)
+    if stripped and stripped.lower() != question.strip().lower():
+        plan.append((stripped, True, limit))
+    plan.append((question, True, limit))
+
+    merged, seen = [], set()
+    for i, (q, hybrid, n) in enumerate(plan):
+        try:
+            hits = hits_for(q, hybrid, n)
+        except RuntimeError:
+            if i == len(plan) - 1 and not merged:
+                raise                      # nenhuma consulta funcionou: erro de verdade
+            continue
+        for h in hits:
+            text = h.get("text") or ""
+            if hybrid and text and len(text.split()) < MIN_WORDS and not _shares_word(text, question):
+                continue                 # ruído semântico: fala curta casa com tudo e com nada
+            key = (h.get("video_path"), h.get("start"), h.get("_federation", {}).get("indexUid"), h.get("text") or h.get("description"))
+            if key not in seen:
+                seen.add(key)
+                merged.append(h)
+    return to_snippets(merged)
 
 
 def to_snippets(hits: list[dict]) -> list[dict]:
