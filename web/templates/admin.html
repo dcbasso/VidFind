@@ -308,6 +308,7 @@
         </div>
         <button class="btn btn-primary" type="submit">Salvar Configurações</button>
       </form>
+      <div id="ck-box" style="max-width:520px;margin-top:24px"></div>
     </div>
   </div>
 
@@ -368,7 +369,7 @@
         if (activeTab === "ai") loadAI();
         if (activeTab === "metrics") loadMetrics();
         if (activeTab === "skills") loadSkills();
-        if (activeTab === "settings") loadSettings();
+        if (activeTab === "settings") { loadSettings(); loadCookies(); }
       });
     });
 
@@ -840,6 +841,31 @@
       document.getElementById("set-proxy").value = s.default_proxy_resolution || "720p";
       document.getElementById("set-inbox").value = s.inbox_subdir || "_inbox";
       document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
+    }
+
+    // Cookies de login do Downloader (a API só devolve os domínios)
+    async function loadCookies(method = "GET", body = null, okMsg = "") {
+      const r = await fetch("/api/downloads/cookies", { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+      const c = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        flash(t("dl.err." + (["cookies_invalid", "cookies_too_large"].includes(c.error) ? c.error : "failed")), true);
+        return;
+      }
+      if (okMsg) flash(okMsg, false);
+      document.getElementById("ck-box").innerHTML = `
+        <div class="section-title">${t("dl.cookies")}</div>
+        <p class="muted">${t("dl.cookiesHelp")}</p>
+        <p>${c.configured ? esc(t("dl.cookiesOn", { n: c.domains.length }) + ": " + c.domains.slice(0, 12).join(", ") + (c.domains.length > 12 ? "…" : "")) : t("dl.cookiesOff")}</p>
+        <input type="file" id="ck-file" accept=".txt,text/plain" class="hidden">
+        <button class="btn" type="button" id="ck-up">${t("dl.cookiesUpload")}</button>
+        ${c.configured ? `<button class="btn" type="button" id="ck-del">${t("dl.cookiesRemove")}</button>` : ""}`;
+      const file = document.getElementById("ck-file"), del = document.getElementById("ck-del");
+      document.getElementById("ck-up").onclick = () => file.click();
+      file.onchange = async () => {
+        if (file.files[0]) await loadCookies("PUT", { cookies: await file.files[0].text() }, t("dl.cookiesSaved"));
+        file.value = "";
+      };
+      if (del) del.onclick = () => loadCookies("DELETE", null, t("dl.cookiesRemoved"));
     }
 
     document.getElementById("settings-form").addEventListener("submit", async (e) => {

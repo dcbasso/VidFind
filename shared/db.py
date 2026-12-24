@@ -340,6 +340,26 @@ CREATE TABLE IF NOT EXISTS ai_edit_plans (
     approved_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_ai_edit_plans_user ON ai_edit_plans(user_id, id);
+
+CREATE TABLE IF NOT EXISTS downloads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK(status IN ('queued','running','completed','failed','canceled')),
+    title TEXT NOT NULL DEFAULT '',
+    site TEXT NOT NULL DEFAULT '',
+    progress_pct REAL NOT NULL DEFAULT 0.0,
+    speed_bps REAL,
+    video_ids TEXT NOT NULL DEFAULT '[]',
+    error_code TEXT,
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status, id);
+CREATE INDEX IF NOT EXISTS idx_downloads_user ON downloads(user_id, id);
 """
 
 
@@ -2115,3 +2135,159 @@ def delete_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> 
     finally:
         conn.close()
     return True, plan.get("output_path")
+
+
+# ── Downloads (Downloader: yt-dlp no serviço `downloader`) ────────────────────
+
+_DOWNLOAD_FIELDS = {"title", "site", "progress_pct", "speed_bps"}
+
+
+def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["options"] = json.loads(d.pop("options_json"))
+    ids = json.loads(d.pop("video_ids"))
+    d["videos"] = []
+    if ids:
+        marks = ",".join("?" * len(ids))
+        d["videos"] = [dict(r) for r in conn.execute(
+            f"SELECT id, name, play_path, folder FROM videos WHERE id IN ({marks}) ORDER BY id", ids).fetchall()]
+        # job de indexação mais recente de cada vídeo (o de edição não conta) e a etapa em que ele está
+        jobs = {r["video_id"]: dict(r) for r in conn.execute(
+            f"""SELECT j.video_id, j.id, j.status, j.progress_pct,
+                       (SELECT s.step_type FROM job_steps s WHERE s.job_id = j.id
+                          AND s.status NOT IN ('completed','skipped') ORDER BY s.step_order LIMIT 1) AS step
+                FROM jobs j WHERE j.id IN (
+                    SELECT MAX(id) FROM jobs WHERE video_id IN ({marks})
+                      AND json_extract(options_json, '$.edit_plan_id') IS NULL GROUP BY video_id)""", ids).fetchall()}
+        for v in d["videos"]:
+            v["job"] = jobs.get(v["id"])
+            if v["job"]:
+                v["job"].pop("video_id")
+    return d
+
+
+def create_download(user_id: int, url: str, options: dict, db_path: str | None = None) -> tuple[dict, bool]:
+    """Enfileira a URL. Se o mesmo usuário já a tem ativa, devolve a existente (criado=False)."""
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM downloads WHERE user_id = ? AND url = ? AND status IN ('queued','running')",
+            (user_id, url)).fetchone()
+        created = row is None
+        if created:
+            now = utc_now()
+            cur = conn.execute(
+                "INSERT INTO downloads (user_id, url, options_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, url, json.dumps(options, ensure_ascii=False), now, now))
+            row = conn.execute("SELECT * FROM downloads WHERE id = ?", (cur.lastrowid,)).fetchone()
+        conn.execute("COMMIT")
+        return _download_dict(conn, row), created
+    finally:
+        conn.close()
+
+
+def get_download(download_id: int, user_id: int | None, db_path: str | None = None) -> dict | None:
+    """`user_id=None` só para o worker; a API sempre passa o usuário (download alheio = None)."""
+    conn = get_db(db_path)
+    try:
+        sql, args = "SELECT * FROM downloads WHERE id = ?", [download_id]
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        row = conn.execute(sql, args).fetchone()
+        return _download_dict(conn, row) if row else None
+    finally:
+        conn.close()
+
+
+def list_downloads(user_id: int, limit: int = 50, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM downloads WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                            (user_id, limit)).fetchall()
+        return [_download_dict(conn, r) for r in rows]
+    finally:
+        conn.close()
+
+
+def claim_next_download(db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(
+            "UPDATE downloads SET status = 'running', progress_pct = 0, updated_at = ? WHERE id = "
+            "(SELECT id FROM downloads WHERE status = 'queued' ORDER BY id LIMIT 1) RETURNING *",
+            (utc_now(),)).fetchone()
+        return _download_dict(conn, row) if row else None
+    finally:
+        conn.close()
+
+
+def requeue_running_downloads(db_path: str | None = None) -> int:
+    """Na partida do serviço (há um só downloader): o que ficou 'running' foi interrompido."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute("UPDATE downloads SET status = 'queued', updated_at = ? WHERE status = 'running'",
+                            (utc_now(),)).rowcount
+    finally:
+        conn.close()
+
+
+def update_download(download_id: int, db_path: str | None = None, **fields) -> None:
+    fields = {k: v for k, v in fields.items() if k in _DOWNLOAD_FIELDS}
+    if not fields:
+        return
+    conn = get_db(db_path)
+    try:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        conn.execute(f"UPDATE downloads SET {sets}, updated_at = ? WHERE id = ?",
+                     (*fields.values(), utc_now(), download_id))
+    finally:
+        conn.close()
+
+
+def finish_download(download_id: int, status: str, video_ids: list[int] | None = None, error_code: str | None = None,
+                    error_message: str | None = None, db_path: str | None = None) -> bool:
+    """Fecha um download em execução; não sobrescreve um cancelamento feito no meio do caminho."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "UPDATE downloads SET status = ?, video_ids = ?, error_code = ?, error_message = ?, speed_bps = NULL, "
+            "progress_pct = CASE WHEN ? = 'completed' THEN 100 ELSE progress_pct END, updated_at = ? "
+            "WHERE id = ? AND status = 'running'",
+            (status, json.dumps(video_ids or []), error_code, error_message, status, utc_now(), download_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def cancel_download(download_id: int, user_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "UPDATE downloads SET status = 'canceled', speed_bps = NULL, updated_at = ? "
+            "WHERE id = ? AND user_id = ? AND status IN ('queued','running')",
+            (utc_now(), download_id, user_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def retry_download(download_id: int, user_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "UPDATE downloads SET status = 'queued', progress_pct = 0, error_code = NULL, error_message = NULL, "
+            "updated_at = ? WHERE id = ? AND user_id = ? AND status IN ('failed','canceled')",
+            (utc_now(), download_id, user_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_download(download_id: int, user_id: int, db_path: str | None = None) -> bool:
+    """Tira da lista. Os vídeos já baixados continuam no acervo."""
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "DELETE FROM downloads WHERE id = ? AND user_id = ? AND status NOT IN ('queued','running')",
+            (download_id, user_id)).rowcount > 0
+    finally:
+        conn.close()

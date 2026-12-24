@@ -218,6 +218,17 @@
     .rcp-row .note { color: var(--color-neutral-400); font-size: 12px; }
     .rcp-row select.input { width: auto; }
     .rcp-ro { font-size: 12px; color: var(--color-neutral-400); }
+    .dl-grid { display: flex; gap: 10px; flex-wrap: wrap; }
+    .dl-grid label { flex: 1; min-width: 150px; }
+    .rcp-form .dl-checks { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+    .rcp-form .dl-checks label { flex-direction: row; align-items: center; gap: 6px; }
+    .dl-block { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--color-neutral-800); padding-top: 10px; }
+    .dl-block > b { font-size: 13px; }
+    .dl-block > b span { color: var(--color-accent); margin-right: 6px; }
+    .dl-bar { height: 4px; border-radius: 999px; background: var(--color-neutral-800); overflow: hidden; }
+    .dl-bar i { display: block; height: 100%; background: var(--color-accent); }
+    .dl-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #dl-list { display: flex; flex-direction: column; gap: 10px; }
     .ask-form { display: flex; gap: 8px; align-items: flex-end; }
     .ask-form textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; font: inherit; }
     /* ── Body: sidebar + main ──────────────────────────────────────────────── */
@@ -455,13 +466,14 @@
         <button class="nav-item" data-tab="videos"></button>
         <button class="nav-item" data-tab="perguntar"></button>
         <button class="nav-item" data-tab="receitas"></button>
+        <button class="nav-item" data-tab="downloader"></button>
       </div>
       <div class="hr"></div>
       <div class="shortcuts">
         <label data-i18n="shortcuts.title">ATALHOS</label>
         <div class="rows">
           <div class="row"><span data-i18n="shortcuts.search">Buscar</span><kbd>/</kbd></div>
-          <div class="row"><span data-i18n="shortcuts.switchTab">Trocar aba</span><kbd>1·2·3·4·5·6</kbd></div>
+          <div class="row"><span data-i18n="shortcuts.switchTab">Trocar aba</span><kbd>1·2·3·4·5·6·7</kbd></div>
           <div class="row"><span data-i18n="shortcuts.closePlayer">Fechar player</span><kbd>Esc</kbd></div>
         </div>
       </div>
@@ -738,7 +750,8 @@
   let foldersCaptions = [];
   let allVideos = [];
   let videosLoaded = false;
-  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "" };
+  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "", downloader: "" };
+  const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader"]; // abas com tela própria
   const TEXT_TABS = ["geral", "legendas", "cenas"];
   const SEARCH_LABELS = {
     geral: ["filter.searchAll", "filter.searchAllPh"],
@@ -802,6 +815,7 @@
     { id: "videos", labelKey: "nav.videos", icon: "film" },
     { id: "perguntar", labelKey: "nav.ask", icon: "chat" },
     { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
+    { id: "downloader", labelKey: "nav.downloader", icon: "download" },
   ];
 
   // ── Recent searches ─────────────────────────────────────────────────────────
@@ -823,7 +837,7 @@
       const def = TAB_DEFS.find((t) => t.id === b.dataset.tab);
       const tab = b.dataset.tab;
       const count = tab === "geral" ? statsData.captions + statsData.scenes
-        : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : tab === "perguntar" || tab === "receitas" ? 0 : statsData.videos;
+        : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : NO_SEARCH_TABS.includes(tab) ? 0 : statsData.videos;
       b.classList.toggle("active", b.dataset.tab === activeTab);
       b.innerHTML = `${icon(def.icon)}<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
     });
@@ -846,7 +860,7 @@
   }
   folderSelect.addEventListener("change", () => {
     folderByTab[activeTab] = folderSelect.value;
-    if (activeTab === "perguntar" || activeTab === "receitas") return; // nada a refazer ao trocar a pasta
+    if (NO_SEARCH_TABS.includes(activeTab)) return; // nada a refazer ao trocar a pasta
     render();
   });
 
@@ -860,7 +874,7 @@
     modeField.classList.toggle("hidden", !isText);
     langField.classList.toggle("hidden", !isText);
     if (isText) applySearchLabels(tab);
-    document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas");
+    document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas" || tab === "downloader");
     buildFolderSelect();
     if (tab === "videos" && !videosLoaded) loadVideos();
     else render();
@@ -871,6 +885,7 @@
     if (activeTab === "videos") return renderVideos();
     if (activeTab === "perguntar") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
+    if (activeTab === "downloader") return renderDownloader();
     const q = searchInput.value.trim();
     if (!q) return renderEmptyState();
     runTextSearch(q);
@@ -883,7 +898,7 @@
 
   // ── Empty state ─────────────────────────────────────────────────────────────
   function renderEmptyState() {
-    if (activeTab === "perguntar" || activeTab === "receitas") return;
+    if (NO_SEARCH_TABS.includes(activeTab)) return;
     const hint = t(activeTab === "geral" ? "empty.hintAll" : activeTab === "legendas" ? "empty.hintSpeech" : "empty.hintScene");
     const stats = [
       { icon: "caption", value: num(statsData.captions), label: t("empty.captionsIndexed") },
@@ -1327,6 +1342,7 @@
     else if (e.key === "4") setTab("videos");
     else if (e.key === "5") setTab("perguntar");
     else if (e.key === "6") setTab("receitas");
+    else if (e.key === "7") setTab("downloader");
   });
 
   // ── Perguntar ao acervo (RAG + SSE) ─────────────────────────────────────────
@@ -1806,6 +1822,143 @@
       });
     }
     bindPanel();
+  }
+
+  // ── Downloader (yt-dlp: YouTube, Instagram, TikTok…) ───────────────────────
+  const DL_ERRORS = ["urls_required", "url_invalid", "url_not_allowed", "too_many_urls", "insufficient_scope",
+    "unsupported_url", "rate_limited", "login_required", "geo_blocked", "drm", "blocked", "unavailable",
+    "no_video", "too_large", "disk_full", "timeout"];
+  const dl = { data: null, poll: null, langs: { "pt-BR": "Português (Brasil)", en: "English", es: "Español" } };
+  const dlErr = (code) => t("dl.err." + (DL_ERRORS.includes(code) ? code : "failed"));
+  const dlActive = (d) => d.status === "queued" || d.status === "running";
+  const dlForm = () => { try { return JSON.parse(localStorage.getItem("vf-dl-form") || "{}"); } catch (e) { return {}; } };
+
+  const DL_STEPS = { transcode: "transcode", subtitle: "subtitle", translate_sub: "translate", scenes: "scenes", translate_scenes: "translate" };
+  const jobActive = (j) => !!j && ["queued", "running", "canceling"].includes(j.status);
+
+  // Um só estado por linha: do link na fila até o vídeo pronto para busca.
+  function dlState(d) {
+    if (d.status !== "completed") return { key: d.status, pct: d.status === "running" ? d.progress_pct || 0 : null };
+    const jobs = d.videos.map((v) => v.job).filter(Boolean);
+    const cur = jobs.find((j) => j.status === "running") || jobs.find(jobActive);
+    if (cur) {
+      const waiting = cur.status === "queued" || !cur.step;
+      return { key: waiting ? "waiting" : DL_STEPS[cur.step.split(":")[0]] || "waiting", pct: waiting ? null : cur.progress_pct || 0,
+        done: jobs.filter((j) => j.status === "completed").length, active: true };
+    }
+    const failed = jobs.find((j) => j.status === "failed");
+    if (failed) return { key: "jobFailed", retryJob: failed.id };
+    if (jobs.some((j) => j.status === "paused")) return { key: "paused" };
+    if (jobs.some((j) => j.status === "canceled")) return { key: "jobCanceled" };
+    return { key: jobs.length && (d.options.generate_subtitles || d.options.generate_scenes) ? "ready" : "completed" };
+  }
+
+  function dlRowHtml(d) {
+    const st = dlState(d), pct = st.pct === null || st.pct === undefined ? null : Math.round(st.pct);
+    const speed = d.status === "running" && d.speed_bps ? ` · ${(d.speed_bps / 1048576).toFixed(1)} MB/s` : "";
+    const many = st.active && d.videos.length > 1 ? ` · ${t("dl.ofN", { done: st.done, n: d.videos.length })}` : "";
+    return `<div class="rcp-panel">
+      <div class="rcp-row"><span class="who"><b>${escHtml(d.title || d.url)}</b></span>
+        <span class="rcp-badge ${st.key === "ready" ? "shared" : ""}">${t("dl.st." + st.key)}${pct !== null ? ` ${pct}%` : ""}${speed}${many}</span></div>
+      <div class="rcp-ro dl-url">${d.site ? escHtml(d.site) + " · " : ""}<a href="${escHtml(d.url)}" target="_blank" rel="noopener noreferrer">${escHtml(d.url)}</a></div>
+      ${pct !== null ? `<div class="dl-bar"><i style="width:${pct}%"></i></div>` : ""}
+      ${d.status === "failed" ? `<div>${dlErr(d.error_code)}</div>${d.error_message && d.error_message !== d.error_code ? `<div class="rcp-ro">${escHtml(d.error_message)}</div>` : ""}` : ""}
+      <div class="rcp-actions">
+        ${d.videos.map((v) => `<a class="btn btn-secondary" href="/video?path=${encodeURIComponent(v.play_path)}">${icon("play")}${d.videos.length > 1 ? escHtml(v.name) : t("dl.open")}</a>`).join("")}
+        ${dlActive(d) ? `<button class="btn btn-secondary" data-dl="cancel" data-id="${d.id}">${icon("x")}${t("dl.cancel")}</button>` : ""}
+        ${d.status === "failed" || d.status === "canceled" ? `<button class="btn btn-secondary" data-dl="retry" data-id="${d.id}">${t("dl.retry")}</button>` : ""}
+        ${st.retryJob ? `<button class="btn btn-secondary" data-dl="retry-job" data-id="${st.retryJob}">${t("dl.retry")}</button>` : ""}
+        ${dlActive(d) ? "" : `<button class="btn btn-ghost" data-dl="remove" data-id="${d.id}">${t("dl.remove")}</button>`}
+      </div></div>`;
+  }
+
+  async function dlRefresh() {
+    clearTimeout(dl.poll);
+    try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { /* mantém a última lista */ }
+    const box = document.getElementById("dl-list");
+    if (activeTab !== "downloader" || !box) return;
+    const list = (dl.data && dl.data.downloads) || [];
+    box.innerHTML = list.length ? list.map(dlRowHtml).join("") : `<div class="empty-hint">${icon("download")}<div>${t("dl.empty")}</div></div>`;
+    if (list.some((d) => d.videos.length)) videosLoaded = false;   // a aba Vídeos recarrega com os novos
+    clearTimeout(dl.poll);
+    if (list.some(dlActive)) dl.poll = setTimeout(dlRefresh, 2000);
+    else if (list.some((d) => dlState(d).active)) dl.poll = setTimeout(dlRefresh, 4000);
+  }
+
+  async function renderDownloader() {
+    const typed = (document.getElementById("dl-urls") || {}).value || "";   // trocar o idioma não apaga os links
+    contentEl.innerHTML = loading();
+    try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { dl.data = null; }
+    if (activeTab !== "downloader") return;
+    const f = Object.assign({ quality: "1080", folder: "", resolutions: ["720p"], primary_lang: "pt-BR", extra_langs: [], subs: true, scenes: true, interval: 10 }, dlForm());
+    const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${label}</option>`;
+    const check = (attrs, label, on) => `<label><input type="checkbox" ${attrs} ${on ? "checked" : ""}> ${label}</label>`;
+    const folders = [...new Set(foldersCaptions.map(dispFolder).filter((x) => x && x !== "."))];
+    contentEl.innerHTML = `<div class="rcp">
+      <div class="rcp-head"><h2>${t("dl.title")}</h2></div>
+      <div class="rcp-ro">${t("dl.intro")}</div>
+      <form class="rcp-panel rcp-form" id="dl-form">
+        <label>${t("dl.urls")}<textarea class="input" id="dl-urls" rows="3" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…&#10;https://www.instagram.com/reel/…&#10;https://www.tiktok.com/@…/video/…"></textarea></label>
+        <div class="dl-block"><b><span>1</span>${t("dl.step1")}</b>
+          <div class="dl-grid">
+            <label>${t("dl.quality")}<select class="input" id="dl-quality">${["best", "2160", "1440", "1080", "720", "480"].map((q) => opt(q, q === "best" ? t("dl.best") : t("dl.upTo", { q }), f.quality)).join("")}</select></label>
+            <label>${t("dl.folder")}<input class="input" id="dl-folder" list="dl-folders" maxlength="200" placeholder="Downloads" value="${escHtml(f.folder)}">
+              <datalist id="dl-folders">${folders.map((x) => `<option value="${escHtml(x)}">`).join("")}</datalist></label>
+          </div>
+          <div class="dl-checks">${check('id="dl-all"', t("dl.all", { n: (dl.data && dl.data.max_items) || 25 }), false)}</div></div>
+        <div class="dl-block"><b><span>2</span>${t("dl.step2")}</b>
+          <div class="dl-checks" id="dl-res">${["720p", "1080p", "4k"].map((r) => check(`value="${r}"`, r === "4k" ? "4K" : r, f.resolutions.includes(r))).join("")}</div>
+          <div class="rcp-ro">${t("dl.convHelp")}</div></div>
+        <div class="dl-block"><b><span>3</span>${t("dl.step3")}</b>
+          <div class="dl-checks">${check('id="dl-subs"', t("dl.subs"), f.subs)}${check('id="dl-scenes"', t("dl.scenes"), f.scenes)}</div>
+          <div class="dl-grid">
+            <label>${t("dl.lang")}<select class="input" id="dl-lang">${Object.entries(dl.langs).map(([k, v]) => opt(k, v, f.primary_lang)).join("")}</select></label>
+            <label>${t("dl.interval")}<select class="input" id="dl-interval">${[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => opt(n, n + " s", f.interval)).join("")}</select></label>
+          </div>
+          <div class="rcp-ro">${t("dl.extra")}</div>
+          <div class="dl-checks" id="dl-extra">${Object.entries(dl.langs).map(([k, v]) => check(`value="${k}"`, v, f.extra_langs.includes(k))).join("")}</div></div>
+        <div class="rcp-actions" style="align-items:center"><button class="btn btn-primary" id="dl-go" type="submit">${icon("download")}${t("dl.go")}</button><span class="rcp-ro" id="dl-msg" role="status"></span></div>
+      </form>
+      <h2 style="font-size:15px;margin:10px 0 0">${t("dl.list")}</h2>
+      <div id="dl-list"></div>
+    </div>`;
+    const $ = (id) => document.getElementById(id);
+    const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((x) => x.value);
+    $("dl-urls").value = typed;
+    const sync = () => {   // o idioma falado não é opção de tradução; sem cenas, o intervalo não se aplica
+      $("dl-extra").querySelectorAll("input").forEach((x) => { x.disabled = x.value === $("dl-lang").value; if (x.disabled) x.checked = false; });
+      $("dl-interval").disabled = !$("dl-scenes").checked;
+    };
+    $("dl-lang").onchange = $("dl-scenes").onchange = sync;
+    sync();
+    $("dl-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const urls = $("dl-urls").value.split(/\s+/).filter(Boolean);
+      const form = { quality: $("dl-quality").value, folder: $("dl-folder").value.trim(), resolutions: checked("dl-res"), primary_lang: $("dl-lang").value,
+        extra_langs: checked("dl-extra"), subs: $("dl-subs").checked, scenes: $("dl-scenes").checked, interval: Number($("dl-interval").value) };
+      localStorage.setItem("vf-dl-form", JSON.stringify(form));
+      $("dl-go").disabled = true; $("dl-msg").textContent = "";
+      try {
+        const r = await rcpJson("/api/downloads", "POST", { urls, quality: form.quality, folder: form.folder, resolutions: form.resolutions,
+          primary_lang: form.primary_lang, extra_langs: form.extra_langs, generate_subtitles: form.subs, generate_scenes: form.scenes,
+          timebox_interval: form.interval, all_items: $("dl-all").checked });
+        $("dl-urls").value = ""; $("dl-msg").textContent = r.created ? t("dl.queued", { n: r.created }) : t("dl.already");
+      } catch (e) { $("dl-msg").textContent = dlErr(e.message); }
+      $("dl-go").disabled = false;
+      dlRefresh();
+    };
+    $("dl-list").onclick = async (ev) => {
+      const b = ev.target.closest("[data-dl]");
+      if (!b) return;
+      b.disabled = true;
+      const act = b.dataset.dl, url = "/api/downloads/" + b.dataset.id;
+      try {
+        if (act === "retry-job") await rcpJson(`/api/jobs/${b.dataset.id}/retry`, "POST");
+        else await (act === "remove" ? rcpJson(url, "DELETE") : rcpJson(`${url}/${act}`, "POST"));
+      } catch (e) { $("dl-msg").textContent = dlErr(e.message); }
+      dlRefresh();
+    };
+    dlRefresh();
   }
 
   // ── Logout ──────────────────────────────────────────────────────────────────

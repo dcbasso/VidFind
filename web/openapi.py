@@ -183,6 +183,41 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"201": {"description": "Jobs criados para os arquivos importados"}},
                 }
             },
+            "/api/downloads": {
+                "get": {
+                    "summary": "Lista os downloads do usuário (Downloader) com progresso e vídeos gerados",
+                    "responses": {"200": {"description": "Lista de downloads"}},
+                },
+                "post": {
+                    "summary": "Baixa vídeos de links (YouTube, Instagram, TikTok…) para o acervo e enfileira a indexação",
+                    "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                        "type": "object",
+                        "required": ["urls"],
+                        "properties": {
+                            "urls": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+                            "quality": {"type": "string", "enum": ["best", "2160", "1440", "1080", "720", "480"], "default": "1080", "description": "Qualidade do arquivo original (RAW)"},
+                            "folder": {"type": "string", "default": "Downloads"},
+                            "all_items": {"type": "boolean", "default": False, "description": "Playlist/carrossel inteiro (até 25 vídeos)"},
+                            "resolutions": {"type": "array", "items": {"type": "string", "enum": ["4k", "1080p", "720p"]}, "description": "Conversões a gerar (nunca aumenta a resolução)"},
+                            "primary_lang": {"type": "string", "enum": ["pt-BR", "en", "es"]},
+                            "extra_langs": {"type": "array", "items": {"type": "string", "enum": ["pt-BR", "en", "es"]}},
+                            "generate_subtitles": {"type": "boolean", "default": True},
+                            "generate_scenes": {"type": "boolean", "default": True},
+                            "timebox_interval": {"type": "integer", "minimum": 2, "maximum": 10},
+                        },
+                    }}}},
+                    "responses": {"201": {"description": "Downloads na fila"}, "400": {"description": "Link ou opção inválida"}},
+                },
+            },
+            "/api/downloads/{download_id}": {
+                "get": {
+                    "summary": "Status de um download",
+                    "parameters": [
+                        {"name": "download_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                    ],
+                    "responses": {"200": {"description": "Detalhe do download"}},
+                }
+            },
             "/api/system": {
                 "get": {
                     "summary": "Estatísticas globais do sistema (pastas, vídeos, legendas, cenas, disco)",
