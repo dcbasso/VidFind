@@ -5,6 +5,47 @@
   const POLL_MS = 3000;
   let engines = [], images = [], videoOptions = { voices: {}, narration: false }, music = null, indexing = false, timer = null, signature = "", itemId = null;
 
+  // Imagem ampliada num diálogo modal. Dentro da tela principal o quadro tem a altura do conteúdo,
+  // então o diálogo é criado na página de fora para ficar no centro do que está visível.
+  const VIEWER_CSS = `#vf-viewer { margin: auto; padding: 8px; max-width: 94vw; max-height: 94vh; overflow: hidden;
+      background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-divider); border-radius: 8px; }
+    #vf-viewer::backdrop { background: color-mix(in srgb, black 75%, transparent); }
+    #vf-viewer img { display: block; margin: 0 auto; max-width: calc(94vw - 18px); max-height: calc(94vh - 66px); }
+    #vf-viewer button { display: block; margin: 0 0 8px auto; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 0.8rem;
+      background: transparent; color: inherit; border: 1px solid var(--color-divider); border-radius: 6px; }`;
+
+  function view(src, alt) {
+    const doc = window.parent !== window ? window.parent.document : document;
+    const old = doc.getElementById("vf-viewer");
+    if (old && old.open) return;
+    if (old) old.remove();
+    if (!doc.getElementById("vf-viewer-css")) {
+      const css = doc.createElement("style");
+      css.id = "vf-viewer-css";
+      css.textContent = VIEWER_CSS;
+      doc.head.appendChild(css);
+    }
+    const dialog = doc.createElement("dialog");
+    dialog.id = "vf-viewer";
+    dialog.setAttribute("aria-label", alt);
+    dialog.innerHTML = `<button type="button" autofocus>${esc(t("common.close"))}</button><img src="${esc(src)}" alt="${esc(alt)}">`;
+    // fecha no botão, no Esc e no clique fora da imagem
+    dialog.addEventListener("click", (e) => { if (e.target.tagName !== "IMG") dialog.close(); });
+    // os atalhos da tela principal não agem com a imagem aberta
+    dialog.addEventListener("keydown", (e) => e.stopPropagation());
+    dialog.addEventListener("close", () => dialog.remove());
+    doc.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  // Ctrl/Cmd/Shift + clique continua abrindo o arquivo em outra aba
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest && e.target.closest("a.zoom");
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    view(link.href, link.querySelector("img").alt);
+  });
+
   const base = () => `/api/create/${open.type === "element" ? "elements" : "projects"}/${open.id}/images`;
   const engine = () => {
     const saved = localStorage.getItem("vf-img-engine");
@@ -51,6 +92,29 @@
     return t(key) === key ? t("cr.img.failed") + " " + img.error : t(key);
   }
 
+  // de que vídeo do acervo veio; o link abre o original no instante
+  function origin(s) {
+    const span = s.start === null || s.start === undefined ? ""
+      : ` · ${Number(s.start).toFixed(1)}s${s.end ? "–" + Number(s.end).toFixed(1) + "s" : ""}`;
+    const name = s.path
+      ? `<a href="/video?path=${encodeURIComponent(s.path)}&t=${Math.floor(s.start || 0)}" target="_blank" rel="noopener">${esc(s.name)}</a>`
+      : `${esc(s.name)} ${esc(t("cr.pick.gone"))}`;
+    return `<div class="muted">${esc(t("cr.pick.source"))}: ${name}${esc(span)}</div>`;
+  }
+
+  // início, término, total e tokens de cada geração (envio de arquivo não é processo)
+  function timing(img) {
+    if (img.engine === "upload") return "";
+    const text = `<div class="muted">${esc(VFJobs.timing(img, img.status === "running"))}</div>`;
+    return img.status === "done" ? `<details><summary>${esc(t("cr.img.details"))}</summary>${text}</details>` : text;
+  }
+
+  function archiveButtons(kinds) {
+    if (!canEdit()) return "";
+    return `<div class="actions">${kinds.map((k) =>
+      `<button class="btn btn-sm" data-act="pick-${k}">${esc(t(k === "clip" ? "cr.pick.clipBtn" : "cr.pick.frameBtn"))}</button>`).join("")}</div>`;
+  }
+
   function card(img, extra) {
     const done = img.status === "done";
     const edit = canEdit();
@@ -59,14 +123,16 @@
     const audio = img.target === "audiobook";
     const media = audio ? `<audio src="${file}" controls preload="metadata" style="display:block;width:100%"></audio>`
       : movie ? `<video src="${file}" controls preload="metadata" style="display:block;width:100%"></video>`
-      : `<a href="${file}" target="_blank" rel="noopener"><img src="${file}" loading="lazy" alt="${esc(img.instruction || t("cr.img.alt"))}"></a>`;
+      : `<a class="zoom" href="${file}" target="_blank" rel="noopener"><img src="${file}" loading="lazy" alt="${esc(img.instruction || t("cr.img.alt"))}"></a>`;
     return `<figure class="shot ${img.approved ? "approved" : ""}" data-id="${img.id}">
       ${done ? media : `<div class="shot-wait">${esc(status(img))}</div>`}
       <figcaption>${extra ? `<b>${esc(extra)}</b> ` : ""}${img.instruction ? `<span class="muted">${esc(img.instruction)}</span>` : ""}
+        ${img.source ? origin(img.source) : ""}${(img.sources || []).map(origin).join("")}${timing(img)}
         <div class="actions">
           ${done && img.target === "video" ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
           ${done && audio ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
           ${done && edit && img.target !== "video" && !audio ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.approved" : "cr.img.approve"))}</button>` : ""}
+          ${done && edit && img.target === "clip" ? `<button class="btn btn-sm btn-primary" data-act="continue" title="${esc(t("cr.video.continueHelp"))}">${esc(t("cr.video.continue"))}</button>` : ""}
           ${done && edit && !movie && !audio ? `<button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
           ${edit && img.status !== "running" ? `<button class="btn btn-sm btn-danger" data-act="delete">${esc(t("cr.remove"))}</button>` : ""}
         </div></figcaption></figure>`;
@@ -96,7 +162,7 @@
     // a folha vale para a referência aprovada agora; as de uma referência antiga somem daqui
     const sheet = images.filter((i) => i.target === "sheet" && main && i.refs[0] === main.id);
     return `<div class="section-title">${esc(t("cr.img.title"))}</div>
-      <p class="muted">${esc(t("cr.img.help"))}</p>${controls(true)}
+      <p class="muted">${esc(t("cr.img.help"))}</p>${controls(true)}${archiveButtons(["frame"])}
       <div class="shots">${options.map((i) => card(i)).join("")}</div>
       ${main ? `<div class="section-title">${esc(t("cr.img.sheet"))}</div><p class="muted">${esc(t("cr.img.sheetHelp"))}</p>
         ${canEdit() && engine() ? `<div class="actions"><button class="btn btn-sm" data-act="sheet">${esc(t(sheet.length ? "cr.img.sheetAgain" : "cr.img.sheetMake"))}</button></div>` : ""}
@@ -110,19 +176,26 @@
     const clips = images.filter((i) => i.target === "clip" && i.scene_id === sid);
     const motor = engines.find((e) => e.video);
     let button = "";
-    if (canEdit() && frames.some((i) => i.approved)) {
-      button = motor && motor.state === "ready"
-        ? `<div class="actions"><button class="btn btn-sm" data-act="clip">${esc(t("cr.video.animate"))}</button><span class="muted">${esc(t("cr.video.animateHelp"))}</span></div>`
-        : `<p class="muted">${esc(t("cr.video.noAnimation"))}</p>`;
+    const ready = frames.filter((i) => i.status === "done");
+    if (canEdit()) {
+      // o bloco nunca fica vazio: ou o botão, ou o que falta para ele aparecer
+      if (!motor || motor.state !== "ready") button = `<p class="muted">${esc(t("cr.video.noAnimation"))}</p>`;
+      else if (ready.some((i) => i.approved) || ready.length === 1)
+        button = `<div class="actions"><button class="btn btn-sm btn-primary" data-act="clip">${esc(t("cr.video.animate"))}</button><span class="muted">${esc(t("cr.video.animateHelp"))}</span></div>`;
+      else button = `<p class="muted">${esc(t(ready.length ? "cr.video.pickFrame" : "cr.video.needFrame"))}</p>`;
     }
-    return `${button}<div class="shots">${clips.map((i) => card(i)).join("")}</div>`;
+    return button || clips.length ? `${button}<div class="shots">${clips.map((i) => card(i)).join("")}</div>` : "";
   }
 
   function sceneHtml(sid) {
     const mine = images.filter((i) => i.target === "scene" && i.scene_id === sid);
     const label = sid.startsWith("s") ? "cr.img.scene" : "cr.img.illustration";
-    return `<div class="field"><label>${esc(t(label))}</label></div>${controls(false)}
-      <div class="shots">${mine.map((i) => card(i)).join("")}</div>${clipHtml(sid, mine)}`;
+    const kinds = sid.startsWith("s") ? ["frame", "clip"] : ["frame"];
+    const scene = sid.startsWith("s");
+    const clip = clipHtml(sid, mine);
+    return `<div class="block"><div class="block-title">${scene ? "2. " : ""}${esc(t(label))}</div>${controls(false)}${archiveButtons(kinds)}
+      <div class="shots">${mine.map((i) => card(i)).join("")}</div></div>
+      ${clip.trim() ? `<div class="block"><div class="block-title">3. ${esc(t("cr.video.animation"))}</div>${clip}</div>` : ""}`;
   }
 
   function videoHtml() {
@@ -168,7 +241,16 @@
       const kind = box.dataset.images;
       // as escolhas de voz e legenda sobrevivem ao redesenho
       const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition, #a-voice, #a-format")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
-      box.innerHTML = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
+      const html = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
+      if (html === box.vfHtml && box.innerHTML) return;
+      box.vfHtml = html;
+      // o player que já existe volta para o lugar: aprovar ou dar sequência não recarrega o vídeo
+      const players = [...box.querySelectorAll("video, audio")];
+      box.innerHTML = html;
+      box.querySelectorAll("video, audio").forEach((el) => {
+        const old = players.find((p) => p.getAttribute("src") === el.getAttribute("src"));
+        if (old) el.replaceWith(old);
+      });
       keep.forEach(([id, value]) => { const el = box.querySelector("#" + id); if (el && !el.disabled) el[el.type === "checkbox" ? "checked" : "value"] = value; });
       bind(box);
     });
@@ -212,9 +294,22 @@
         const count = box.querySelector(".img-count");
         return post({ target, scene_id: sid, engine: engine(), count: count ? Number(count.value) : 1 });
       }
+      if (act === "pick-frame" || act === "pick-clip") {
+        if (dirty) await save();
+        const kind = act.slice(5);
+        const url = base() + "/from-video";
+        return VFPick.open({ kind, onPick: async (body) => {
+          await api(url, "POST", { ...body, target: sid ? (kind === "clip" ? "clip" : "scene") : "candidate", scene_id: sid });
+          await refresh();
+          schedule();
+        } });
+      }
       if (act === "sheet") return post({ target: "sheet", engine: engine() });
       if (act === "clip") {
         if (dirty) await save();
+        // com um quadro só, animar já o aprova
+        const frames = images.filter((i) => i.target === "scene" && i.scene_id === sid && i.status === "done");
+        if (!frames.some((i) => i.approved)) await api(`/api/create/images/${frames[0].id}/approve`, "POST", { approved: true });
         return post({ target: "clip", scene_id: sid });
       }
       if (act === "video") {
@@ -238,6 +333,21 @@
         return draw();
       }
       if (act === "approve") { await api(`/api/create/images/${id}/approve`, "POST", { approved: !img.approved }); return refresh(); }
+      if (act === "continue") {
+        if (dirty) await save();
+        button.disabled = true;
+        const made = await api(`/api/create/images/${id}/continue`, "POST", {});
+        open = made.item;
+        render();
+        await refresh();
+        const next = document.querySelector(`.scene[data-id="${made.scene_id}"]`);
+        if (next) {
+          // sem aviso no topo (puxaria a tela para lá): o campo já pergunta o que acontece
+          next.querySelector('[data-s="action"]').focus({ preventScroll: true });
+          next.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        return;
+      }
       if (act === "delete") {
         if (!confirm(t("cr.img.confirmDelete"))) return;
         await api(`/api/create/images/${id}`, "DELETE");

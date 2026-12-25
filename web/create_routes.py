@@ -8,7 +8,7 @@ Item alheio não compartilhado responde 404.
 
 from functools import wraps
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, redirect, render_template, request
 
 from shared import ai, ai_metrics, creation
 from shared.db import (
@@ -78,6 +78,9 @@ def _view(item: dict) -> dict:
 @bp.get("/create")
 @login_required
 def create_page():
+    """A Área criativa abre dentro da tela principal (menu sempre à vista); `embed=1` é o quadro dela."""
+    if request.args.get("embed") != "1":
+        return redirect("/?tab=criar")
     return render_template("create.html")
 
 

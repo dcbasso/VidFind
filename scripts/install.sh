@@ -180,10 +180,10 @@ if [[ "$(env_get COMPOSE_PROFILES)" == *upscaling* && "$(env_get COMPOSE_FILE)" 
   fi
 fi
 
-# ── Imagens da aba Criar ─────────────────────────────────────────────────────
+# ── Imagens da Área criativa ─────────────────────────────────────────────────────
 if [[ "$(env_get COMPOSE_FILE)" == *gpu* ]]; then
   if [ -z "$IMAGEGEN" ] && [[ "$(env_get COMPOSE_PROFILES)" != *imagegen* ]] && [ "$(vram_mb || echo 0)" -ge 11000 ] 2>/dev/null; then
-    confirm "Ligar a geração de imagens (aba Criar)? (cerca de 45 GB entre imagem e modelos)" && IMAGEGEN=1
+    confirm "Ligar a geração de imagens (Área criativa)? (cerca de 45 GB entre imagem e modelos)" && IMAGEGEN=1
   fi
 elif [ "$IMAGEGEN" = 1 ]; then
   warn "a geração de imagens precisa de placa NVIDIA (--preset nvidia-...): não foi ligada"; IMAGEGEN=0
@@ -196,7 +196,7 @@ esac
 
 # ── Narração dos vídeos criados (roda na CPU) ────────────────────────────────
 if [ -z "$TTS" ] && [[ "$(env_get COMPOSE_PROFILES)" != *tts* ]]; then
-  confirm "Ligar a narração de vídeos e audiolivros (aba Criar)? (imagem de cerca de 1 GB)" && TTS=1
+  confirm "Ligar a narração de vídeos e audiolivros (Área criativa)? (imagem de cerca de 1 GB)" && TTS=1
 fi
 others="$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e tts -e '' | paste -sd, - || true)"
 case "${TTS:-}" in

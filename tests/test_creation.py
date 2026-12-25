@@ -61,7 +61,8 @@ def test_editors_blocked_until_admin_allows(env):
     assert ana.patch("/api/create/access", json={"editors_enabled": True}).status_code == 403
     _open(client)
     assert ana.get("/api/create/elements").status_code == 200
-    assert ana.get("/create").status_code == 200
+    assert ana.get("/create").headers["Location"].endswith("/?tab=criar")      # abre na tela principal
+    assert ana.get("/create?embed=1").status_code == 200
 
 
 def test_element_fields_versions_and_restore(env):

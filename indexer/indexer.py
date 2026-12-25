@@ -46,6 +46,8 @@ from shared.db import (
     set_setting,
     recover_stale_jobs,
     claim_next_job,
+    add_create_image_tokens,
+    add_step_tokens,
     claim_create_image,
     count_running_jobs,
     finish_create_image,
@@ -62,6 +64,7 @@ from shared.db import (
     video_indexing_started,
     upsert_video,
     create_job,
+    get_video_by_id,
     get_video_by_path,
     get_edit_plan,
     set_edit_output,
@@ -859,6 +862,15 @@ def transcribe_audio(video_path: str, lang: str) -> str | None:
             os.remove(wav_path)
 
 
+_token_step: int | None = None      # etapa em execução: os tokens do modelo são somados nela
+
+
+def _count_tokens(body: dict) -> None:
+    prompt, completion = int(body.get("prompt_eval_count") or 0), int(body.get("eval_count") or 0)
+    if _token_step and (prompt or completion):
+        add_step_tokens(_token_step, prompt, completion)
+
+
 def ollama_translate_batch(texts: list[str], source_lang: str, target_lang: str) -> list[str]:
     """Translate a small batch of strings using local Ollama, preserving order."""
     src_label = LANG_LABELS.get(source_lang, source_lang)
@@ -876,6 +888,7 @@ def ollama_translate_batch(texts: list[str], source_lang: str, target_lang: str)
     }
     r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
     r.raise_for_status()
+    _count_tokens(r.json())
     raw = r.json().get("response", "").strip()
 
     translated = list(texts)
@@ -1052,7 +1065,9 @@ def describe_frame(frame_path: str, lang: str) -> str | None:
         # Erro do Ollama (modelo fora, OOM…) falha o step em vez de pular a cena
         # em silêncio: o checkpoint não avança e o retry refaz o frame.
         r.raise_for_status()
-        text = r.json().get("response", "").strip()
+        body = r.json()
+        _count_tokens(body)
+        text = body.get("response", "").strip()
         if text and not is_refusal(text):
             return text
     print(f"⚠️  Modelo recusou descrever o frame {Path(frame_path).name}; cena ignorada.", flush=True)
@@ -1205,6 +1220,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
     job_id = job["id"]
     print(f"\n🎬 Executando job #{job_id} — {job['video_name']} (prioridade {job['priority']})", flush=True)
 
+    global _token_step
     failures: list[str] = []
     try:
         for step in job["steps"]:
@@ -1213,6 +1229,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
             check_interrupt(job_id)
             update_step(step["id"], status="running")
             step["status"] = "running"
+            _token_step = step["id"]
 
             stype = step["step_type"]
             kind, _, arg = stype.partition(":")
@@ -1345,6 +1362,18 @@ def _assemble_audiobook(img: dict, started: float) -> None:
     print(f"🎧 Audiolivro {img['id']} em {time.monotonic() - started:.0f}s", flush=True)
 
 
+def _cut_archive_clip(img: dict, started: float) -> None:
+    """Trecho de um vídeo do acervo pedido na área Criar (sem GPU)."""
+    source = get_video_by_id(img["source_video_id"]) if img["source_video_id"] else None
+    src = source and next((p for p in (source.get("raw_path"), source.get("play_path")) if p and os.path.isfile(p)), None)
+    if not src:
+        raise video.VideoError("source_missing")
+    name = f"{img['id']}.mp4"
+    video.cut_clip(src, img["source_start"], img["source_end"], imagegen.folder(img["item_id"]) / name)
+    finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
+    print(f"✂️  Trecho {img['id']} do acervo em {time.monotonic() - started:.0f}s", flush=True)
+
+
 def run_next_image() -> bool:
     """Gera a próxima imagem da aba Criar. Divide o laço com os vídeos: um trabalho de GPU por vez."""
     if count_running_jobs():
@@ -1354,6 +1383,9 @@ def run_next_image() -> bool:
         return False
     started = time.monotonic()
     try:
+        if img["engine"] == "archive":
+            _cut_archive_clip(img, started)
+            return True
         if img["target"] == "video":
             _assemble_video(img, started)
             return True
@@ -1366,7 +1398,9 @@ def run_next_image() -> bool:
             if not ref or not ref["file"]:
                 raise imagegen.ImageError("reference_missing")
             refs.append(imagegen.folder(ref["item_id"]) / ref["file"])
+        imagegen.last_usage = (0, 0)
         prompt = imagegen.translate(img["prompt"])
+        add_create_image_tokens(img["id"], *imagegen.last_usage)
         imagegen.unload_ollama()        # o tradutor sai da VRAM antes de o modelo de imagem entrar
         frames = 0
         if img["target"] == "clip":
