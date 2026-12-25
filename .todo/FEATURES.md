@@ -403,9 +403,9 @@ SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não e
 
 ### 6.6 Fases
 
-0. Prova na VM: 1 pessoa, 1 cachorro, 1 carro e 1 ambiente (juntos em parte das cenas), 3 cenas, medir consistência, tempo e VRAM
+0. [x] (2026-12-25: FLUX.2 Klein 4B 9–38 s/imagem; Qwen-Image-Edit 80–130 s; consistência boa) Prova na VM: 1 pessoa, 1 cachorro, 1 carro e 1 ambiente (juntos em parte das cenas), 3 cenas, medir consistência, tempo e VRAM
 1. [x] Cadastros + projeto + enredo → roteiro editável (só LLM, já útil sem gerar vídeo)
-2. Imagens-chave por cena (storyboard)
+2. [x] Imagens-chave por cena (storyboard), com aprovação visual dos elementos
 3. Animação, narração e montagem
 4. Edição das partes, música, transições, referências por cena
 

@@ -36,7 +36,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import conversion, upscaling
+from shared import conversion, imagegen, upscaling
 from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -46,6 +46,11 @@ from shared.db import (
     set_setting,
     recover_stale_jobs,
     claim_next_job,
+    claim_create_image,
+    count_running_jobs,
+    finish_create_image,
+    get_create_image,
+    requeue_running_images,
     update_heartbeat,
     get_job_status,
     update_step,
@@ -1302,6 +1307,36 @@ def enqueue_existing_videos() -> int:
 
 # ── Main loop ────────────────────────────────────────────────────────────────
 
+def run_next_image() -> bool:
+    """Gera a próxima imagem da aba Criar. Divide o laço com os vídeos: um trabalho de GPU por vez."""
+    if not imagegen.url() or count_running_jobs():
+        return False
+    img = claim_create_image()
+    if not img:
+        return False
+    started = time.monotonic()
+    try:
+        refs = []
+        for rid in img["refs"]:
+            ref = get_create_image(rid)
+            if not ref or not ref["file"]:
+                raise imagegen.ImageError("reference_missing")
+            refs.append(imagegen.folder(ref["item_id"]) / ref["file"])
+        prompt = imagegen.translate(img["prompt"])
+        imagegen.unload_ollama()        # o tradutor sai da VRAM antes de o modelo de imagem entrar
+        data = imagegen.generate(img["engine"], prompt, refs, (img["width"], img["height"]), img["seed"])
+        out = imagegen.folder(img["item_id"])
+        out.mkdir(parents=True, exist_ok=True)
+        name = f"{img['id']}.png"
+        (out / name).write_bytes(data)
+        finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1), prompt=prompt)
+        print(f"🖼️  Imagem {img['id']} ({img['engine']}) em {time.monotonic() - started:.0f}s", flush=True)
+    except Exception as e:          # uma imagem com erro nunca derruba o worker
+        finish_create_image(img["id"], error=str(e) or e.__class__.__name__)
+        print(f"⚠️  Imagem {img['id']} falhou: {e}", flush=True)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="VidFind persistent pipeline worker")
     parser.add_argument("--scan-once", action="store_true", help="Enfileira vídeos ainda não catalogados em VIDEOS_PATH e processa a fila uma vez")
@@ -1326,6 +1361,9 @@ def main():
         added = enqueue_existing_videos()
         print(f"📂 Scan inicial: {added} vídeo(s) enfileirado(s).", flush=True)
 
+    requeue_running_images()
+    images_loaded = False
+
     print(f"🚀 Worker '{worker_id}' pronto e aguardando jobs na fila...", flush=True)
     last_recovery_check = time.monotonic()
 
@@ -1339,6 +1377,14 @@ def main():
             max_conc = int(get_setting("max_concurrent_jobs", os.environ.get("MAX_CONCURRENT_JOBS", "1")))
         except ValueError:
             max_conc = 1
+
+        # imagens primeiro: são curtas e há alguém olhando a tela
+        if run_next_image():
+            images_loaded = True
+            continue
+        if images_loaded:
+            imagegen.free_memory()
+            images_loaded = False
 
         job = claim_next_job(worker_id, max_concurrent=max(1, max_conc))
         if job:

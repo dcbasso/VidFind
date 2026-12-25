@@ -1,0 +1,266 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""Imagens da aba Criar: opções do elemento, ajustes, aprovação, folha de referência e quadros das cenas.
+
+A geração é assíncrona: aqui só se enfileira; o worker do indexer chama o serviço `imagegen`.
+Ver a imagem exige ver o item; gerar, aprovar e apagar exigem poder editá-lo.
+"""
+
+import random
+import shutil
+import time
+
+from flask import Blueprint, jsonify, request, send_file
+
+from shared import creation, imagegen
+from shared.db import (
+    add_create_image,
+    approve_create_image,
+    approved_reference,
+    count_pending_images,
+    count_running_jobs,
+    delete_create_image,
+    finish_create_image,
+    get_create_elements_by_ids,
+    get_create_image,
+    get_create_item,
+    list_create_images,
+)
+from auth import load_current_user
+from create_routes import BASE, TYPES, creator_required
+
+bp = Blueprint("create_images", __name__)
+
+MAX_PENDING = 24        # por usuário: ninguém enche a fila da placa sozinho
+_cache: tuple[float, str, list] = (0.0, "", [])
+
+
+def _engines() -> list[dict]:
+    """O estado consulta o ComfyUI: guarda por alguns segundos."""
+    global _cache
+    at, url, value = _cache
+    if url != imagegen.url() or time.monotonic() - at > 10 or not value:
+        value = imagegen.engines_state()
+        _cache = (time.monotonic(), imagegen.url(), value)
+    return value
+
+
+def _err(code: str, status: int = 400):
+    return jsonify({"error": code}), status
+
+
+def _view(img: dict) -> dict:
+    keys = ("id", "item_id", "target", "scene_id", "view", "engine", "instruction", "seed", "status", "error",
+            "approved", "seconds", "width", "height", "created_at", "refs")
+    return {k: img[k] for k in keys}
+
+
+@bp.get("/api/create/images/engines")
+@creator_required("read")
+def engines():
+    return jsonify({"engines": _engines(), "indexing": count_running_jobs() > 0})
+
+
+@bp.get(BASE + "/<int:iid>/images")
+@creator_required("read")
+def images_list(group: str, iid: int):
+    item = get_create_item(iid, load_current_user()["id"], TYPES[group])
+    if not item:
+        return _err("not_found", 404)
+    return jsonify({"images": [_view(i) for i in list_create_images(iid)], "indexing": count_running_jobs() > 0})
+
+
+def _editable(group: str, iid: int):
+    item = get_create_item(iid, load_current_user()["id"], TYPES[group])
+    if not item:
+        return None, _err("not_found", 404)
+    if item["access"] not in ("owner", "edit"):
+        return None, _err("forbidden", 403)
+    return item, None
+
+
+def _source(item: dict, source_id) -> dict | None:
+    """Imagem do próprio item usada como base de um ajuste."""
+    img = get_create_image(source_id) if isinstance(source_id, int) else None
+    return img if img and img["item_id"] == item["id"] and img["status"] == "done" else None
+
+
+def _adjust_prompt(instruction: str) -> str:
+    return (f"Change only this in the reference image: {instruction}. "
+            "Keep everything else identical: same subject, same framing, same colors.")
+
+
+def _plan(item: dict, b: dict) -> list[dict]:
+    """Monta o que entra na fila (sem engine nem seed). Levanta ImageError."""
+    target = b.get("target")
+    instruction = str(b.get("instruction") or "").strip()[:creation.MAX_FIELD]
+    source = None
+    if b.get("source_id") is not None:
+        source = _source(item, b["source_id"])
+        if not source:
+            raise imagegen.ImageError("source_not_found")
+        if not instruction:
+            raise imagegen.ImageError("instruction_required")
+    try:
+        count = min(imagegen.MAX_BATCH, max(1, int(b.get("count") or 1)))
+    except (TypeError, ValueError):
+        raise imagegen.ImageError("count_invalid")
+
+    if target == "candidate":
+        if item["type"] != "element":
+            raise imagegen.ImageError("target_invalid")
+        width, height = imagegen.SIZES["1:1"]
+        if source:
+            prompt, refs = _adjust_prompt(instruction), [source["id"]]
+            width, height = source["width"], source["height"]
+        else:
+            prompt, refs = imagegen.element_prompt(item, creation.KINDS), []
+            if instruction:
+                prompt += f" {instruction}."
+        return [{"target": target, "prompt": prompt, "refs": refs, "instruction": instruction,
+                 "width": width, "height": height}] * count
+
+    if target == "sheet":
+        if item["type"] != "element":
+            raise imagegen.ImageError("target_invalid")
+        main = approved_reference(item["id"])
+        if not main:
+            raise imagegen.ImageError("reference_not_approved")
+        views = imagegen.VIEWS[item["kind"]]
+        wanted = [b["view"]] if b.get("view") else list(views)
+        if any(v not in views for v in wanted):
+            raise imagegen.ImageError("view_invalid")
+        width, height = imagegen.SIZES["1:1"]
+        return [{"target": target, "view": v, "instruction": instruction, "refs": [main["id"]],
+                 "prompt": imagegen.view_prompt(item, v) + (f" {instruction}." if instruction else ""),
+                 "width": width, "height": height} for v in wanted]
+
+    if target == "scene":
+        if item["type"] != "project":
+            raise imagegen.ImageError("target_invalid")
+        scene = next((s for s in item["data"]["scenes"] if s["id"] == b.get("scene_id")), None)
+        if not scene or (source and source["scene_id"] != scene["id"]):
+            raise imagegen.ImageError("scene_not_found")
+        width, height = imagegen.SIZES[item["data"]["format"]]
+        if source:
+            prompt, refs = _adjust_prompt(instruction), [source["id"]]
+        else:
+            elements = get_create_elements_by_ids(scene["elements"])
+            used, refs = [], []
+            for element in elements:
+                ref = approved_reference(element["id"])
+                if ref and len(refs) < imagegen.MAX_REFERENCES:
+                    used.append(element)
+                    refs.append(ref["id"])
+            others = [e for e in elements if e not in used]
+            prompt = imagegen.scene_prompt(item, scene, used, others, creation.KINDS)
+            if instruction:
+                prompt += f" {instruction}."
+        return [{"target": target, "scene_id": scene["id"], "prompt": prompt, "refs": refs,
+                 "instruction": instruction, "width": width, "height": height}] * count
+    raise imagegen.ImageError("target_invalid")
+
+
+@bp.post(BASE + "/<int:iid>/images")
+@creator_required("write")
+def images_generate(group: str, iid: int):
+    me = load_current_user()
+    item, err = _editable(group, iid)
+    if err:
+        return err
+    b = request.get_json(silent=True) or {}
+    engine = b.get("engine") or "flux2_klein_4b"
+    state = next((e for e in _engines() if e["id"] == engine), None)
+    if not state:
+        return _err("engine_invalid")
+    if state["state"] != "ready":
+        return _err(state["state"], 409)
+    try:
+        jobs = _plan(item, b)
+        if state["needs_reference"] and any(not j["refs"] for j in jobs):
+            raise imagegen.ImageError("reference_required")
+    except imagegen.ImageError as e:
+        return _err(str(e))
+    if count_pending_images(me["id"]) + len(jobs) > MAX_PENDING:
+        return _err("too_many_pending", 429)
+    made = [add_create_image(iid, me["id"], **{**j, "engine": engine, "seed": random.randrange(2**31)}) for j in jobs]
+    return jsonify({"images": [_view(i) for i in made]}), 202
+
+
+@bp.post(BASE + "/<int:iid>/images/upload")
+@creator_required("write")
+def images_upload(group: str, iid: int):
+    """Foto ou desenho próprio como ponto de partida."""
+    me = load_current_user()
+    item, err = _editable(group, iid)
+    if err:
+        return err
+    if item["type"] != "element":
+        return _err("target_invalid")
+    f = request.files.get("file")
+    data = f.read(imagegen.MAX_UPLOAD + 1) if f else b""
+    if not data:
+        return _err("file_required")
+    if len(data) > imagegen.MAX_UPLOAD:
+        return _err("file_too_large", 413)
+    ext = imagegen.image_kind(data[:16])
+    if not ext:
+        return _err("file_invalid")
+    img = add_create_image(iid, me["id"], "candidate", engine="upload", status="running")
+    out = imagegen.folder(iid)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{img['id']}.{ext}").write_bytes(data)
+    finish_create_image(img["id"], file=f"{img['id']}.{ext}")
+    return jsonify({"images": [_view(get_create_image(img["id"]))]}), 201
+
+
+def _image(image_id: int, write: bool):
+    """(imagem, None) se a pessoa pode ver (ou editar) o item dela."""
+    img = get_create_image(image_id)
+    item = img and get_create_item(img["item_id"], load_current_user()["id"], img["item_type"])
+    if item:
+        if write and item["access"] not in ("owner", "edit"):
+            return None, _err("forbidden", 403)
+        return img, None
+    return None, _err("not_found", 404)
+
+
+@bp.get("/api/create/images/<int:image_id>/file")
+@creator_required("read")
+def images_file(image_id: int):
+    img, err = _image(image_id, False)
+    if err:
+        return err
+    path = imagegen.folder(img["item_id"]) / img["file"]
+    if img["status"] != "done" or not path.is_file():
+        return _err("not_found", 404)
+    return send_file(path, max_age=3600)
+
+
+@bp.post("/api/create/images/<int:image_id>/approve")
+@creator_required("write")
+def images_approve(image_id: int):
+    img, err = _image(image_id, True)
+    if err:
+        return err
+    if img["status"] != "done":
+        return _err("not_ready", 409)
+    approve_create_image(image_id, (request.get_json(silent=True) or {}).get("approved") is not False)
+    return jsonify({"image": _view(get_create_image(image_id))})
+
+
+@bp.delete("/api/create/images/<int:image_id>")
+@creator_required("write")
+def images_delete(image_id: int):
+    img, err = _image(image_id, True)
+    if err:
+        return err
+    if not delete_create_image(image_id):
+        return _err("running", 409)
+    if img["file"]:
+        (imagegen.folder(img["item_id"]) / img["file"]).unlink(missing_ok=True)
+    return jsonify({"ok": True})
+
+
+def drop_files(item_id: int) -> None:
+    shutil.rmtree(imagegen.folder(item_id), ignore_errors=True)

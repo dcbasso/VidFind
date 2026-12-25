@@ -38,6 +38,9 @@ services:
     environment:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
 
+  imagegen:
+    <<: *gpu
+
   # Só para codificar vídeo (NVENC). O admin liga em Configurações Globais; sem isso, a conversão usa a CPU.
   indexer:
     environment:

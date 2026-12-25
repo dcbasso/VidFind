@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 
 # tipo -> campos da ficha (a ordem é a da tela). Todos opcionais; `notes` é o campo livre de todos.
 KINDS = {
@@ -86,11 +87,8 @@ def clean_scene(raw, element_ids: set[int], used_ids: set[str]) -> dict:
         raise CreationError("scene_invalid")
     sc = {k: _text(raw.get(k), MAX_FIELD, k) for k in SCENE_TEXT}
     sid = str(raw.get("id") or "")
-    if not re.fullmatch(r"s\d{1,6}", sid) or sid in used_ids:
-        n = 1
-        while f"s{n}" in used_ids:
-            n += 1
-        sid = f"s{n}"
+    if not re.fullmatch(r"s[0-9a-f]{1,12}", sid) or sid in used_ids:
+        sid = "s" + secrets.token_hex(5)     # nunca reaproveitado: as imagens da cena ficam presas ao id
     used_ids.add(sid)
     sc["id"] = sid
     ids = raw.get("elements") or []

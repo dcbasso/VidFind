@@ -64,4 +64,5 @@ git pull && scripts/install.sh
 
 ## Criar vídeos e ebooks
 
-Já vem com o `web`, sem serviço extra. Ver [CREATION.md](CREATION.md).
+Cadastros e roteiro já vêm com o `web`. A geração de imagens é opcional (NVIDIA, `--imagegen`). Ver
+[CREATION.md](CREATION.md).

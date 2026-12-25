@@ -198,6 +198,8 @@ def items_delete(group: str, iid: int):
         if used:
             return jsonify({"error": "element_in_use", "projects": used}), 409
     delete_create_item(iid, me["id"])
+    from create_image_routes import drop_files   # import tardio: evita ciclo
+    drop_files(iid)
     return jsonify({"ok": True})
 
 

@@ -138,7 +138,8 @@ def test_script_and_scene_rewrite(env, monkeypatch):
     r = ana.post(url + "/script", json={"count": 2})
     assert r.status_code == 200, r.get_json()
     scenes = r.get_json()["item"]["data"]["scenes"]
-    assert [s["id"] for s in scenes] == ["s1", "s2"]
+    first, second = [s["id"] for s in scenes]
+    assert first != second
     assert scenes[0]["elements"] == [el["id"]] and scenes[0]["seconds"] == 120 and not scenes[0]["approved"]
     assert "vira-lata caramelo" in seen[0][1]["content"]
 
@@ -147,9 +148,9 @@ def test_script_and_scene_rewrite(env, monkeypatch):
     assert ana.post(url + "/script", json={}).get_json()["error"] == "has_approved_scenes"
 
     replies.append(json.dumps({"scenes": [{**scene, "title": "Rua"}]}))
-    r = ana.post(url + "/scenes/s2/rewrite", json={"instruction": "na rua"})
+    r = ana.post(url + f"/scenes/{second}/rewrite", json={"instruction": "na rua"})
     new = r.get_json()["item"]["data"]["scenes"]
-    assert [s["title"] for s in new] == ["Portão", "Rua"] and new[0]["approved"] and new[1]["id"] == "s2"
+    assert [s["title"] for s in new] == ["Portão", "Rua"] and new[0]["approved"] and new[1]["id"] == second
 
     replies += ["nada", "nada"]
-    assert ana.post(url + "/scenes/s2/rewrite", json={}).status_code == 422
+    assert ana.post(url + f"/scenes/{second}/rewrite", json={}).status_code == 422

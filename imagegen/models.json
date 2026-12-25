@@ -1,0 +1,21 @@
+{
+  "flux2_klein_4b": {
+    "label": "FLUX.2 Klein 4B",
+    "license": "Apache-2.0",
+    "files": [
+      {"repo": "Comfy-Org/flux2-klein-4B", "path": "split_files/diffusion_models/flux-2-klein-4b.safetensors", "dir": "diffusion_models"},
+      {"repo": "Comfy-Org/flux2-klein-4B", "path": "split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors", "dir": "text_encoders"},
+      {"repo": "Comfy-Org/flux2-klein-4B", "path": "split_files/vae/flux2-vae.safetensors", "dir": "vae"}
+    ]
+  },
+  "qwen_edit_2511": {
+    "label": "Qwen-Image-Edit 2511",
+    "license": "Apache-2.0",
+    "files": [
+      {"repo": "unsloth/Qwen-Image-Edit-2511-GGUF", "path": "qwen-image-edit-2511-Q4_K_M.gguf", "dir": "diffusion_models"},
+      {"repo": "Comfy-Org/Qwen-Image", "path": "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", "dir": "text_encoders"},
+      {"repo": "Comfy-Org/Qwen-Image", "path": "split_files/vae/qwen_image_vae.safetensors", "dir": "vae"},
+      {"repo": "lightx2v/Qwen-Image-Edit-2511-Lightning", "path": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors", "dir": "loras"}
+    ]
+  }
+}

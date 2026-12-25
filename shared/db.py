@@ -365,6 +365,30 @@ CREATE TABLE IF NOT EXISTS create_shares (
 );
 CREATE INDEX IF NOT EXISTS idx_create_shares_user ON create_shares(user_id);
 
+CREATE TABLE IF NOT EXISTS create_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES create_items(id) ON DELETE CASCADE,
+    user_id INTEGER,
+    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene')),
+    scene_id TEXT NOT NULL DEFAULT '',
+    view TEXT NOT NULL DEFAULT '',
+    engine TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL DEFAULT '',
+    instruction TEXT NOT NULL DEFAULT '',
+    refs TEXT NOT NULL DEFAULT '[]',
+    width INTEGER NOT NULL DEFAULT 1024,
+    height INTEGER NOT NULL DEFAULT 1024,
+    seed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','failed')),
+    error TEXT NOT NULL DEFAULT '',
+    file TEXT NOT NULL DEFAULT '',
+    approved INTEGER NOT NULL DEFAULT 0,
+    seconds REAL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_create_images_item ON create_images(item_id);
+CREATE INDEX IF NOT EXISTS idx_create_images_status ON create_images(status);
+
 CREATE TABLE IF NOT EXISTS ai_edit_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2798,3 +2822,126 @@ def set_create_shares(item_id: int, user_id: int, item_type: str, shares: list[d
     finally:
         conn.close()
     return get_create_shares(item_id, user_id, item_type, db_path)
+
+
+# ── Criação: imagens ─────────────────────────────────────────────────────────
+
+def _image_dict(row) -> dict:
+    d = dict(row)
+    d["refs"] = json.loads(d["refs"])
+    d["approved"] = bool(d["approved"])
+    return d
+
+
+def add_create_image(item_id: int, user_id: int, target: str, db_path: str | None = None, **fields) -> dict:
+    values = {"item_id": item_id, "user_id": user_id, "target": target, "created_at": utc_now(), **fields}
+    if "refs" in values:
+        values["refs"] = json.dumps(values["refs"])
+    conn = get_db(db_path)
+    try:
+        # os nomes das colunas vêm só do código, nunca de quem chama a API
+        cur = conn.execute(f"INSERT INTO create_images ({','.join(values)}) VALUES ({','.join('?' * len(values))})",
+                           list(values.values()))
+        return _image_dict(conn.execute("SELECT * FROM create_images WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
+        conn.close()
+
+
+def get_create_image(image_id: int, db_path: str | None = None) -> dict | None:
+    """Sem checagem de acesso: quem chama confere o acesso ao item (`item_type`)."""
+    conn = get_db(db_path)
+    try:
+        r = conn.execute("SELECT g.*, i.type AS item_type FROM create_images g JOIN create_items i ON i.id = g.item_id "
+                         "WHERE g.id = ?", (image_id,)).fetchone()
+        return _image_dict(r) if r else None
+    finally:
+        conn.close()
+
+
+def list_create_images(item_id: int, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT * FROM create_images WHERE item_id = ? ORDER BY id DESC", (item_id,)).fetchall()
+        return [_image_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def approved_reference(element_id: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        r = conn.execute("SELECT * FROM create_images WHERE item_id = ? AND target = 'candidate' AND approved = 1 "
+                         "AND status = 'done'", (element_id,)).fetchone()
+        return _image_dict(r) if r else None
+    finally:
+        conn.close()
+
+
+def approve_create_image(image_id: int, approved: bool, db_path: str | None = None) -> None:
+    """Uma aprovada por alvo: a referência do elemento, cada vista da folha, cada cena."""
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            r = conn.execute("SELECT * FROM create_images WHERE id = ?", (image_id,)).fetchone()
+            if r and approved:
+                conn.execute("UPDATE create_images SET approved = 0 WHERE item_id = ? AND target = ? "
+                             "AND scene_id = ? AND view = ?", (r["item_id"], r["target"], r["scene_id"], r["view"]))
+            conn.execute("UPDATE create_images SET approved = ? WHERE id = ?", (int(approved), image_id))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+
+
+def delete_create_image(image_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM create_images WHERE id = ? AND status != 'running'",
+                            (image_id,)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def count_pending_images(user_id: int, db_path: str | None = None) -> int:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM create_images WHERE user_id = ? AND status IN ('queued','running')",
+                            (user_id,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def claim_create_image(db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        r = conn.execute("SELECT * FROM create_images WHERE status = 'queued' ORDER BY id LIMIT 1").fetchone()
+        if r:
+            conn.execute("UPDATE create_images SET status = 'running' WHERE id = ?", (r["id"],))
+        conn.execute("COMMIT")
+        return _image_dict(r) if r else None
+    finally:
+        conn.close()
+
+
+def finish_create_image(image_id: int, file: str = "", error: str = "", seconds: float | None = None,
+                        prompt: str | None = None, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        # `prompt`: o texto realmente enviado ao modelo (traduzido), para repetir o resultado
+        conn.execute("UPDATE create_images SET status = ?, file = ?, error = ?, seconds = ?, "
+                     "prompt = COALESCE(?, prompt) WHERE id = ?",
+                     ("failed" if error else "done", file, error[:500], seconds, prompt, image_id))
+    finally:
+        conn.close()
+
+
+def requeue_running_images(db_path: str | None = None) -> int:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("UPDATE create_images SET status = 'queued' WHERE status = 'running'").rowcount
+    finally:
+        conn.close()
