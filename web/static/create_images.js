@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const POLL_MS = 3000;
-  let engines = [], images = [], videoOptions = { voices: {}, narration: false }, indexing = false, timer = null, signature = "", itemId = null;
+  let engines = [], images = [], videoOptions = { voices: {}, narration: false }, music = null, indexing = false, timer = null, signature = "", itemId = null;
 
   const base = () => `/api/create/${open.type === "element" ? "elements" : "projects"}/${open.id}/images`;
   const engine = () => {
@@ -34,7 +34,10 @@
     if (itemId !== open.id) { images = []; itemId = open.id; }
     try {
       engines = (await api("/api/create/images/engines")).engines;
-      if (open.type === "project") videoOptions = await api("/api/create/video/options");
+      if (open.type === "project") {
+        videoOptions = await api("/api/create/video/options");
+        music = (await api(`/api/create/projects/${open.id}/music`)).music;
+      }
       await refresh();
     } catch (e) { msg(e.message, true); }
     schedule();
@@ -126,21 +129,28 @@
         <label><input type="checkbox" id="v-narration" ${videoOptions.narration ? "checked" : "disabled"}> ${esc(t("cr.video.narration"))}</label>
         <label>${esc(t("cr.video.voice"))} <select class="select" id="v-voice" ${videoOptions.narration ? "" : "disabled"}>${voices.map((v) => `<option value="${v}">${esc(v.slice(3))}</option>`).join("")}</select></label>
         <label><input type="checkbox" id="v-subtitles" checked> ${esc(t("cr.video.subtitles"))}</label>
+        <label>${esc(t("cr.video.transition"))} <select class="select" id="v-transition">
+          <option value="none">${esc(t("cr.video.cut"))}</option><option value="fade">${esc(t("cr.video.fade"))}</option></select></label>
+        <label><input type="checkbox" id="v-music" ${music ? "checked" : "disabled"}> ${esc(t("cr.video.useMusic"))}</label>
         <button class="btn btn-primary" data-act="video">${esc(t("cr.video.build"))}</button></div>
-        ${videoOptions.narration ? "" : `<p class="muted">${esc(t("cr.video.noNarration"))}</p>`}` : "";
+        ${videoOptions.narration ? "" : `<p class="muted">${esc(t("cr.video.noNarration"))}</p>`}
+        <div class="actions"><label class="btn btn-sm">${esc(t(music ? "cr.video.musicReplace" : "cr.video.musicUpload"))}<input type="file" class="music-file" accept=".mp3,.m4a,.ogg,.wav,.flac,audio/*" hidden></label>
+          ${music ? `<audio src="/api/create/projects/${open.id}/music?file=1&v=${Date.now()}" controls preload="none"></audio>
+          <button class="btn btn-sm btn-danger" data-act="music-delete">${esc(t("cr.remove"))}</button>` : ""}</div>
+        <p class="muted">${esc(t("cr.video.musicHelp"))}</p>` : "";
     return `<div class="section-title">${esc(t("cr.video.title"))}</div><p class="muted">${esc(t("cr.video.help"))}</p>${form}
       <div class="shots">${made.map((i) => card(i, "#" + i.id)).join("")}</div>`;
   }
 
   function draw() {
     const boxes = document.querySelectorAll("[data-images]");
-    const next = JSON.stringify([images, engines, indexing, VFI18N.lang, boxes.length]);
+    const next = JSON.stringify([images, engines, music, indexing, VFI18N.lang, boxes.length]);
     if (next === signature && [...boxes].every((b) => b.innerHTML)) return;
     signature = next;
     boxes.forEach((box) => {
       const kind = box.dataset.images;
       // as escolhas de voz e legenda sobrevivem ao redesenho
-      const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
+      const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
       box.innerHTML = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : sceneHtml(kind);
       keep.forEach(([id, value]) => { const el = box.querySelector("#" + id); if (el && !el.disabled) el[el.type === "checkbox" ? "checked" : "value"] = value; });
       bind(box);
@@ -166,6 +176,15 @@
       if (!r.ok) throw new Error(t("cr.img.err.upload"));
       await refresh();
     });
+    const track = box.querySelector(".music-file");
+    if (track) track.onchange = () => run(async () => {
+      const form = new FormData();
+      form.append("file", track.files[0]);
+      const r = await fetch(`/api/create/projects/${open.id}/music`, { method: "POST", body: form });
+      if (!r.ok) throw new Error(t("cr.video.musicError"));
+      music = (await r.json()).music;
+      draw();
+    });
     box.querySelectorAll("[data-act]").forEach((button) => button.onclick = () => run(async () => {
       const act = button.dataset.act;
       const id = Number(button.closest(".shot")?.dataset.id);
@@ -183,11 +202,16 @@
       }
       if (act === "video") {
         const choice = { narration: box.querySelector("#v-narration").checked, voice: box.querySelector("#v-voice").value,
-          subtitles: box.querySelector("#v-subtitles").checked };
+          subtitles: box.querySelector("#v-subtitles").checked, transition: box.querySelector("#v-transition").value,
+          music: box.querySelector("#v-music").checked };
         if (dirty) await save();
         await api(`/api/create/projects/${open.id}/video`, "POST", choice);
         await refresh();
         return schedule();
+      }
+      if (act === "music-delete") {
+        music = (await api(`/api/create/projects/${open.id}/music`, "DELETE")).music;
+        return draw();
       }
       if (act === "approve") { await api(`/api/create/images/${id}/approve`, "POST", { approved: !img.approved }); return refresh(); }
       if (act === "delete") {

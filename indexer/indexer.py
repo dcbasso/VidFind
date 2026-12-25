@@ -1326,7 +1326,10 @@ def _assemble_video(img: dict, started: float) -> None:
     for scene in spec["scenes"]:
         scene["clip"], scene["image"] = path_of(scene["clip"]), path_of(scene["image"])
     name = f"{img['id']}.mp4"
-    video.assemble(spec, imagegen.folder(img["item_id"]) / name)
+    music = video.music_file(imagegen.folder(img["item_id"])) if spec.get("music") else None
+    if spec.get("music") and not music:
+        raise video.VideoError("music_missing")
+    video.assemble(spec, imagegen.folder(img["item_id"]) / name, music)
     finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
     print(f"🎬 Vídeo {img['id']} montado em {time.monotonic() - started:.0f}s", flush=True)
 

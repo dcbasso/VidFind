@@ -232,12 +232,69 @@ def video_build(iid: int):
         return jsonify({"error": "missing_frames", "scenes": ", ".join(map(str, missing))}), 400
     if count_pending_images(me["id"]) >= MAX_PENDING:
         return _err("too_many_pending", 429)
+    transition = b.get("transition") or "none"
+    if transition not in video.TRANSITIONS:
+        return _err("transition_invalid")
+    music = b.get("music") is True
+    if music and not video.music_file(imagegen.folder(iid)):
+        return _err("music_missing")
     spec = {"format": data["format"], "language": language, "voice": voice, "narration": narration,
-            "subtitles": b.get("subtitles") is True, "scenes": scenes}
+            "subtitles": b.get("subtitles") is True, "transition": transition, "music": music, "scenes": scenes}
     width, height = video.SIZES[data["format"]]
     made = add_create_image(iid, me["id"], "video", engine="assemble", prompt=json.dumps(spec, ensure_ascii=False),
                             width=width, height=height)
     return jsonify({"images": [_view(made)]}), 202
+
+
+@bp.get("/api/create/projects/<int:iid>/music")
+@creator_required("read")
+def music_get(iid: int):
+    """Trilha do projeto: `?file=1` toca o arquivo; sem isso, só diz se existe."""
+    if not get_create_item(iid, load_current_user()["id"], "project"):
+        return _err("not_found", 404)
+    path = video.music_file(imagegen.folder(iid))
+    if request.args.get("file") != "1":
+        return jsonify({"music": path.suffix[1:] if path else None})
+    if not path:
+        return _err("not_found", 404)
+    return send_file(path, conditional=True, max_age=0)
+
+
+@bp.post("/api/create/projects/<int:iid>/music")
+@creator_required("write")
+def music_upload(iid: int):
+    item, err = _editable("projects", iid)
+    if err:
+        return err
+    f = request.files.get("file")
+    data = f.read(video.MAX_MUSIC + 1) if f else b""
+    if not data:
+        return _err("file_required")
+    if len(data) > video.MAX_MUSIC:
+        return _err("file_too_large", 413)
+    ext = video.music_kind(data[:16])
+    if not ext:
+        return _err("file_invalid")
+    folder = imagegen.folder(iid)
+    folder.mkdir(parents=True, exist_ok=True)
+    _drop_music(folder)
+    (folder / f"music.{ext}").write_bytes(data)
+    return jsonify({"music": ext}), 201
+
+
+@bp.delete("/api/create/projects/<int:iid>/music")
+@creator_required("write")
+def music_delete(iid: int):
+    item, err = _editable("projects", iid)
+    if err:
+        return err
+    _drop_music(imagegen.folder(iid))
+    return jsonify({"music": None})
+
+
+def _drop_music(folder) -> None:
+    for ext in video.MUSIC_FORMATS:
+        (folder / f"music.{ext}").unlink(missing_ok=True)
 
 
 @bp.post(BASE + "/<int:iid>/images")

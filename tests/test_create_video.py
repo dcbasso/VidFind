@@ -97,3 +97,41 @@ def test_animation_graph_is_consistent():
         for value in node["inputs"].values():
             if isinstance(value, list):
                 assert value[0] in graph
+
+
+@needs_ffmpeg
+def test_music_and_fade(env, monkeypatch, tmp_path):  # noqa: F811
+    client, db_mod, gen_mod, ready = env
+    ready()
+    ana = client("ana@x.com")
+    p = _project(ana, [])
+    url = f"/api/create/projects/{p['id']}"
+    folder = gen_mod.folder(p["id"])
+    folder.mkdir(parents=True, exist_ok=True)
+    for sid in [s["id"] for s in p["data"]["scenes"]]:
+        img = ana.post(url + "/images", json={"target": "scene", "scene_id": sid}).get_json()["images"][0]
+        _frame_png(folder / f"{img['id']}.png", "white")
+        db_mod.finish_create_image(img["id"], file=f"{img['id']}.png")
+        ana.post(f"/api/create/images/{img['id']}/approve", json={})
+
+    assert ana.post(url + "/video", json={"music": True}).get_json()["error"] == "music_missing"
+    bad = ana.post(url + "/music", data={"file": (io.BytesIO(b"#EXTM3U\nfile:///etc/passwd"), "x.mp3")})
+    assert bad.get_json()["error"] == "file_invalid"
+    tone = tmp_path / "tone.mp3"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", str(tone)],
+                   check=True)
+    r = ana.post(url + "/music", data={"file": (io.BytesIO(tone.read_bytes()), "a.mp3")})
+    assert r.status_code == 201 and ana.get(url + "/music").get_json()["music"] == "mp3"
+
+    vid = ana.post(url + "/video", json={"narration": False, "music": True, "transition": "fade"}).get_json()
+    vid = vid["images"][0]["id"]
+    sys.path.insert(0, str(REPO_ROOT / "indexer"))
+    import indexer
+    while indexer.run_next_image() and db_mod.get_create_image(vid)["status"] in ("queued", "running"):
+        pass
+    done = db_mod.get_create_image(vid)
+    assert done["status"] == "done", done["error"]
+    log = subprocess.run(["ffmpeg", "-i", str(folder / done["file"]), "-af", "volumedetect", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    assert float(log.split("mean_volume:")[1].split()[0]) > -60        # a trilha (curta) repetiu e está audível
+    assert ana.delete(url + "/music").get_json()["music"] is None

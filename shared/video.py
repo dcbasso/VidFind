@@ -21,11 +21,36 @@ FPS = 24
 # vozes do Kokoro por idioma do conteúdo (a primeira é a padrão)
 VOICES = {"pt-BR": ("pf_dora", "pm_alex", "pm_santa"), "en": ("af_heart", "am_adam"),
           "es": ("ef_dora", "em_alex", "em_santa")}
+TRANSITIONS = ("none", "fade")
+FADE = 0.4
+# trilha enviada pela pessoa: extensão -> formato forçado no ffmpeg (nada de playlist que leia outros arquivos)
+MUSIC_FORMATS = {"mp3": "mp3", "m4a": "mov", "ogg": "ogg", "wav": "wav", "flac": "flac"}
+MAX_MUSIC = 20 * 1024 * 1024
+MUSIC_VOLUME = 0.25
 TTS_LANG = {"pt-BR": "pt-br", "en": "en-us", "es": "es"}
 
 
 class VideoError(RuntimeError):
     """Código curto mostrado na tela."""
+
+
+def music_kind(head: bytes) -> str | None:
+    """Extensão pelos primeiros bytes."""
+    if head.startswith(b"ID3") or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE6 in (0xE2, 0xE4, 0xE6)):
+        return "mp3"
+    if head[4:8] == b"ftyp":
+        return "m4a"
+    if head.startswith(b"OggS"):
+        return "ogg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "wav"
+    if head.startswith(b"fLaC"):
+        return "flac"
+    return None
+
+
+def music_file(folder: Path) -> Path | None:
+    return next((p for p in (folder / f"music.{ext}" for ext in MUSIC_FORMATS) if p.is_file()), None)
 
 
 def tts_url() -> str:
@@ -90,6 +115,8 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
             f"1\n{_timestamp(0)} --> {_timestamp(seconds)}\n{narration}\n", encoding="utf-8")
         # nome relativo (cwd=work): o filtro não precisa de escape de caminho
         video += f",subtitles=sub{index}.srt:force_style='FontSize=16,MarginV=24,Outline=1'"
+    if spec.get("transition") == "fade":        # depois das legendas, para elas sumirem junto
+        video += f",fade=t=in:st=0:d={FADE},fade=t=out:st={max(seconds - FADE, 0):.3f}:d={FADE}"
     sound = ["-i", str(audio)] if audio else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     _ffmpeg([*source, *sound, "-filter_complex", f"[0:v]{video},format=yuv420p[v];[1:a]apad[a]",
              "-map", "[v]", "-map", "[a]", "-t", f"{seconds:.3f}", "-r", str(FPS), "-c:v", "libx264", "-crf", "20",
@@ -98,15 +125,31 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
     return seconds
 
 
-def assemble(spec: dict, out: Path) -> None:
+def _add_music(music: Path, seconds: float, work: Path) -> None:
+    """Trilha repetida até o fim, baixa, mais baixa ainda enquanto há fala. A imagem não é recodificada."""
+    mix = ("[0:a]asplit[voice][key];"
+           f"[1:a]aresample=48000,volume={MUSIC_VOLUME}[m];"
+           "[m][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];"
+           f"[duck]afade=t=out:st={max(seconds - 2, 0):.3f}:d=2[bg];"
+           "[voice][bg]amix=inputs=2:duration=first:normalize=0[a]")
+    _ffmpeg(["-i", "final.mp4", "-stream_loop", "-1", "-f", MUSIC_FORMATS[music.suffix[1:]], "-i",
+             str(music.resolve()), "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+             "-c:a", "aac", "-b:a", "160k", "-t", f"{seconds:.3f}", "-movflags", "+faststart", "mixed.mp4"], work)
+    os.replace(work / "mixed.mp4", work / "final.mp4")
+
+
+def assemble(spec: dict, out: Path, music: Path | None = None) -> None:
     """`spec`: format, language, voice, narration, subtitles, scenes[...]. Grava o MP4 em `out`."""
     size = SIZES[spec["format"]]
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         work = Path(tmp)
+        seconds = 0.0
         for i, scene in enumerate(spec["scenes"]):
-            segment(i, scene, size, work, spec)
+            seconds += segment(i, scene, size, work, spec)
         (work / "list.txt").write_text("".join(f"file 'seg{i}.mp4'\n" for i in range(len(spec["scenes"]))))
         _ffmpeg(["-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "-movflags", "+faststart",
                  "final.mp4"], work)
+        if music:
+            _add_music(music, seconds, work)
         os.replace(work / "final.mp4", out)
