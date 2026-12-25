@@ -22,7 +22,13 @@
     .editor { max-width: 860px; }
     .editor textarea.input, .scene textarea.input { width: 100%; min-height: 72px; resize: vertical; font: inherit; }
     .field .input, .field .select { width: 100%; }
-    .scene { margin-top: 12px; }
+    .scene { margin-top: 28px; }
+    /* cada tipo de informação no seu bloco: texto, imagem, animação */
+    .block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--color-divider); }
+    .block-title { font-weight: 600; margin: 0 0 12px; color: var(--color-accent); }
+    .block .shots + .actions, .block .actions + .shots { margin-top: 14px; }
+    .shot details { margin-top: 6px; }
+    .shot summary { cursor: pointer; opacity: .7; font-size: 12px; }
     .steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
     .step.active { border-color: var(--color-accent); color: var(--color-accent); }
     details.more { margin: 10px 0; }
@@ -306,19 +312,20 @@
       const inp = (k, v, list) => `<div class="field"><label>${esc(t("cr.s." + k))}</label><input class="input" data-s="${k}" data-f="x" ${list ? `list="dl-${k}"` : ""} value="${esc(v)}" ${ro()}></div>`;
       return `<div class="card scene ${s.approved ? "approved" : ""}" data-id="${esc(s.id || "")}">
         <div class="section-title">${esc(t("cr.scene", { n }))}</div>
-        ${inp("title", s.title)}
-        <div class="field"><label>${esc(t("cr.s.action"))}</label><textarea class="input" data-s="action" data-f="x" ${ro()}>${esc(s.action)}</textarea></div>
+        <div class="block-title">1. ${esc(t("cr.s.action"))}</div>
+        <div class="field"><textarea class="input" data-s="action" data-f="x" aria-label="${esc(t("cr.s.action"))}" placeholder="${esc(t("cr.s.actionPh"))}" ${ro()}>${esc(s.action)}</textarea></div>
         ${attached.length ? `<div class="field"><label>${esc(t("cr.s.elements"))}</label><div class="checks">${checks}</div></div>` : ""}
         ${s.elements.length > 1 ? `<p class="muted">⚠ ${esc(t("cr.multiWarn"))}</p>` : ""}
         <div class="field"><label>${esc(t("cr.s.dialogue"))}</label><textarea class="input" data-s="dialogue" data-f="x" ${ro()}>${esc(s.dialogue.map((l) => (l.speaker ? l.speaker + ": " : "") + l.text).join("\n"))}</textarea></div>
         <details class="more"><summary>${esc(t("cr.more"))}</summary>
+        ${inp("title", s.title)}
         ${s.elements.length > 3 ? `<div class="field"><label>${esc(t("cr.s.refs"))}</label><div class="checks">${attached.filter((e) => s.elements.includes(e.id)).map((e) => `<label><input type="checkbox" class="ref" data-f="x" value="${e.id}" ${(s.refs || []).includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)}</label>`).join("")}</div><p class="muted">${esc(t("cr.refsHelp"))}</p></div>` : ""}
         <div class="grid-2">${SCENE_HINTS.map((k) => inp(k, s[k], true)).join("")}</div>
         <div class="actions">
           <label>${esc(t("cr.s.seconds"))} <input class="input" type="number" min="1" max="120" data-s="seconds" data-f="x" value="${s.seconds}" style="width:80px" ${ro()}></label>
           <label>${esc(t("cr.s.trimFrom"))} <input class="input" type="number" min="0" max="5" step="0.5" data-s="trim_start" data-f="x" value="${s.trim_start || ""}" style="width:70px" ${ro()}></label>
           <label>${esc(t("cr.s.trimTo"))} <input class="input" type="number" min="0" max="5" step="0.5" data-s="trim_end" data-f="x" value="${s.trim_end || ""}" style="width:70px" ${ro()}></label>
-        </div></details>
+        </div>
         <div class="actions">
           <label><input type="checkbox" data-s="approved" data-f="x" ${s.approved ? "checked" : ""} ${ro()}> ${esc(t("cr.approved"))}</label>
           ${canEdit() ? `<input class="input grow ask" maxlength="2000" placeholder="${esc(t("cr.rewritePh"))}">
@@ -326,7 +333,7 @@
           <button class="btn btn-sm up" title="${esc(t("cr.up"))}" aria-label="${esc(t("cr.up"))}">↑</button>
           <button class="btn btn-sm down" title="${esc(t("cr.down"))}" aria-label="${esc(t("cr.down"))}">↓</button>
           <button class="btn btn-sm btn-danger remove">${esc(t("cr.remove"))}</button>` : ""}
-        </div>
+        </div></details>
         ${open.id && s.id ? `<div data-images="${esc(s.id)}"></div>` : ""}</div>`;
     }
 
@@ -372,6 +379,8 @@
       const movie = d.scenes.length && open.id ? `<div class="card" data-images="video"></div>`
         : `<div class="card"><p class="muted">${esc(t("cr.flow.needScenes"))}</p></div>`;
       const at = steps.findIndex(([k]) => k === step);
+      // os blocos de imagem já montados são reaproveitados: vídeo não recarrega e a tela não pula
+      const made = new Map([...$("view").querySelectorAll(`[data-images][data-item="${open.id}"]`)].map((b) => [b.dataset.images, b]));
       const go = (i, label, extra) => (steps[i] ? `<button class="btn ${extra} go" data-step="${steps[i][0]}">${esc(t(label))}: ${esc(t("cr.step." + steps[i][0]))}</button>` : "");
       $("view").innerHTML = `<div class="editor">${header()}${lists}
         <div class="steps">${steps.map(([k, done], i) => `<button class="btn btn-sm step go ${k === step ? "active" : ""}" data-step="${k}" ${k === step ? 'aria-current="step"' : ""}>${i + 1}. ${esc(t("cr.step." + k))}${done ? " ✓" : ""}</button>`).join("")}</div>
@@ -380,6 +389,10 @@
         ${book ? pane("book", VFBook.html()) : ""}
         <div class="actions">${go(at - 1, "cr.flow.prev", "")}${go(at + 1, "cr.flow.next", "btn-primary")}</div>
       </div>`;
+      $("view").querySelectorAll("[data-images]").forEach((b) => {
+        const old = made.get(b.dataset.images);
+        if (old) b.replaceWith(old); else b.dataset.item = open.id;
+      });
       bindHeader();
       VFBook.bind(render);
       if (open.id) VFImg.mount();

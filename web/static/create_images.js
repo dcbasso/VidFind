@@ -104,7 +104,9 @@
 
   // início, término, total e tokens de cada geração (envio de arquivo não é processo)
   function timing(img) {
-    return img.engine === "upload" ? "" : `<div class="muted">${esc(VFJobs.timing(img, img.status === "running"))}</div>`;
+    if (img.engine === "upload") return "";
+    const text = `<div class="muted">${esc(VFJobs.timing(img, img.status === "running"))}</div>`;
+    return img.status === "done" ? `<details><summary>${esc(t("cr.img.details"))}</summary>${text}</details>` : text;
   }
 
   function archiveButtons(kinds) {
@@ -130,7 +132,7 @@
           ${done && img.target === "video" ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
           ${done && audio ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
           ${done && edit && img.target !== "video" && !audio ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.approved" : "cr.img.approve"))}</button>` : ""}
-          ${done && edit && img.target === "clip" ? `<button class="btn btn-sm" data-act="continue" title="${esc(t("cr.video.continueHelp"))}">${esc(t("cr.video.continue"))}</button>` : ""}
+          ${done && edit && img.target === "clip" ? `<button class="btn btn-sm btn-primary" data-act="continue" title="${esc(t("cr.video.continueHelp"))}">${esc(t("cr.video.continue"))}</button>` : ""}
           ${done && edit && !movie && !audio ? `<button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
           ${edit && img.status !== "running" ? `<button class="btn btn-sm btn-danger" data-act="delete">${esc(t("cr.remove"))}</button>` : ""}
         </div></figcaption></figure>`;
@@ -186,8 +188,11 @@
     const mine = images.filter((i) => i.target === "scene" && i.scene_id === sid);
     const label = sid.startsWith("s") ? "cr.img.scene" : "cr.img.illustration";
     const kinds = sid.startsWith("s") ? ["frame", "clip"] : ["frame"];
-    return `<div class="field"><label>${esc(t(label))}</label></div>${controls(false)}${archiveButtons(kinds)}
-      <div class="shots">${mine.map((i) => card(i)).join("")}</div>${clipHtml(sid, mine)}`;
+    const scene = sid.startsWith("s");
+    const clip = clipHtml(sid, mine);
+    return `<div class="block"><div class="block-title">${scene ? "2. " : ""}${esc(t(label))}</div>${controls(false)}${archiveButtons(kinds)}
+      <div class="shots">${mine.map((i) => card(i)).join("")}</div></div>
+      ${clip.trim() ? `<div class="block"><div class="block-title">3. ${esc(t("cr.video.animation"))}</div>${clip}</div>` : ""}`;
   }
 
   function videoHtml() {
@@ -233,7 +238,16 @@
       const kind = box.dataset.images;
       // as escolhas de voz e legenda sobrevivem ao redesenho
       const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition, #a-voice, #a-format")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
-      box.innerHTML = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
+      const html = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
+      if (html === box.vfHtml && box.innerHTML) return;
+      box.vfHtml = html;
+      // o player que já existe volta para o lugar: aprovar ou dar sequência não recarrega o vídeo
+      const players = [...box.querySelectorAll("video, audio")];
+      box.innerHTML = html;
+      box.querySelectorAll("video, audio").forEach((el) => {
+        const old = players.find((p) => p.getAttribute("src") === el.getAttribute("src"));
+        if (old) el.replaceWith(old);
+      });
       keep.forEach(([id, value]) => { const el = box.querySelector("#" + id); if (el && !el.disabled) el[el.type === "checkbox" ? "checked" : "value"] = value; });
       bind(box);
     });
@@ -315,16 +329,18 @@
       if (act === "approve") { await api(`/api/create/images/${id}/approve`, "POST", { approved: !img.approved }); return refresh(); }
       if (act === "continue") {
         if (dirty) await save();
+        button.disabled = true;
         const made = await api(`/api/create/images/${id}/continue`, "POST", {});
         open = made.item;
         render();
         await refresh();
         const next = document.querySelector(`.scene[data-id="${made.scene_id}"]`);
         if (next) {
+          // sem aviso no topo (puxaria a tela para lá): o campo já pergunta o que acontece
           next.querySelector('[data-s="action"]').focus({ preventScroll: true });
-          next.scrollIntoView({ block: "start" });
+          next.scrollIntoView({ behavior: "smooth", block: "start" });
         }
-        return msg(t("cr.video.continued"));
+        return;
       }
       if (act === "delete") {
         if (!confirm(t("cr.img.confirmDelete"))) return;
