@@ -64,5 +64,5 @@ git pull && scripts/install.sh
 
 ## Criar vídeos e ebooks
 
-Cadastros e roteiro já vêm com o `web`. A geração de imagens é opcional (NVIDIA, `--imagegen`). Ver
+Cadastros, roteiro e ebook (PDF, EPUB, HTML) já vêm com o `web`. A geração de imagens é opcional (NVIDIA, `--imagegen`). Ver
 [CREATION.md](CREATION.md).

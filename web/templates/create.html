@@ -9,6 +9,7 @@
   <script src="/static/i18n.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/create_images.js"></script>
+  <script src="/static/create_book.js"></script>
   <style>
     .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
     .item { cursor: pointer; text-align: left; color: inherit; font: inherit; }
@@ -22,6 +23,8 @@
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
     .actions .input, .actions .select { width: auto; }
     .actions .grow { flex: 1; min-width: 200px; }
+    .chapter-box.approved { border-color: var(--color-accent); }
+    textarea.chapter-text.input { min-height: 220px; }
     .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
     .shot { margin: 0; border: 1px solid var(--color-divider); border-radius: 8px; overflow: hidden; }
     .shot.approved { border-color: var(--color-accent); border-width: 2px; }
@@ -119,7 +122,7 @@
       $("new").onclick = () => {
         open = group === "elements"
           ? { id: null, type: "element", kind: $("new-kind").value, name: "", data: {}, access: "owner" }
-          : { id: null, type: "project", name: "", access: "owner", data: { plot: "", style: "", tone: "", output: "video", format: "16:9", language: "pt-BR", duration: 0, element_ids: [], scenes: [] }, elements: [] };
+          : { id: null, type: "project", name: "", access: "owner", data: { plot: "", style: "", tone: "", output: "video", format: "16:9", language: "pt-BR", duration: 0, element_ids: [], scenes: [], book: VFBook.blank() }, elements: [] };
         render();
       };
       $("view").querySelectorAll(".item").forEach((c) => c.onclick = () => { open = items.find((i) => i.id === Number(c.dataset.id)); clearMsg(); render(); });
@@ -190,7 +193,8 @@
       ["plot", "style", "tone", "output", "format", "language"].forEach((k) => { d[k] = $("f-" + k).value; });
       d.duration = Number($("f-duration").value) || 0;
       d.element_ids = [...$("view").querySelectorAll(".el:checked")].map((c) => Number(c.value));
-      d.scenes = [...$("view").querySelectorAll(".scene")].map((box) => {
+      VFBook.collect();
+      if ($("scenes")) d.scenes = [...$("view").querySelectorAll(".scene")].map((box) => {
         const get = (k) => box.querySelector(`[data-s="${k}"]`).value;
         const scene = { id: box.dataset.id || null, seconds: Number(get("seconds")) || 5,
           approved: box.querySelector('[data-s="approved"]').checked,
@@ -299,12 +303,16 @@
             <div class="checks">${all.map((e) => `<label><input type="checkbox" class="el" data-f="x" value="${e.id}" ${d.element_ids.includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)} <span class="muted">${esc(t("cr.kind." + e.kind))}</span></label>`).join("")
               || `<span class="muted">${esc(t("cr.noElements"))}</span>`}</div></div>
         </div>
-        ${gen}
-        ${d.scenes.map((s, i) => sceneCard(s, i + 1, attached)).join("")}
-        ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}
+        ${d.output === "ebook" ? "" : `<div id="scenes">${gen}
+          ${d.scenes.map((s, i) => sceneCard(s, i + 1, attached)).join("")}
+          ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}</div>`}
+        ${VFBook.html()}
       </div>`;
       bindHeader();
+      VFBook.bind(render);
       if (open.id) VFImg.mount();
+      // mudar a saída mostra ou esconde roteiro e ebook
+      $("f-output").onchange = () => { collect(); dirty = true; render(); };
 
       // mexer na lista de elementos ou nas cenas redesenha, sem perder o que foi digitado
       const redraw = () => { collect(); dirty = true; render(); };
@@ -348,7 +356,8 @@
       if (!meta) return;
       if (meta.is_admin) {
         $("access").innerHTML = `<div class="card" style="margin-bottom:12px"><label><input type="checkbox" id="acc" ${meta.editors_enabled ? "checked" : ""}> ${esc(t("cr.allowEditors"))}</label>
-          <p class="muted">${esc(t("cr.allowEditorsHelp"))}</p></div>`;
+          <p class="muted">${esc(t("cr.allowEditorsHelp"))}</p>${VFBook.accessHtml()}</div>`;
+        VFBook.bindAccess();
         $("acc").onchange = (e) => run(async () => {
           meta.editors_enabled = (await api("/api/create/access", "PATCH", { editors_enabled: e.target.checked })).editors_enabled;
           msg(t("cr.saved"));
@@ -373,6 +382,7 @@
       if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       await run(async () => {
         meta = await api("/api/create/meta");
+        await VFBook.load();
         renderAccess();
         if (meta.enabled) await load();
       });

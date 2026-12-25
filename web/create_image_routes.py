@@ -12,7 +12,7 @@ import time
 
 from flask import Blueprint, jsonify, request, send_file
 
-from shared import creation, imagegen
+from shared import creation, ebook, imagegen
 from shared.db import (
     add_create_image,
     approve_create_image,
@@ -138,7 +138,13 @@ def _plan(item: dict, b: dict) -> list[dict]:
     if target == "scene":
         if item["type"] != "project":
             raise imagegen.ImageError("target_invalid")
-        scene = next((s for s in item["data"]["scenes"] if s["id"] == b.get("scene_id")), None)
+        key = b.get("scene_id")
+        chapters = (item["data"].get("book") or {}).get("chapters", [])
+        chapter = next((c for c in chapters if c["id"] == key), None)
+        scene = next((s for s in item["data"]["scenes"] if s["id"] == key), None)
+        if not scene and (chapter or key == "cover"):      # ilustração do ebook
+            who = chapter["elements"] if chapter else item["data"]["element_ids"]
+            scene = {"id": key, "elements": who, "book": True}
         if not scene or (source and source["scene_id"] != scene["id"]):
             raise imagegen.ImageError("scene_not_found")
         width, height = imagegen.SIZES[item["data"]["format"]]
@@ -153,7 +159,12 @@ def _plan(item: dict, b: dict) -> list[dict]:
                     used.append(element)
                     refs.append(ref["id"])
             others = [e for e in elements if e not in used]
-            prompt = imagegen.scene_prompt(item, scene, used, others, creation.KINDS)
+            if scene.get("book"):
+                prompt = ebook.illustration_prompt(item, chapter, used, others)
+                if key == "cover":
+                    width, height = imagegen.SIZES["9:16"]
+            else:
+                prompt = imagegen.scene_prompt(item, scene, used, others, creation.KINDS)
             if instruction:
                 prompt += f" {instruction}."
         return [{"target": target, "scene_id": scene["id"], "prompt": prompt, "refs": refs,

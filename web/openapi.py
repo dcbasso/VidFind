@@ -273,6 +273,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
                          "parameters": [{"name": "element_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                          "responses": {"202": {"description": "Na fila"}, "409": {"description": "Serviço de imagem indisponível"}}},
             },
+            "/api/create/projects/{project_id}/book/export/{fmt}": {
+                "get": {"summary": "Baixa o ebook do projeto (pdf, epub ou html)",
+                        "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                                       {"name": "fmt", "in": "path", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "Arquivo"}, "403": {"description": "Formato ou perfil não liberado"}}},
+            },
             "/api/upscaling": {
                 "get": {"summary": "Motores de upscaling e o estado de cada um neste servidor (ready, disabled_admin, needs_gpu, low_vram, coming_soon)",
                         "responses": {"200": {"description": "engines, default, auto, heights, hardware"}}},

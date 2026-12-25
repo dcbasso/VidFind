@@ -37,6 +37,9 @@ MAX_ELEMENTS = 30
 MAX_SCENES = 40
 MAX_GENERATE = 20
 MAX_LINES = 20
+MAX_CHAPTERS = 30
+MAX_CHAPTER_TEXT = 20000
+TEMPLATES = ("illustrated", "novel")
 
 
 class CreationError(ValueError):
@@ -149,7 +152,42 @@ def clean_project_data(raw, current: dict | None = None) -> dict:
         raise CreationError("too_many_scenes")
     used: set[str] = set()
     out["scenes"] = [clean_scene(s, set(out["element_ids"]), used) for s in scenes]
+    out["book"] = clean_book(d.get("book"), set(out["element_ids"]))
     return out
+
+
+def clean_book(raw, element_ids: set[int]) -> dict:
+    """Ebook do projeto: capítulos com id estável (as ilustrações ficam presas a ele)."""
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise CreationError("book_invalid")
+    book = {"author": _text(raw.get("author"), MAX_NAME, "author"),
+            "template": raw.get("template") or "illustrated", "chapters": []}
+    if book["template"] not in TEMPLATES:
+        raise CreationError("template_invalid")
+    chapters = raw.get("chapters") or []
+    if not isinstance(chapters, list):
+        raise CreationError("chapters_invalid")
+    if len(chapters) > MAX_CHAPTERS:
+        raise CreationError("too_many_chapters")
+    used: set[str] = set()
+    for c in chapters:
+        if not isinstance(c, dict):
+            raise CreationError("chapters_invalid")
+        cid = str(c.get("id") or "")
+        if not re.fullmatch(r"c[0-9a-f]{1,12}", cid) or cid in used:
+            cid = "c" + secrets.token_hex(5)
+        used.add(cid)
+        ids = c.get("elements") if isinstance(c.get("elements"), list) else []
+        book["chapters"].append({
+            "id": cid,
+            "title": _text(c.get("title"), MAX_FIELD, "title"),
+            "summary": _text(c.get("summary"), MAX_FIELD, "summary"),
+            "text": _text(c.get("text"), MAX_CHAPTER_TEXT, "chapter_text"),
+            "elements": list(dict.fromkeys(i for i in ids if isinstance(i, int) and i in element_ids)),
+            "approved": c.get("approved") is True,
+        })
+    return book
 
 
 # ── Roteiro ──────────────────────────────────────────────────────────────────
