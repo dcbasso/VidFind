@@ -22,6 +22,10 @@ MAX_UPLOAD = 12 * 1024 * 1024
 TIMEOUT = 900
 
 SIZES = {"1:1": (1024, 1024), "16:9": (1344, 768), "9:16": (768, 1344)}
+CLIP_SIZES = {"1:1": (640, 640), "16:9": (832, 480), "9:16": (480, 832)}
+CLIP_ENGINE = "wan22_5b"
+CLIP_FPS = 24
+CLIP_TIMEOUT = 3600
 
 # motor -> arquivos que precisam estar no volume do ComfyUI: (nó que os lista, entrada, arquivo)
 ENGINES = {
@@ -37,6 +41,12 @@ ENGINES = {
                   ("CLIPLoader", "clip_name", "qwen_2.5_vl_7b_fp8_scaled.safetensors"),
                   ("VAELoader", "vae_name", "qwen_image_vae.safetensors"),
                   ("LoraLoaderModelOnly", "lora_name", "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors")),
+    },
+    "wan22_5b": {
+        "label": "Wan 2.2 5B", "license": "Apache-2.0", "needs_reference": True, "video": True,
+        "files": (("UNETLoader", "unet_name", "wan2.2_ti2v_5B_fp16.safetensors"),
+                  ("CLIPLoader", "clip_name", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+                  ("VAELoader", "vae_name", "wan2.2_vae.safetensors")),
     },
 }
 
@@ -94,7 +104,7 @@ def engines_state() -> list[dict]:
             except requests.RequestException:
                 state = "not_installed"
         out.append({"id": key, "label": spec["label"], "license": spec["license"], "state": state,
-                    "needs_reference": spec.get("needs_reference", False)})
+                    "needs_reference": spec.get("needs_reference", False), "video": spec.get("video", False)})
     return out
 
 
@@ -228,11 +238,41 @@ def _qwen_edit(prompt: str, refs: list[str], width: int, height: int, seed: int)
     return g
 
 
-def workflow(engine: str, prompt: str, refs: list[str], width: int, height: int, seed: int) -> dict:
+def clip_frames(seconds: int) -> int:
+    """O Wan pede 4n+1 quadros; o trecho vai até 5 s (cena maior congela o último quadro na montagem)."""
+    return min(5, max(2, int(seconds))) * CLIP_FPS + 1
+
+
+def _wan(prompt: str, refs: list[str], width: int, height: int, seed: int, frames: int) -> dict:
+    return {
+        "unet": _n("UNETLoader", unet_name="wan2.2_ti2v_5B_fp16.safetensors", weight_dtype="default"),
+        "shift": _n("ModelSamplingSD3", model=["unet", 0], shift=8.0),
+        "clip": _n("CLIPLoader", clip_name="umt5_xxl_fp8_e4m3fn_scaled.safetensors", type="wan"),
+        "vae": _n("VAELoader", vae_name="wan2.2_vae.safetensors"),
+        "pos": _n("CLIPTextEncode", clip=["clip", 0], text=prompt),
+        "neg": _n("CLIPTextEncode", clip=["clip", 0],
+                  text="static, frozen, blurry, distorted, deformed, extra limbs, text, watermark, low quality"),
+        "img": _n("LoadImage", image=refs[0]),
+        "latent": _n("Wan22ImageToVideoLatent", vae=["vae", 0], width=width, height=height, length=frames,
+                     batch_size=1, start_image=["img", 0]),
+        "sample": _n("KSampler", model=["shift", 0], positive=["pos", 0], negative=["neg", 0],
+                     latent_image=["latent", 0], seed=seed, steps=20, cfg=5.0, sampler_name="uni_pc",
+                     scheduler="simple", denoise=1.0),
+        "decode": _n("VAEDecodeTiled", samples=["sample", 0], vae=["vae", 0], tile_size=256, overlap=64,
+                     temporal_size=64, temporal_overlap=8),
+        "video": _n("CreateVideo", images=["decode", 0], fps=float(CLIP_FPS)),
+        "save": _n("SaveVideo", video=["video", 0], filename_prefix="vidfind", format="mp4", codec="h264"),
+    }
+
+
+def workflow(engine: str, prompt: str, refs: list[str], width: int, height: int, seed: int,
+             frames: int = 0) -> dict:
     if engine not in ENGINES:
         raise ImageError("engine_invalid")
     if ENGINES[engine].get("needs_reference") and not refs:
         raise ImageError("reference_required")
+    if engine == CLIP_ENGINE:
+        return _wan(prompt, refs, width, height, seed, frames or clip_frames(5))
     build = _klein if engine == "flux2_klein_4b" else _qwen_edit
     return build(prompt, refs[:MAX_REFERENCES], width, height, seed)
 
@@ -240,8 +280,8 @@ def workflow(engine: str, prompt: str, refs: list[str], width: int, height: int,
 # ── Cliente ──────────────────────────────────────────────────────────────────
 
 def generate(engine: str, prompt: str, references: list[Path], size: tuple[int, int], seed: int,
-             heartbeat=lambda: None) -> bytes:
-    """Envia as referências, executa o grafo e devolve o PNG. Levanta ImageError."""
+             heartbeat=lambda: None, frames: int = 0) -> bytes:
+    """Envia as referências, executa o grafo e devolve o PNG (ou MP4, no motor de vídeo). Levanta ImageError."""
     base = url()
     if not base:
         raise ImageError("not_installed")
@@ -253,11 +293,11 @@ def generate(engine: str, prompt: str, references: list[Path], size: tuple[int, 
                                   data={"overwrite": "true"}, timeout=60)
             r.raise_for_status()
             names.append(r.json()["name"])
-        r = requests.post(f"{base}/prompt", json={"prompt": workflow(engine, prompt, names, *size, seed)}, timeout=30)
+        r = requests.post(f"{base}/prompt", json={"prompt": workflow(engine, prompt, names, *size, seed, frames)}, timeout=30)
         if r.status_code >= 400:
             raise ImageError(f"workflow_rejected: {r.text[:300]}")
         pid = r.json()["prompt_id"]
-        deadline = time.monotonic() + TIMEOUT
+        deadline = time.monotonic() + (CLIP_TIMEOUT if engine == CLIP_ENGINE else TIMEOUT)
         while time.monotonic() < deadline:
             heartbeat()
             entry = requests.get(f"{base}/history/{pid}", timeout=30).json().get(pid)

@@ -52,6 +52,7 @@ services:
       SRT_OUTPUT_PATH: /srt
       UPSCALER_URL: http://upscaler:9100
       IMAGEGEN_URL: http://imagegen:8188
+      TTS_URL: http://tts:9200
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen2.5vl:7b}"
       OLLAMA_VISION_TEMPERATURE: "${OLLAMA_VISION_TEMPERATURE:-0.1}"
@@ -87,6 +88,7 @@ services:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       UPSCALER_URL: http://upscaler:9100
       IMAGEGEN_URL: http://imagegen:8188
+      TTS_URL: http://tts:9200
       SEMANTIC_MIN_SCORE: "${SEMANTIC_MIN_SCORE:-0.72}"
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-}"
@@ -132,6 +134,18 @@ services:
     restart: unless-stopped
     volumes:
       - imagegen_models:/models
+    security_opt:
+      - no-new-privileges:true
+
+  # Narração dos vídeos criados (Kokoro, CPU). Opcional, sem porta publicada.
+  tts:
+    profiles: [tts]
+    build:
+      context: .
+      dockerfile: tts/Dockerfile
+    image: vidfind-tts
+    container_name: ad-search-tts
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
 

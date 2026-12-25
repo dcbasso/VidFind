@@ -1,0 +1,99 @@
+"""Criação (fase 4): animação a partir do quadro aprovado, montagem com ffmpeg e narração simulada."""
+
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+import sys
+import wave
+
+import pytest
+
+from test_create_images import env, REPO_ROOT  # noqa: F401  (fixture reaproveitada)
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem ffmpeg")
+
+
+def _frame_png(path, color):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color={color}:s=320x180", "-frames:v", "1",
+                    str(path)], check=True)
+
+
+def _project(c, dialogue):
+    return c.post("/api/create/projects", json={"name": "v", "data": {"format": "16:9", "scenes": [
+        {"title": "a", "action": "um", "seconds": 1, "dialogue": dialogue},
+        {"title": "b", "action": "dois", "seconds": 1}]}}).get_json()["item"]
+
+
+@needs_ffmpeg
+def test_video_needs_frames_then_assembles(env, monkeypatch, tmp_path):  # noqa: F811
+    client, db_mod, gen_mod, ready = env
+    ready()
+    ana = client("ana@x.com")
+    p = _project(ana, [{"speaker": "N", "text": "Olá: isto é 100% 'um' teste."}])
+    url = f"/api/create/projects/{p['id']}"
+    first, second = [s["id"] for s in p["data"]["scenes"]]
+    assert ana.post(url + "/video", json={"narration": False}).get_json()["scenes"] == "1, 2"
+    assert ana.post(url + "/images", json={"target": "clip", "scene_id": first}).status_code in (400, 409)
+
+    folder = gen_mod.folder(p["id"])
+    folder.mkdir(parents=True, exist_ok=True)
+    for sid, color in ((first, "red"), (second, "blue")):
+        img = ana.post(url + "/images", json={"target": "scene", "scene_id": sid}).get_json()["images"][0]
+        _frame_png(folder / f"{img['id']}.png", color)
+        db_mod.finish_create_image(img["id"], file=f"{img['id']}.png")
+        ana.post(f"/api/create/images/{img['id']}/approve", json={})
+
+    assert ana.post(url + "/video", json={}).get_json()["error"] == "tts_not_installed"
+    import shared.video as video_mod
+
+    def fake_speak(text, voice, language, out):
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(24000), w.writeframes(b"\0\0" * 48000)
+        return 2.0
+
+    monkeypatch.setattr(video_mod, "speak", fake_speak)
+    monkeypatch.setattr(video_mod, "tts_ready", lambda: True)
+    r = ana.post(url + "/video", json={"subtitles": True})
+    assert r.status_code == 202, r.get_json()
+    vid = r.get_json()["images"][0]["id"]
+
+    sys.path.insert(0, str(REPO_ROOT / "indexer"))
+    import indexer
+    while indexer.run_next_image() and db_mod.get_create_image(vid)["status"] in ("queued", "running"):
+        pass
+    done = db_mod.get_create_image(vid)
+    assert done["status"] == "done", done["error"]
+    seconds = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                    str(folder / done["file"])], capture_output=True, text=True).stdout)
+    assert 3.4 < seconds < 3.9          # cena 1 esticada pela narração (2,6 s) + cena 2 (1 s)
+    part = ana.get(f"/api/create/images/{vid}/file", headers={"Range": "bytes=0-9"})
+    assert part.status_code == 206 and len(part.data) == 10
+
+
+def test_migration_accepts_new_targets(tmp_path):
+    import sqlite3
+    sys.path.insert(0, str(REPO_ROOT))
+    from shared import db
+    path = str(tmp_path / "old.db")
+    db.init_db(path)
+    conn = sqlite3.connect(path)
+    old = conn.execute("SELECT sql FROM sqlite_master WHERE name='create_images'").fetchone()[0]
+    conn.execute("DROP TABLE create_images")
+    conn.execute(old.replace(",'clip','video'", ""))
+    conn.commit(), conn.close()
+    db.init_db(path)
+    sql = sqlite3.connect(path).execute("SELECT sql FROM sqlite_master WHERE name='create_images'").fetchone()[0]
+    assert "'clip','video'" in sql
+
+
+def test_animation_graph_is_consistent():
+    sys.path.insert(0, str(REPO_ROOT))
+    from shared import imagegen
+    graph = imagegen.workflow("wan22_5b", "p", ["a.png"], 832, 480, 1, imagegen.clip_frames(9))
+    assert graph["latent"]["inputs"]["length"] == 121
+    for node in graph.values():
+        for value in node["inputs"].values():
+            if isinstance(value, list):
+                assert value[0] in graph

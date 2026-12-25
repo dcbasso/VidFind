@@ -6,13 +6,14 @@ A geração é assíncrona: aqui só se enfileira; o worker do indexer chama o s
 Ver a imagem exige ver o item; gerar, aprovar e apagar exigem poder editá-lo.
 """
 
+import json
 import random
 import shutil
 import time
 
 from flask import Blueprint, jsonify, request, send_file
 
-from shared import creation, ebook, imagegen
+from shared import creation, ebook, imagegen, video
 from shared.db import (
     add_create_image,
     approve_create_image,
@@ -169,7 +170,74 @@ def _plan(item: dict, b: dict) -> list[dict]:
                 prompt += f" {instruction}."
         return [{"target": target, "scene_id": scene["id"], "prompt": prompt, "refs": refs,
                  "instruction": instruction, "width": width, "height": height}] * count
+    if target == "clip":
+        if item["type"] != "project":
+            raise imagegen.ImageError("target_invalid")
+        scene = next((s for s in item["data"]["scenes"] if s["id"] == b.get("scene_id")), None)
+        if not scene:
+            raise imagegen.ImageError("scene_not_found")
+        frame = _approved(item["id"], "scene", scene["id"])
+        if not frame:
+            raise imagegen.ImageError("frame_not_approved")
+        width, height = imagegen.CLIP_SIZES[item["data"]["format"]]
+        camera = ", ".join(v for v in (scene["shot"], scene["angle"], scene["movement"]) if v)
+        prompt = f"{scene['action'] or scene['title']}." + (f" Camera: {camera}." if camera else "")
+        if instruction:
+            prompt += f" {instruction}."
+        return [{"target": target, "scene_id": scene["id"], "prompt": prompt, "refs": [frame["id"]],
+                 "instruction": instruction, "width": width, "height": height}]
     raise imagegen.ImageError("target_invalid")
+
+
+def _approved(item_id: int, target: str, scene_id: str) -> dict | None:
+    return next((i for i in list_create_images(item_id)
+                 if i["target"] == target and i["scene_id"] == scene_id and i["approved"] and i["status"] == "done"),
+                None)
+
+
+@bp.get("/api/create/video/options")
+@creator_required("read")
+def video_options():
+    return jsonify({"voices": video.VOICES, "narration": video.tts_ready()})
+
+
+@bp.post("/api/create/projects/<int:iid>/video")
+@creator_required("write")
+def video_build(iid: int):
+    """Enfileira a montagem: trecho animado aprovado ou, na falta, o quadro aprovado de cada cena."""
+    me = load_current_user()
+    item, err = _editable("projects", iid)
+    if err:
+        return err
+    b = request.get_json(silent=True) or {}
+    data = item["data"]
+    language = data["language"]
+    voice = b.get("voice") or video.VOICES[language][0]
+    if voice not in video.VOICES[language]:
+        return _err("voice_invalid")
+    narration = b.get("narration") is not False
+    if narration and any(s["dialogue"] for s in data["scenes"]) and not video.tts_ready():
+        return _err("tts_not_installed", 409)
+    scenes, missing = [], []
+    for number, scene in enumerate(data["scenes"], 1):
+        clip, frame = _approved(iid, "clip", scene["id"]), _approved(iid, "scene", scene["id"])
+        if not clip and not frame:
+            missing.append(number)
+            continue
+        scenes.append({"clip": clip["id"] if clip else None, "image": frame["id"] if frame else None,
+                       "seconds": scene["seconds"], "lines": [ln["text"] for ln in scene["dialogue"]]})
+    if not data["scenes"]:
+        return _err("no_scenes")
+    if missing:
+        return jsonify({"error": "missing_frames", "scenes": ", ".join(map(str, missing))}), 400
+    if count_pending_images(me["id"]) >= MAX_PENDING:
+        return _err("too_many_pending", 429)
+    spec = {"format": data["format"], "language": language, "voice": voice, "narration": narration,
+            "subtitles": b.get("subtitles") is True, "scenes": scenes}
+    width, height = video.SIZES[data["format"]]
+    made = add_create_image(iid, me["id"], "video", engine="assemble", prompt=json.dumps(spec, ensure_ascii=False),
+                            width=width, height=height)
+    return jsonify({"images": [_view(made)]}), 202
 
 
 @bp.post(BASE + "/<int:iid>/images")
@@ -180,9 +248,9 @@ def images_generate(group: str, iid: int):
     if err:
         return err
     b = request.get_json(silent=True) or {}
-    engine = b.get("engine") or "flux2_klein_4b"
+    engine = imagegen.CLIP_ENGINE if b.get("target") == "clip" else b.get("engine") or "flux2_klein_4b"
     state = next((e for e in _engines() if e["id"] == engine), None)
-    if not state:
+    if not state or (b.get("target") != "clip" and state.get("video")):
         return _err("engine_invalid")
     if state["state"] != "ready":
         return _err(state["state"], 409)
@@ -245,7 +313,9 @@ def images_file(image_id: int):
     path = imagegen.folder(img["item_id"]) / img["file"]
     if img["status"] != "done" or not path.is_file():
         return _err("not_found", 404)
-    return send_file(path, max_age=3600)
+    # conditional: o player pede trechos (byte-range)
+    return send_file(path, max_age=3600, conditional=True,
+                     as_attachment=request.args.get("download") == "1", download_name=path.name)
 
 
 @bp.post("/api/create/images/<int:image_id>/approve")

@@ -18,7 +18,50 @@ Tela **Criar** (menu lateral, `/create`). O planejamento completo está em `.tod
    levando o resumo dos anteriores; você edita e aprova. Capa e uma ilustração por capítulo usam as imagens
    aprovadas dos elementos. Exporta em **PDF** (A5), **EPUB** e **HTML** (arquivo único).
 
-Vídeo e audiolivro ainda **não** são gerados.
+6. **Vídeo** (saída "vídeo"): cada quadro aprovado pode ser **animado** (opcional), e o botão **Montar vídeo**
+   junta as cenas em um MP4, com narração e legendas.
+
+Audiolivro ainda **não** é gerado.
+
+## Vídeo
+
+Passos na tela: aprove um quadro em cada cena → (opcional) **Animar cena** e aprove o trecho → **Montar vídeo**.
+
+- Cena sem trecho animado entra como o quadro aprovado, com zoom lento. Dá para montar o vídeo inteiro sem
+  animar nada, e até sem placa de vídeo nessa etapa (só ffmpeg).
+- A **narração** lê as falas de cada cena. A cena dura o que foi definido no roteiro ou o tempo da fala, o
+  que for maior. Uma voz por vídeo (não há voz por personagem nem sincronia labial).
+- **Legendas** (opcionais) são gravadas na imagem com o texto das falas.
+- Saída: 1280×720 (16:9), 720×1280 (9:16) ou 960×960 (1:1), 24 fps, H.264 + AAC. O trecho animado é gerado
+  menor (832×480 em 16:9) e ampliado na montagem.
+- Vozes: português `pf_dora`, `pm_alex`, `pm_santa`; inglês `af_heart`, `am_adam`; espanhol `ef_dora`,
+  `em_alex`, `em_santa`.
+
+Animação (Wan 2.2 5B, Apache 2.0), medida numa RTX 3060 12 GB em 832×480 a 24 fps:
+
+| Trecho | Tempo | Observação |
+|---|---|---|
+| 2 s | ~2,5 min | |
+| 3 s | ~3,5 min | |
+| 5 s (máximo) | ~6,5 min | primeira geração, contando a carga do modelo |
+
+Durante a geração a placa fica praticamente cheia (11,8 GB de VRAM) e a máquina de 12 GB de RAM usou 10 GB mais
+3 GB de swap. O movimento nem sempre segue o pedido (pedimos o cachorro olhando para o dono e quem se mexeu
+foi o homem): gere de novo se precisar. Na prova, homem, cachorro e carro se mantiveram como no quadro. Um detalhe que não existia
+apareceu num canto em um dos trechos: assista antes de aprovar.
+
+Ligar a narração (roda na CPU; imagem de cerca de 1 GB):
+
+```bash
+./scripts/install.sh --tts
+```
+
+Ou à mão: acrescente `tts` a `COMPOSE_PROFILES` no `.env` e rode `docker compose up -d --build`. Sem o
+serviço, ainda dá para montar o vídeo desmarcando a narração.
+
+Licenças: o modelo de voz (Kokoro-82M) é Apache 2.0 e o `kokoro-onnx` é MIT. A pronúncia usa o `espeak-ng`
+(GPL-3), instalado dentro da imagem do `tts`: vale para quem redistribuir essa imagem, não para os áudios
+gerados.
 
 ## Ebook
 
@@ -34,8 +77,8 @@ Vídeo e audiolivro ainda **não** são gerados.
 
 ## Geração de imagens
 
-Precisa de NVIDIA com 12 GB (medido numa RTX 3060), 12 GB de RAM ou mais e cerca de 45 GB de disco
-(imagem do serviço ~14 GB, modelos ~35 GB). Ligar:
+Precisa de NVIDIA com 12 GB (medido numa RTX 3060), 12 GB de RAM ou mais e cerca de 65 GB de disco
+(imagem do serviço ~14 GB, modelos ~35 GB para imagem e ~18 GB para animação). Ligar:
 
 ```bash
 ./scripts/install.sh --preset nvidia-12gb --imagegen
@@ -45,10 +88,11 @@ Ou à mão: acrescente `imagegen` a `COMPOSE_PROFILES` no `.env` e rode:
 
 ```bash
 docker compose up -d --build
-docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511
+docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b
 ```
 
-Quem não quiser o segundo modelo baixa só `flux2_klein_4b` (~12 GB). O serviço é o ComfyUI, usado apenas
+Cada modelo é opcional depois do primeiro: só `flux2_klein_4b` (~12 GB) já cria e edita imagens; `wan22_5b`
+só é preciso para animar cenas. O serviço é o ComfyUI, usado apenas
 como motor: não publica porta e o app monta os fluxos.
 
 | Modelo | Licença | Tempo por imagem (1024 px, RTX 3060) | Observação |
@@ -89,6 +133,11 @@ Cada pessoa vê apenas o que criou ou o que foi compartilhado com ela (**pode us
 Toda gravação que muda algo gera uma versão, inclusive o roteiro da IA. Restaurar cria uma versão nova.
 
 ## API
+
+`GET /api/create/video/options`, `POST /api/create/projects/<id>/video` `{voice?, narration?, subtitles?}` e, para
+animar uma cena, `POST /api/create/projects/<id>/images` com `{target: "clip", scene_id, instruction?}`.
+O resultado aparece em `GET .../images`; baixe com `/api/create/images/<id>/file?download=1`.
+
 
 `/api/create/elements` e `/api/create/projects` (CRUD, `duplicate`, `versions`, `restore/<v>`, `shares`),
 `POST /api/create/projects/<id>/script` `{count?, instruction?, model_id?, replace_approved?}` e

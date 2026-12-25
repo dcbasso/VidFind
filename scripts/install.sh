@@ -7,14 +7,14 @@
 #   scripts/install.sh                         instala, perguntando o que precisar
 #   VIDEOS_PATH=/videos ADMIN_EMAIL=a@b.c ADMIN_PASSWORD=... scripts/install.sh -y
 #
-# Opções: --preset <nome> (presets/<nome>.env), --upscaling, --no-upscaling, --imagegen, --no-imagegen, --no-start, -y
+# Opções: --preset <nome> (presets/<nome>.env), --upscaling, --no-upscaling, --imagegen, --no-imagegen, --tts, --no-tts, --no-start, -y
 #         --rtx-vsr / --no-rtx-vsr, --seedvr2 / --no-seedvr2  (motores que exigem placa NVIDIA)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ENV_FILE="${ENV_FILE:-.env}"
-CHECK=0; YES=0; START=1; UPSCALING=""; PRESET=""; RTX=""; SEEDVR=""; IMAGEGEN=""
+CHECK=0; YES=0; START=1; UPSCALING=""; PRESET=""; RTX=""; SEEDVR=""; IMAGEGEN=""; TTS=""
 
 die()  { echo "❌ $*" >&2; exit 1; }
 info() { echo "• $*"; }
@@ -76,6 +76,8 @@ while [ $# -gt 0 ]; do
     --no-upscaling) UPSCALING=0 ;;
     --imagegen) IMAGEGEN=1 ;;
     --no-imagegen) IMAGEGEN=0 ;;
+    --tts) TTS=1 ;;
+    --no-tts) TTS=0 ;;
     --rtx-vsr) RTX=1; UPSCALING=1 ;;
     --no-rtx-vsr) RTX=0 ;;
     --seedvr2) SEEDVR=1; UPSCALING=1 ;;
@@ -192,6 +194,16 @@ case "${IMAGEGEN:-}" in
   0) env_set COMPOSE_PROFILES "$others"; docker rm -f ad-search-imagegen >/dev/null 2>&1 || true ;;
 esac
 
+# ── Narração dos vídeos criados (roda na CPU) ────────────────────────────────
+if [ -z "$TTS" ] && [[ "$(env_get COMPOSE_PROFILES)" != *tts* ]]; then
+  confirm "Ligar a narração dos vídeos (aba Criar)? (imagem de cerca de 1 GB)" && TTS=1
+fi
+others="$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e tts -e '' | paste -sd, - || true)"
+case "${TTS:-}" in
+  1) env_set COMPOSE_PROFILES "${others:+$others,}tts"; ok "narração ligada" ;;
+  0) env_set COMPOSE_PROFILES "$others"; docker rm -f ad-search-tts >/dev/null 2>&1 || true ;;
+esac
+
 [ "$START" = 1 ] || { info "pronto. Para subir: docker compose up -d --build"; exit 0; }
 
 # ── Subir e baixar modelos ───────────────────────────────────────────────────
@@ -200,8 +212,8 @@ docker compose up -d --build
 
 if [[ "$(env_get COMPOSE_PROFILES)" == *imagegen* ]]; then
   info "baixando os modelos de imagem (vários GB; se cair, rode de novo que continua)"
-  docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 \
-    || warn "modelos de imagem incompletos: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511"
+  docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b \
+    || warn "modelos de imagem incompletos: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b"
 fi
 
 models="$( { env_get OLLAMA_MODEL; env_get OLLAMA_TRANSLATE_MODEL; env_get OLLAMA_CHAT_MODEL; env_get OLLAMA_EMBED_MODEL; } | sed '/^$/d' | sort -u)"

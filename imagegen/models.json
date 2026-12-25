@@ -17,5 +17,14 @@
       {"repo": "Comfy-Org/Qwen-Image", "path": "split_files/vae/qwen_image_vae.safetensors", "dir": "vae"},
       {"repo": "lightx2v/Qwen-Image-Edit-2511-Lightning", "path": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors", "dir": "loras"}
     ]
+  },
+  "wan22_5b": {
+    "label": "Wan 2.2 TI2V 5B (animação)",
+    "license": "Apache-2.0",
+    "files": [
+      {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors", "dir": "diffusion_models"},
+      {"repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged", "path": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", "dir": "text_encoders"},
+      {"repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged", "path": "split_files/vae/wan2.2_vae.safetensors", "dir": "vae"}
+    ]
   }
 }
