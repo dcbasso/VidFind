@@ -199,6 +199,8 @@
         const scene = { id: box.dataset.id || null, seconds: Number(get("seconds")) || 5,
           approved: box.querySelector('[data-s="approved"]').checked,
           elements: [...box.querySelectorAll(".sel:checked")].map((c) => Number(c.value)).filter((i) => d.element_ids.includes(i)),
+          refs: [...box.querySelectorAll(".ref:checked")].map((c) => Number(c.value)),
+          trim_start: Number(get("trim_start")) || 0, trim_end: Number(get("trim_end")) || 0,
           dialogue: get("dialogue").split("\n").filter((l) => l.trim()).map((l) => {
             const m = l.match(/^([^:]{1,60}):\s*(.*)$/);
             return m ? { speaker: m[1].trim(), text: m[2] } : { speaker: "", text: l.trim() };
@@ -261,10 +263,13 @@
         <div class="field"><label>${esc(t("cr.s.action"))}</label><textarea class="input" data-s="action" data-f="x" ${ro()}>${esc(s.action)}</textarea></div>
         ${attached.length ? `<div class="field"><label>${esc(t("cr.s.elements"))}</label><div class="checks">${checks}</div></div>` : ""}
         ${s.elements.length > 1 ? `<p class="muted">⚠ ${esc(t("cr.multiWarn"))}</p>` : ""}
+        ${s.elements.length > 3 ? `<div class="field"><label>${esc(t("cr.s.refs"))}</label><div class="checks">${attached.filter((e) => s.elements.includes(e.id)).map((e) => `<label><input type="checkbox" class="ref" data-f="x" value="${e.id}" ${(s.refs || []).includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)}</label>`).join("")}</div><p class="muted">${esc(t("cr.refsHelp"))}</p></div>` : ""}
         <div class="grid-2">${SCENE_HINTS.map((k) => inp(k, s[k], true)).join("")}</div>
         <div class="field"><label>${esc(t("cr.s.dialogue"))}</label><textarea class="input" data-s="dialogue" data-f="x" ${ro()}>${esc(s.dialogue.map((l) => (l.speaker ? l.speaker + ": " : "") + l.text).join("\n"))}</textarea></div>
         <div class="actions">
           <label>${esc(t("cr.s.seconds"))} <input class="input" type="number" min="1" max="120" data-s="seconds" data-f="x" value="${s.seconds}" style="width:80px" ${ro()}></label>
+          <label>${esc(t("cr.s.trimFrom"))} <input class="input" type="number" min="0" max="5" step="0.5" data-s="trim_start" data-f="x" value="${s.trim_start || ""}" style="width:70px" ${ro()}></label>
+          <label>${esc(t("cr.s.trimTo"))} <input class="input" type="number" min="0" max="5" step="0.5" data-s="trim_end" data-f="x" value="${s.trim_end || ""}" style="width:70px" ${ro()}></label>
           <label><input type="checkbox" data-s="approved" data-f="x" ${s.approved ? "checked" : ""} ${ro()}> ${esc(t("cr.approved"))}</label>
           ${canEdit() ? `<input class="input grow ask" maxlength="2000" placeholder="${esc(t("cr.rewritePh"))}">
           <button class="btn btn-sm rewrite">${esc(t("cr.rewrite"))}</button>
@@ -317,6 +322,11 @@
 
       // mexer na lista de elementos ou nas cenas redesenha, sem perder o que foi digitado
       const redraw = () => { collect(); dirty = true; render(); };
+      // no máximo 3 imagens por cena
+      $("view").querySelectorAll(".ref").forEach((c) => c.onchange = () => {
+        if (c.closest(".scene").querySelectorAll(".ref:checked").length > 3) c.checked = false;
+        dirty = true;
+      });
       $("view").querySelectorAll(".el, .sel").forEach((c) => c.onchange = redraw);
       if ($("add-scene")) $("add-scene").onclick = () => {
         collect();

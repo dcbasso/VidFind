@@ -27,6 +27,10 @@ Tela **Criar** (menu lateral, `/create`). O planejamento completo está em `.tod
 
 Passos na tela: aprove um quadro em cada cena → (opcional) **Animar cena** e aprove o trecho → **Montar vídeo**.
 
+- **Aparar**: em cada cena, "Animação: do segundo X até Y" escolhe o pedaço do trecho animado que entra; se sobrar
+  tempo na cena, o último quadro fica parado. Útil para tirar um defeito do começo ou do fim.
+- **Referências**: numa cena com mais de 3 elementos, marque quais (até 3) vão como imagem; os outros entram só
+  pela descrição.
 - Cena sem trecho animado entra como o quadro aprovado, com zoom lento. Dá para montar o vídeo inteiro sem
   animar nada, e até sem placa de vídeo nessa etapa (só ffmpeg).
 - A **narração** lê as falas de cada cena. A cena dura o que foi definido no roteiro ou o tempo da fala, o

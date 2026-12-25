@@ -407,8 +407,8 @@ SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não e
 1. [x] Cadastros + projeto + enredo → roteiro editável (só LLM, já útil sem gerar vídeo)
 2. [x] Imagens-chave por cena (storyboard), com aprovação visual dos elementos
 3. [x] Animação, narração e montagem
-4. [~] Edição das partes, música, transições, referências por cena — feito: trilha enviada pela pessoa e
-   esmaecer (2026-12-25); falta: escolher por cena quais referências entram, aparar/ajustar trechos
+4. [x] Edição das partes, música, transições, referências por cena — feito: trilha enviada pela pessoa e
+   esmaecer (2026-12-25); escolher as referências por cena e aparar os trechos
 
 ### 6.7 Ebook (outra saída do mesmo projeto)
 

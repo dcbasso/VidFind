@@ -184,3 +184,20 @@ def test_chunks_keep_sentences():
     parts = video.chunks(text, 100)
     assert all(0 < len(p) <= 100 for p in parts)
     assert " ".join(parts).split() == text.split()
+
+
+@needs_ffmpeg
+def test_scene_refs_and_trim(tmp_path):
+    sys.path.insert(0, str(REPO_ROOT))
+    from shared import creation, video
+    sc = creation.clean_scene({"elements": [1, 2, 3, 4], "refs": [4, 2, 9], "trim_start": 1, "trim_end": "2.5"},
+                              {1, 2, 3, 4}, set())
+    assert sc["refs"] == [2, 4] and (sc["trim_start"], sc["trim_end"]) == (1.0, 2.5)
+    with pytest.raises(creation.CreationError):
+        creation.clean_scene({"trim_start": 3, "trim_end": 3.2}, set(), set())
+    clip = tmp_path / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:d=2", str(clip)], check=True)
+    spec = {"format": "16:9", "narration": False, "subtitles": False}
+    for trim in ([0.5, 1.5], [4.0, 0]):          # trecho normal e início além do fim do clipe
+        seconds = video.segment(0, {"clip": clip, "seconds": 2, "lines": [], "trim": trim}, (320, 180), tmp_path, spec)
+        assert abs(video._duration(tmp_path / "seg0.mp4") - seconds) < 0.2
