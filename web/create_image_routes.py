@@ -8,6 +8,7 @@ Ver a imagem exige ver o item; gerar, aprovar e apagar exigem poder editá-lo.
 
 import json
 import random
+import re
 import shutil
 import time
 
@@ -371,8 +372,13 @@ def images_file(image_id: int):
     if img["status"] != "done" or not path.is_file():
         return _err("not_found", 404)
     # conditional: o player pede trechos (byte-range)
-    return send_file(path, max_age=3600, conditional=True,
-                     as_attachment=request.args.get("download") == "1", download_name=path.name)
+    download, name = request.args.get("download") == "1", path.name
+    if download:        # quem baixa recebe o nome do projeto, não o número interno
+        item = get_create_item(img["item_id"], load_current_user()["id"], img["item_type"])
+        title = re.sub(r"[^\w -]+", "", item["name"]).strip()
+        name = (title or f"vidfind-{image_id}") + path.suffix
+    return send_file(path, max_age=3600, conditional=True, mimetype="audio/mp4" if path.suffix == ".m4b" else None,
+                     as_attachment=download, download_name=name)
 
 
 @bp.post("/api/create/images/<int:image_id>/approve")

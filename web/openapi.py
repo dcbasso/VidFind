@@ -287,6 +287,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
                          "responses": {"202": {"description": "Na fila"}, "400": {"description": "Cenas sem quadro aprovado"},
                                        "409": {"description": "Narração pedida sem o serviço tts"}}},
             },
+            "/api/create/projects/{project_id}/book/audiobook": {
+                "post": {"summary": "Narra o livro em um arquivo com capítulos: {format?: m4b|mp3, voice?}",
+                         "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                         "responses": {"202": {"description": "Na fila"}, "400": {"description": "Livro sem capítulos com texto"},
+                                       "403": {"description": "Formato não liberado"}, "409": {"description": "Sem o serviço tts"}}},
+            },
             "/api/create/projects/{project_id}/book/export/{fmt}": {
                 "get": {"summary": "Baixa o ebook do projeto (pdf, epub ou html)",
                         "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}},

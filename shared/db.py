@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import os
 import secrets
 import sqlite3
@@ -369,7 +370,7 @@ CREATE TABLE IF NOT EXISTS create_images (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id INTEGER NOT NULL REFERENCES create_items(id) ON DELETE CASCADE,
     user_id INTEGER,
-    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene','clip','video')),
+    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene','clip','video','audiobook')),
     scene_id TEXT NOT NULL DEFAULT '',
     view TEXT NOT NULL DEFAULT '',
     engine TEXT NOT NULL DEFAULT '',
@@ -498,11 +499,11 @@ def _ensure_collection(conn, folder: str, created_by: int | None) -> None:
 
 
 def _allow_video_targets(conn) -> None:
-    """Bancos da fase 2 recusam os alvos de vídeo: recria `create_images` mantendo as linhas."""
+    """Bancos antigos recusam os alvos novos (vídeo, audiolivro): recria `create_images` mantendo as linhas."""
     row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'create_images'").fetchone()
-    if not row or "'clip'" in row["sql"]:
+    if not row or "'audiobook'" in row["sql"]:
         return
-    new = row["sql"].replace("'candidate','sheet','scene'", "'candidate','sheet','scene','clip','video'")
+    new = re.sub(r"target IN \([^)]*\)", "target IN ('candidate','sheet','scene','clip','video','audiobook')", row["sql"])
     new = new.replace("create_images", "create_images_new", 1)
     conn.execute("BEGIN IMMEDIATE")
     try:

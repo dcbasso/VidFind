@@ -18,7 +18,7 @@ import zipfile
 
 from shared import creation, imagegen
 
-FORMATS = ("pdf", "epub", "html")
+FORMATS = ("pdf", "epub", "html", "audiobook")   # audiolivro sai pela fila, não pelo export
 MIME = {"pdf": "application/pdf", "epub": "application/epub+zip", "html": "text/html; charset=utf-8"}
 LABELS = {   # textos fixos dentro do livro, no idioma do conteúdo
     "pt-BR": {"contents": "Sumário", "ai": "Texto e ilustrações criados com inteligência artificial.",

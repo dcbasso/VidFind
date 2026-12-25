@@ -56,15 +56,18 @@
     const edit = canEdit();
     const movie = img.target === "clip" || img.target === "video";
     const file = `/api/create/images/${img.id}/file`;
-    const media = movie ? `<video src="${file}" controls preload="metadata" style="display:block;width:100%"></video>`
+    const audio = img.target === "audiobook";
+    const media = audio ? `<audio src="${file}" controls preload="metadata" style="display:block;width:100%"></audio>`
+      : movie ? `<video src="${file}" controls preload="metadata" style="display:block;width:100%"></video>`
       : `<a href="${file}" target="_blank" rel="noopener"><img src="${file}" loading="lazy" alt="${esc(img.instruction || t("cr.img.alt"))}"></a>`;
     return `<figure class="shot ${img.approved ? "approved" : ""}" data-id="${img.id}">
       ${done ? media : `<div class="shot-wait">${esc(status(img))}</div>`}
       <figcaption>${extra ? `<b>${esc(extra)}</b> ` : ""}${img.instruction ? `<span class="muted">${esc(img.instruction)}</span>` : ""}
         <div class="actions">
           ${done && img.target === "video" ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
-          ${done && edit && img.target !== "video" ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.approved" : "cr.img.approve"))}</button>` : ""}
-          ${done && edit && !movie ? `<button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
+          ${done && audio ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
+          ${done && edit && img.target !== "video" && !audio ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.approved" : "cr.img.approve"))}</button>` : ""}
+          ${done && edit && !movie && !audio ? `<button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
           ${edit && img.status !== "running" ? `<button class="btn btn-sm btn-danger" data-act="delete">${esc(t("cr.remove"))}</button>` : ""}
         </div></figcaption></figure>`;
   }
@@ -142,6 +145,20 @@
       <div class="shots">${made.map((i) => card(i, "#" + i.id)).join("")}</div>`;
   }
 
+  function audiobookHtml(enabled) {
+    const made = images.filter((i) => i.target === "audiobook");
+    const voices = videoOptions.voices[open.data.language] || [];
+    let form = "";
+    if (!enabled) form = `<p class="muted">${esc(t("cr.err.format_disabled"))}</p>`;
+    else if (!videoOptions.narration) form = `<p class="muted">${esc(t("cr.video.noNarration"))}</p>`;
+    else if (canEdit()) form = `<div class="actions">
+        <label>${esc(t("cr.video.voice"))} <select class="select" id="a-voice">${voices.map((v) => `<option value="${v}">${esc(v.slice(3))}</option>`).join("")}</select></label>
+        <select class="select" id="a-format"><option value="m4b">M4B</option><option value="mp3">MP3</option></select>
+        <button class="btn btn-primary btn-sm" data-act="audiobook">${esc(t("cr.audio.build"))}</button></div>`;
+    return `<div class="field"><label>${esc(t("cr.audio.title"))}</label></div><p class="muted">${esc(t("cr.audio.help"))}</p>${form}
+      <div class="shots">${made.map((i) => card(i, "#" + i.id)).join("")}</div>`;
+  }
+
   function draw() {
     const boxes = document.querySelectorAll("[data-images]");
     const next = JSON.stringify([images, engines, music, indexing, VFI18N.lang, boxes.length]);
@@ -150,8 +167,8 @@
     boxes.forEach((box) => {
       const kind = box.dataset.images;
       // as escolhas de voz e legenda sobrevivem ao redesenho
-      const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
-      box.innerHTML = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : sceneHtml(kind);
+      const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition, #a-voice, #a-format")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
+      box.innerHTML = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
       keep.forEach(([id, value]) => { const el = box.querySelector("#" + id); if (el && !el.disabled) el[el.type === "checkbox" ? "checked" : "value"] = value; });
       bind(box);
     });
@@ -206,6 +223,13 @@
           music: box.querySelector("#v-music").checked };
         if (dirty) await save();
         await api(`/api/create/projects/${open.id}/video`, "POST", choice);
+        await refresh();
+        return schedule();
+      }
+      if (act === "audiobook") {
+        const choice = { voice: box.querySelector("#a-voice").value, format: box.querySelector("#a-format").value };
+        if (dirty) await save();
+        await api(`/api/create/projects/${open.id}/book/audiobook`, "POST", choice);
         await refresh();
         return schedule();
       }

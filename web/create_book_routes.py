@@ -7,13 +7,16 @@ Escrever exige editar o projeto; exportar exige vê-lo.
 """
 
 import io
+import json
 import re
 from functools import wraps
 
 from flask import Blueprint, jsonify, request, send_file
 
-from shared import ai, ai_metrics, creation, ebook, imagegen
+from shared import ai, ai_metrics, creation, ebook, imagegen, video
 from shared.db import (
+    add_create_image,
+    count_pending_images,
     count_running_jobs,
     get_ai_model,
     get_create_elements_by_ids,
@@ -25,6 +28,7 @@ from shared.db import (
     utc_now,
 )
 from auth import admin_required, load_current_user
+from create_image_routes import MAX_PENDING, _view as _image_view
 from create_routes import _model, creator_required
 
 bp = Blueprint("create_book", __name__)
@@ -224,3 +228,37 @@ def export(iid: int, fmt: str):
     data = ebook.EXPORTERS[fmt](book)
     name = re.sub(r"[^\w -]+", "", project["name"]).strip() or f"ebook-{iid}"
     return send_file(io.BytesIO(data), mimetype=ebook.MIME[fmt], as_attachment=True, download_name=f"{name}.{fmt}")
+
+
+@bp.post(PROJECT + "/audiobook")
+@book_required("write")
+def audiobook(iid: int):
+    """Enfileira a narração do livro: {format?: m4b|mp3, voice?}."""
+    if "audiobook" not in settings()["formats"]:
+        return jsonify({"error": "format_disabled"}), 403
+    project, err = _project(iid, True)
+    if err:
+        return err
+    b = request.get_json(silent=True) or {}
+    d = project["data"]
+    fmt = b.get("format") or "m4b"
+    if fmt not in video.AUDIOBOOK_FORMATS:
+        return jsonify({"error": "format_invalid"}), 400
+    voice = b.get("voice") or video.VOICES[d["language"]][0]
+    if voice not in video.VOICES[d["language"]]:
+        return jsonify({"error": "voice_invalid"}), 400
+    chapters = [{"title": c["title"], "text": c["text"]} for c in d["book"]["chapters"] if c["text"]]
+    if not chapters:
+        return jsonify({"error": "no_chapters"}), 400
+    if not video.tts_ready():
+        return jsonify({"error": "tts_not_installed"}), 409
+    me = load_current_user()
+    if count_pending_images(me["id"]) >= MAX_PENDING:
+        return jsonify({"error": "too_many_pending"}), 429
+    cover = next((i["id"] for i in list_create_images(iid) if i["target"] == "scene" and i["scene_id"] == "cover"
+                  and i["approved"] and i["status"] == "done"), None)
+    spec = {"format": fmt, "voice": voice, "language": d["language"], "title": project["name"],
+            "author": d["book"]["author"], "comment": ebook.LABELS[d["language"]]["ai"], "cover": cover,
+            "chapters": chapters}
+    made = add_create_image(iid, me["id"], "audiobook", engine="tts", view=fmt, prompt=json.dumps(spec, ensure_ascii=False))
+    return jsonify({"images": [_image_view(made)]}), 202

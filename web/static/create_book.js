@@ -28,7 +28,7 @@
     if (!cfg.enabled) return `<div class="card" style="margin-top:12px"><p class="muted">${esc(t("cr.err.ebook_disabled"))}</p></div>`;
     const book = d.book || (d.book = blank());
     const ro = canEdit() ? "" : "disabled";
-    const exports = cfg.all_formats.map((f) => cfg.formats.includes(f)
+    const exports = cfg.all_formats.filter((f) => f !== "audiobook").map((f) => cfg.formats.includes(f)
       ? `<button class="btn btn-sm export" data-fmt="${f}">${f.toUpperCase()}</button>`
       : `<button class="btn btn-sm" disabled title="${esc(t("cr.err.format_disabled"))}">${f.toUpperCase()}</button>`).join("");
     return `<div class="card" id="book" style="margin-top:12px">
@@ -48,6 +48,7 @@
           : `<p class="muted">${esc(t("cr.err.no_model"))}</p><div class="actions"><button class="btn" id="b-add">${esc(t("cr.book.add"))}</button></div>`) : ""}
         <div class="actions"><span>${esc(t("cr.book.export"))}</span> ${exports}</div>
         <p class="muted">${esc(t("cr.book.exportHelp"))}</p>
+        ${open.id ? `<div data-images="audiobook" data-enabled="${cfg.formats.includes("audiobook") ? 1 : 0}"></div>` : ""}
         ${open.id ? `<div class="field"><label>${esc(t("cr.book.cover"))}</label></div><div data-images="cover"></div>` : ""}
       </div>
       ${book.chapters.map((c, i) => chapterCard(c, i + 1)).join("")}`;
