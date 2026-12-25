@@ -61,3 +61,7 @@ By hand: set `COMPOSE_PROFILES=upscaling` in `.env` and run `docker compose up -
 ```bash
 git pull && scripts/install.sh
 ```
+
+## Criar vídeos e ebooks
+
+Já vem com o `web`, sem serviço extra. Ver [CREATION.md](CREATION.md).
