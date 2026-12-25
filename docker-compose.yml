@@ -51,6 +51,7 @@ services:
       WHISPER_URL: http://whisper-worker:9000
       SRT_OUTPUT_PATH: /srt
       UPSCALER_URL: http://upscaler:9100
+      IMAGEGEN_URL: http://imagegen:8188
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-qwen2.5vl:7b}"
       OLLAMA_VISION_TEMPERATURE: "${OLLAMA_VISION_TEMPERATURE:-0.1}"
@@ -85,6 +86,7 @@ services:
       ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       UPSCALER_URL: http://upscaler:9100
+      IMAGEGEN_URL: http://imagegen:8188
       SEMANTIC_MIN_SCORE: "${SEMANTIC_MIN_SCORE:-0.72}"
       OLLAMA_URL: "${OLLAMA_URL:-http://ollama:11434}"
       OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-}"
@@ -115,6 +117,21 @@ services:
     volumes:
       - "${VIDEOS_PATH}:/videos"
       - upscale_models:/models
+    security_opt:
+      - no-new-privileges:true
+
+  # Imagens da aba Criar (ComfyUI só como motor, sem porta publicada). Opcional: exige placa NVIDIA.
+  # Pesos: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b  (docs/CREATION.md)
+  imagegen:
+    profiles: [imagegen]
+    build:
+      context: .
+      dockerfile: imagegen/Dockerfile
+    image: vidfind-imagegen
+    container_name: ad-search-imagegen
+    restart: unless-stopped
+    volumes:
+      - imagegen_models:/models
     security_opt:
       - no-new-privileges:true
 
@@ -170,6 +187,7 @@ volumes:
   db_data:
   skill_spool:
   upscale_models:
+  imagegen_models:
 
 networks:
   downloader_net:

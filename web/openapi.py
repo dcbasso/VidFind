@@ -263,6 +263,16 @@ def build_openapi_spec(server_url: str = "") -> dict:
                          "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                          "responses": {"200": {"description": "OK"}, "403": {"description": "Criação não liberada para o perfil"}}},
             },
+            "/api/create/projects/{project_id}/images": {
+                "post": {"summary": "Enfileira quadros de uma cena (target=scene, scene_id, engine, count, source_id, instruction)",
+                         "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                         "responses": {"202": {"description": "Na fila"}, "409": {"description": "Serviço de imagem indisponível"}}},
+            },
+            "/api/create/elements/{element_id}/images": {
+                "post": {"summary": "Enfileira opções (target=candidate) ou a folha de referência (target=sheet)",
+                         "parameters": [{"name": "element_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                         "responses": {"202": {"description": "Na fila"}, "409": {"description": "Serviço de imagem indisponível"}}},
+            },
             "/api/upscaling": {
                 "get": {"summary": "Motores de upscaling e o estado de cada um neste servidor (ready, disabled_admin, needs_gpu, low_vram, coming_soon)",
                         "responses": {"200": {"description": "engines, default, auto, heights, hardware"}}},

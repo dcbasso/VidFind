@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
   <script src="/static/jobs.js"></script>
+  <script src="/static/create_images.js"></script>
   <style>
     .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
     .item { cursor: pointer; text-align: left; color: inherit; font: inherit; }
@@ -21,6 +22,13 @@
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
     .actions .input, .actions .select { width: auto; }
     .actions .grow { flex: 1; min-width: 200px; }
+    .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+    .shot { margin: 0; border: 1px solid var(--color-divider); border-radius: 8px; overflow: hidden; }
+    .shot.approved { border-color: var(--color-accent); border-width: 2px; }
+    .shot img { display: block; width: 100%; height: auto; }
+    .shot figcaption { padding: 6px 8px; }
+    .shot .actions { margin: 6px 0 0; gap: 4px; }
+    .shot-wait { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; color: var(--color-accent); overflow: auto; }
   </style>
 </head>
 <body>
@@ -220,8 +228,11 @@
         <p class="muted">${esc(t("cr.sheetHelp"))}</p>
         ${field("name", t("common.name"), open.name)}
         ${meta.kinds[open.kind].map((k) => field(k, t("cr.f." + k), open.data[k] || "", LONG.includes(k))).join("")}
-        </div></div>`;
+        </div>
+        ${open.id ? `<div class="card" style="margin-top:12px" data-images="element"></div>` : `<p class="muted">${esc(t("cr.img.saveFirst"))}</p>`}
+        </div>`;
       bindHeader();
+      if (open.id) VFImg.mount();
     }
 
     // ── Projeto ──────────────────────────────────────────────────────────────
@@ -256,7 +267,8 @@
           <button class="btn btn-sm up" title="${esc(t("cr.up"))}" aria-label="${esc(t("cr.up"))}">↑</button>
           <button class="btn btn-sm down" title="${esc(t("cr.down"))}" aria-label="${esc(t("cr.down"))}">↓</button>
           <button class="btn btn-sm btn-danger remove">${esc(t("cr.remove"))}</button>` : ""}
-        </div></div>`;
+        </div>
+        ${open.id && s.id ? `<div data-images="${esc(s.id)}"></div>` : ""}</div>`;
     }
 
     function renderProject() {
@@ -292,6 +304,7 @@
         ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}
       </div>`;
       bindHeader();
+      if (open.id) VFImg.mount();
 
       // mexer na lista de elementos ou nas cenas redesenha, sem perder o que foi digitado
       const redraw = () => { collect(); dirty = true; render(); };

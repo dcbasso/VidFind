@@ -83,6 +83,7 @@ from collection_routes import bp as collections_bp
 from shared import collections_registry as collections
 from recipe_routes import bp as recipes_bp
 from create_routes import bp as create_bp
+from create_image_routes import bp as create_images_bp
 from edit_routes import bp as edits_bp
 from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
@@ -122,6 +123,7 @@ app.register_blueprint(profile_bp)
 app.register_blueprint(skills_bp)
 app.register_blueprint(recipes_bp)
 app.register_blueprint(create_bp)
+app.register_blueprint(create_images_bp)
 app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
