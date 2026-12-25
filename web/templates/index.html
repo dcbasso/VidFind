@@ -275,6 +275,10 @@
     .main { flex: 1; padding: 24px 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
 
     /* ── Filter bar ────────────────────────────────────────────────────────── */
+    /* Área criativa: página própria dentro do quadro, na altura do conteúdo (rola a tela, não o quadro) */
+    #creative { display: block; width: 100%; min-height: 70vh; border: 0; flex: none; }
+    #creative.hidden { display: none; }
+    .filter-bar.hidden { display: none; }
     .filter-bar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
     .field label {
       font-family: var(--font-heading); letter-spacing: .06em; font-size: 11px;
@@ -432,6 +436,14 @@
       .main { padding: 16px; }
       .brand-sub { display: none; }
       .stats-btn .lbl-full { display: none; }
+      /* cabe na largura do celular: topo quebra linha e o menu vira botões lado a lado */
+      .nav, .nav-right { flex-wrap: wrap; gap: 8px; }
+      .sidebar { padding: 10px 12px; gap: 8px; flex: none; }
+      .nav-list { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+      .nav-item { width: auto; }
+      .nav-item .nav-label { flex: none; }
+      .sidebar .shortcuts, .sidebar .hr { display: none; }
+      .main { overflow: visible; min-width: 0; }
     }
     #tag-field[hidden] { display: none; }
     .vtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
@@ -526,6 +538,7 @@
         </div>
       </div>
       <div id="content"></div>
+      <iframe id="creative" class="hidden" data-i18n-title="nav.create"></iframe>
     </main>
   </div>
 
@@ -820,7 +833,7 @@
     { id: "perguntar", labelKey: "nav.ask", icon: "chat" },
     { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
     { id: "downloader", labelKey: "nav.downloader", icon: "download" },
-    { id: "criar", labelKey: "nav.create", icon: "scene" },   // página própria: /create
+    { id: "criar", labelKey: "nav.create", icon: "scene" },
   ];
 
   // ── Recent searches ─────────────────────────────────────────────────────────
@@ -850,8 +863,7 @@
   document.getElementById("nav-list").addEventListener("click", (e) => {
     const b = e.target.closest(".nav-item");
     if (!b) return;
-    if (b.dataset.tab === "criar") window.location.href = "/create";
-    else setTab(b.dataset.tab);
+    setTab(b.dataset.tab);
   });
 
   // ── Folder select ───────────────────────────────────────────────────────────
@@ -885,8 +897,34 @@
   tagSelect.addEventListener("change", () => { tagFilter = tagSelect.value; renderVideos(); });
 
   // ── Tab switching ───────────────────────────────────────────────────────────
+  // ── Área criativa ───────────────────────────────────────────────────────────
+  // carrega na primeira visita e fica: trocar de aba não perde o que está sendo escrito
+  const creative = document.getElementById("creative");
+  function showCreative(on) {
+    creative.classList.toggle("hidden", !on);
+    contentEl.classList.toggle("hidden", on);
+    document.querySelector(".filter-bar").classList.toggle("hidden", on);
+    if (on && !creative.getAttribute("src")) creative.src = "/create?embed=1";
+  }
+  creative.addEventListener("load", () => {
+    const page = creative.contentDocument;
+    const fit = () => { creative.style.height = Math.ceil(page.body.getBoundingClientRect().height) + "px"; };
+    new creative.contentWindow.ResizeObserver(fit).observe(page.body);
+    syncCreative();
+  });
+  // tema e idioma escolhidos aqui fora valem dentro do quadro
+  function syncCreative() {
+    const win = creative.getAttribute("src") && creative.contentWindow;
+    if (!win || !win.VFI18N) return;
+    win.document.documentElement.setAttribute("data-theme", document.documentElement.getAttribute("data-theme"));
+    if (win.VFI18N.lang !== VFI18N.lang) win.VFI18N.setLang(VFI18N.lang);
+  }
+  new MutationObserver(syncCreative).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  VFI18N.onChange(syncCreative);
+
   function setTab(tab) {
     activeTab = tab;
+    showCreative(tab === "criar");
     document.getElementById("tag-field").hidden = true;
     renderNav();
     searchInput.value = "";
@@ -903,6 +941,7 @@
 
   // ── Render router ───────────────────────────────────────────────────────────
   function render() {
+    if (activeTab === "criar") return;
     if (activeTab === "videos") return renderVideos();
     if (activeTab === "perguntar") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
@@ -2042,7 +2081,7 @@
   VFI18N.applyStatic();
   renderAboutLinks();
   renderNav();
-  setTab("geral");
+  setTab(new URLSearchParams(location.search).get("tab") === "criar" ? "criar" : "geral");
 </script>
 </body>
 </html>

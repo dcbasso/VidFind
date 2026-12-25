@@ -11,6 +11,10 @@
   <script src="/static/create_images.js"></script>
   <script src="/static/create_book.js"></script>
   <style>
+    /* dentro da tela principal: menu, marca e painel de jobs já estão lá fora */
+    .embed .topbar, .embed .vfj-tab, .embed .vfj-panel { display: none !important; }
+    html.embed, .embed body { min-height: 0; background: transparent; overflow: hidden; }
+    .embed .container { max-width: none; margin: 0; padding: 0 0 16px; }
     .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
     .item { cursor: pointer; text-align: left; color: inherit; font: inherit; }
     .item b { display: block; margin-bottom: 4px; }
@@ -63,6 +67,8 @@
   </div>
 
   <script>
+    const EMBED = window.parent !== window;
+    if (EMBED) document.documentElement.classList.add("embed");
     const savedTheme = localStorage.getItem("vf-theme");
     if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
     const $ = (id) => document.getElementById(id);
@@ -85,7 +91,7 @@
     }
     async function api(url, method = "GET", body) {
       const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
-      if (r.status === 401) { window.location.href = "/login?next=/create"; }
+      if (r.status === 401) { window.top.location.href = "/login?next=/create"; }
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(errText(d));
       return d;
@@ -437,7 +443,7 @@
     function renderAccess() {
       if (!meta) return;
       // a liberação fica no painel Admin; aqui só o caminho até lá
-      $("access").innerHTML = meta.is_admin ? `<p class="muted"><a href="/admin#settings">${esc(t("cr.settingsLink"))}</a></p>` : "";
+      $("access").innerHTML = meta.is_admin ? `<p class="muted"><a href="/admin#settings" target="_top">${esc(t("cr.settingsLink"))}</a></p>` : "";
       $("tabs").classList.toggle("hidden", !meta.enabled);
       if (!meta.enabled) $("view").innerHTML = `<div class="card"><p>${esc(t("cr.disabled"))}</p></div>`;
     }

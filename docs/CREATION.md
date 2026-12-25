@@ -1,6 +1,6 @@
 # Criação de vídeos e ebooks
 
-**Área criativa** (menu lateral, `/create`). Um projeto nasce só com a ideia e segue um fluxo livre: Ideia, Elementos, Cenas, Vídeo e Livro; nada é obrigatório de começo e tudo pode ser ajustado depois. O planejamento completo está em `.todo/FEATURES.md` (seções 6 e 7).
+**Área criativa** (item do menu lateral; abre dentro da tela principal, e `/create` leva até lá). Um projeto nasce só com a ideia e segue um fluxo livre: Ideia, Elementos, Cenas, Vídeo e Livro; nada é obrigatório de começo e tudo pode ser ajustado depois. O planejamento completo está em `.todo/FEATURES.md` (seções 6 e 7).
 
 ## O que já funciona (fase 1)
 
