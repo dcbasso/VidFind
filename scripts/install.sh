@@ -196,7 +196,7 @@ esac
 
 # ── Narração dos vídeos criados (roda na CPU) ────────────────────────────────
 if [ -z "$TTS" ] && [[ "$(env_get COMPOSE_PROFILES)" != *tts* ]]; then
-  confirm "Ligar a narração dos vídeos (aba Criar)? (imagem de cerca de 1 GB)" && TTS=1
+  confirm "Ligar a narração de vídeos e audiolivros (aba Criar)? (imagem de cerca de 1 GB)" && TTS=1
 fi
 others="$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e tts -e '' | paste -sd, - || true)"
 case "${TTS:-}" in

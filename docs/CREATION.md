@@ -21,7 +21,7 @@ Tela **Criar** (menu lateral, `/create`). O planejamento completo está em `.tod
 6. **Vídeo** (saída "vídeo"): cada quadro aprovado pode ser **animado** (opcional), e o botão **Montar vídeo**
    junta as cenas em um MP4, com narração e legendas.
 
-Audiolivro ainda **não** é gerado.
+7. **Audiolivro** (saída "ebook"): os capítulos com texto viram um M4B ou MP3 narrado, com marcas de capítulo.
 
 ## Vídeo
 
@@ -68,6 +68,10 @@ gerados.
 
 ## Ebook
 
+- **Audiolivro**: precisa do serviço `tts` (`./scripts/install.sh --tts`) e o admin libera o formato `audiobook`
+  junto dos outros. Uma voz para o livro todo; fala o título, o autor e o título de cada capítulo. A capa aprovada
+  vai dentro do arquivo. Roda na fila, na CPU: enquanto narra um livro longo, vídeos e imagens esperam.
+  API: `POST .../book/audiobook` `{format?: "m4b"|"mp3", voice?}`.
 - O admin libera, no topo da tela, se editores geram ebooks e quais formatos existem.
 - Entram no arquivo os capítulos que têm texto e só as ilustrações **aprovadas**. A última página avisa que
   o conteúdo foi criado com IA e quais modelos de imagem foram usados.

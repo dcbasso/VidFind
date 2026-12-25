@@ -419,7 +419,7 @@ Reaproveita elementos, referências, enredo e aprovação; não precisa dos mode
 - [x] Ilustrações a partir das folhas de referência, com refazer por página; capa
 - [x] Manter resumo do enredo e das fichas entre capítulos, para o texto não se contradizer
 - [~] Modelos de página (ilustrado e romance feitos; falta quadrinhos) e exportação em EPUB, PDF e HTML
-- [ ] Depois: audiolivro (TTS com a voz de cada personagem)
+- [~] Audiolivro M4B/MP3 com capítulos feito (2026-12-25, uma voz); falta a voz de cada personagem
 - [ ] Formatos: PDF, EPUB, HTML, audiolivro (M4B/MP3); avaliar DOCX, CBZ (quadrinhos) e EPUB com
       narração sincronizada
 - [x] Admin libera a geração de ebooks por perfil de usuário (e quais formatos); formato ou recurso

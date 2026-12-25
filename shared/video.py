@@ -9,6 +9,7 @@ se houver, ou o quadro com zoom lento. Depois os segmentos são emendados sem re
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 import wave
@@ -27,6 +28,8 @@ FADE = 0.4
 MUSIC_FORMATS = {"mp3": "mp3", "m4a": "mov", "ogg": "ogg", "wav": "wav", "flac": "flac"}
 MAX_MUSIC = 20 * 1024 * 1024
 MUSIC_VOLUME = 0.25
+AUDIOBOOK_FORMATS = ("m4b", "mp3")
+CHUNK = 1500            # caracteres por pedido ao tts
 TTS_LANG = {"pt-BR": "pt-br", "en": "en-us", "es": "es"}
 
 
@@ -153,3 +156,73 @@ def assemble(spec: dict, out: Path, music: Path | None = None) -> None:
         if music:
             _add_music(music, seconds, work)
         os.replace(work / "final.mp4", out)
+
+
+def chunks(text: str, limit: int = CHUNK) -> list[str]:
+    """Divide em pedaços que o tts aceita, sem cortar frase (só palavra a palavra se ela não couber)."""
+    out: list[str] = []
+    for paragraph in filter(None, (p.strip() for p in text.split("\n"))):
+        current = ""
+        for piece in re.split(r"(?<=[.!?…;:])\s+", paragraph):
+            for part in ([piece] if len(piece) <= limit else piece.split()):
+                if current and len(current) + 1 + len(part) > limit:
+                    out.append(current)
+                    current = ""
+                current = f"{current} {part}".strip()[:limit]
+        if current:
+            out.append(current)
+    return out
+
+
+def _meta(value: str) -> str:
+    """Escape do formato FFMETADATA."""
+    return re.sub(r"([=;#\\\n])", r"\\\1", value)
+
+
+def audiobook(spec: dict, out: Path, cover: Path | None = None) -> None:
+    """`spec`: format, voice, language, title, author, comment, chapters [{title, text}]. Um arquivo,
+    com marcas de capítulo (M4B e MP3)."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        work = Path(tmp)
+        marks, rate = [], 0
+        with wave.open(str(work / "all.wav"), "wb") as book:
+            total = 0
+
+            def say(text: str, pause: float) -> None:
+                nonlocal rate, total
+                speak(text, spec["voice"], spec["language"], work / "part.wav")
+                with wave.open(str(work / "part.wav"), "rb") as part:
+                    if not rate:
+                        rate = part.getframerate()
+                        book.setnchannels(part.getnchannels()), book.setsampwidth(part.getsampwidth())
+                        book.setframerate(rate)
+                    book.writeframes(part.readframes(part.getnframes()))
+                    silence = int(rate * pause)
+                    book.writeframes(b"\0" * silence * part.getsampwidth() * part.getnchannels())
+                    total += part.getnframes() + silence
+
+            say(". ".join(filter(None, (spec["title"], spec["author"]))), 1.2)
+            for chapter in spec["chapters"]:
+                start = total
+                if chapter["title"]:
+                    say(chapter["title"], 0.8)
+                for piece in chunks(chapter["text"]):
+                    say(piece, 0.4)
+                marks.append((chapter["title"], start, total))
+        lines = [";FFMETADATA1", f"title={_meta(spec['title'])}", f"artist={_meta(spec['author'])}",
+                 f"comment={_meta(spec['comment'])}", "genre=Audiobook"]
+        for i, (title, start, end) in enumerate(marks, 1):
+            lines += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={start * 1000 // rate}", f"END={end * 1000 // rate}",
+                      f"title={_meta(title or str(i))}"]
+        (work / "meta.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        args = ["-i", "all.wav", "-f", "ffmetadata", "-i", "meta.txt"]
+        if cover:
+            args += ["-i", str(cover.resolve())]
+        args += ["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1"]
+        if cover:
+            args += ["-map", "2:v", "-c:v", "mjpeg", "-disposition:v", "attached_pic"]
+        codec = (["-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", "-f", "mp4"] if spec["format"] == "m4b"
+                 else ["-c:a", "libmp3lame", "-b:a", "96k", "-f", "mp3"])
+        _ffmpeg([*args, *codec, "book.out"], work)
+        os.replace(work / "book.out", out)

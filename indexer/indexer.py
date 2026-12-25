@@ -1334,6 +1334,17 @@ def _assemble_video(img: dict, started: float) -> None:
     print(f"🎬 Vídeo {img['id']} montado em {time.monotonic() - started:.0f}s", flush=True)
 
 
+def _assemble_audiobook(img: dict, started: float) -> None:
+    """Narra os capítulos no serviço tts e grava o M4B ou MP3."""
+    spec = json.loads(img["prompt"])
+    ref = get_create_image(spec["cover"]) if spec["cover"] else None
+    cover = imagegen.folder(ref["item_id"]) / ref["file"] if ref and ref["file"] else None
+    name = f"{img['id']}.{spec['format']}"
+    video.audiobook(spec, imagegen.folder(img["item_id"]) / name, cover)
+    finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
+    print(f"🎧 Audiolivro {img['id']} em {time.monotonic() - started:.0f}s", flush=True)
+
+
 def run_next_image() -> bool:
     """Gera a próxima imagem da aba Criar. Divide o laço com os vídeos: um trabalho de GPU por vez."""
     if count_running_jobs():
@@ -1345,6 +1356,9 @@ def run_next_image() -> bool:
     try:
         if img["target"] == "video":
             _assemble_video(img, started)
+            return True
+        if img["target"] == "audiobook":
+            _assemble_audiobook(img, started)
             return True
         refs = []
         for rid in img["refs"]:

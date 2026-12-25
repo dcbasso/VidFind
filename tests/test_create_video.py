@@ -81,11 +81,11 @@ def test_migration_accepts_new_targets(tmp_path):
     conn = sqlite3.connect(path)
     old = conn.execute("SELECT sql FROM sqlite_master WHERE name='create_images'").fetchone()[0]
     conn.execute("DROP TABLE create_images")
-    conn.execute(old.replace(",'clip','video'", ""))
+    conn.execute(old.replace(",'clip','video','audiobook'", ""))
     conn.commit(), conn.close()
     db.init_db(path)
     sql = sqlite3.connect(path).execute("SELECT sql FROM sqlite_master WHERE name='create_images'").fetchone()[0]
-    assert "'clip','video'" in sql
+    assert "'clip','video','audiobook'" in sql
 
 
 def test_animation_graph_is_consistent():
@@ -135,3 +135,52 @@ def test_music_and_fade(env, monkeypatch, tmp_path):  # noqa: F811
                          capture_output=True, text=True).stderr
     assert float(log.split("mean_volume:")[1].split()[0]) > -60        # a trilha (curta) repetiu e está audível
     assert ana.delete(url + "/music").get_json()["music"] is None
+
+
+@needs_ffmpeg
+def test_audiobook_has_chapters(env, monkeypatch):  # noqa: F811
+    import json
+    client, db_mod, gen_mod, _ = env
+    ana = client("ana@x.com")
+    p = ana.post("/api/create/projects", json={"name": "Livro = teste", "data": {"output": "ebook", "book": {
+        "author": "Ana", "chapters": [{"title": "Um", "text": "Primeira frase. Segunda."}, {"title": "vazio", "text": ""},
+                                      {"title": "Dois", "text": "Fim."}]}}}).get_json()["item"]
+    url = f"/api/create/projects/{p['id']}/book/audiobook"
+    assert ana.post(url, json={}).get_json()["error"] == "tts_not_installed"
+    import shared.video as video_mod
+    spoken = []
+
+    def fake_speak(text, voice, language, out):
+        spoken.append(text)
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(24000), w.writeframes(b"\0\0" * 24000)
+        return 1.0
+
+    monkeypatch.setattr(video_mod, "speak", fake_speak)
+    monkeypatch.setattr(video_mod, "tts_ready", lambda: True)
+    sys.path.insert(0, str(REPO_ROOT / "indexer"))
+    import indexer
+    for fmt in ("m4b", "mp3"):
+        r = ana.post(url, json={"format": fmt})
+        assert r.status_code == 202, r.get_json()
+        iid = r.get_json()["images"][0]["id"]
+        assert indexer.run_next_image()
+        done = db_mod.get_create_image(iid)
+        assert done["status"] == "done", done["error"]
+        info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-show_format", "-of", "json",
+                                          str(gen_mod.folder(p["id"]) / done["file"])],
+                                         capture_output=True, text=True).stdout)
+        assert [c["tags"]["title"] for c in info["chapters"]] == ["Um", "Dois"]
+        assert info["format"]["tags"]["title"] == "Livro = teste"
+    assert spoken[:3] == ["Livro = teste. Ana", "Um", "Primeira frase. Segunda."]
+    db_mod.set_setting("ebook_formats", "pdf")
+    assert ana.post(url, json={}).get_json()["error"] == "format_disabled"
+
+
+def test_chunks_keep_sentences():
+    sys.path.insert(0, str(REPO_ROOT))
+    from shared import video
+    text = "Uma frase. " * 30 + "\n" + "palavra " * 100
+    parts = video.chunks(text, 100)
+    assert all(0 < len(p) <= 100 for p in parts)
+    assert " ".join(parts).split() == text.split()

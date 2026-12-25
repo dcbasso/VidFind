@@ -67,6 +67,6 @@ git pull && scripts/install.sh
 Cadastros, roteiro, ebook (PDF, EPUB, HTML) e a montagem de vídeo já vêm com o `web` e o `indexer`. São opcionais:
 
 - imagens e animação (NVIDIA 12 GB): `scripts/install.sh --imagegen`
-- narração (CPU): `scripts/install.sh --tts`
+- narração de vídeos e audiolivros (CPU): `scripts/install.sh --tts`
 
 Ver [CREATION.md](CREATION.md).
