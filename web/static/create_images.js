@@ -176,12 +176,15 @@
     const clips = images.filter((i) => i.target === "clip" && i.scene_id === sid);
     const motor = engines.find((e) => e.video);
     let button = "";
-    if (canEdit() && frames.some((i) => i.approved)) {
-      button = motor && motor.state === "ready"
-        ? `<div class="actions"><button class="btn btn-sm" data-act="clip">${esc(t("cr.video.animate"))}</button><span class="muted">${esc(t("cr.video.animateHelp"))}</span></div>`
-        : `<p class="muted">${esc(t("cr.video.noAnimation"))}</p>`;
+    const ready = frames.filter((i) => i.status === "done");
+    if (canEdit()) {
+      // o bloco nunca fica vazio: ou o botão, ou o que falta para ele aparecer
+      if (!motor || motor.state !== "ready") button = `<p class="muted">${esc(t("cr.video.noAnimation"))}</p>`;
+      else if (ready.some((i) => i.approved) || ready.length === 1)
+        button = `<div class="actions"><button class="btn btn-sm btn-primary" data-act="clip">${esc(t("cr.video.animate"))}</button><span class="muted">${esc(t("cr.video.animateHelp"))}</span></div>`;
+      else button = `<p class="muted">${esc(t(ready.length ? "cr.video.pickFrame" : "cr.video.needFrame"))}</p>`;
     }
-    return `${button}<div class="shots">${clips.map((i) => card(i)).join("")}</div>`;
+    return button || clips.length ? `${button}<div class="shots">${clips.map((i) => card(i)).join("")}</div>` : "";
   }
 
   function sceneHtml(sid) {
@@ -304,6 +307,9 @@
       if (act === "sheet") return post({ target: "sheet", engine: engine() });
       if (act === "clip") {
         if (dirty) await save();
+        // com um quadro só, animar já o aprova
+        const frames = images.filter((i) => i.target === "scene" && i.scene_id === sid && i.status === "done");
+        if (!frames.some((i) => i.approved)) await api(`/api/create/images/${frames[0].id}/approve`, "POST", { approved: true });
         return post({ target: "clip", scene_id: sid });
       }
       if (act === "video") {
