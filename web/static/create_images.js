@@ -3,12 +3,12 @@
 (function () {
   "use strict";
   const POLL_MS = 3000;
-  let engines = [], images = [], indexing = false, timer = null, signature = "", itemId = null;
+  let engines = [], images = [], videoOptions = { voices: {}, narration: false }, indexing = false, timer = null, signature = "", itemId = null;
 
   const base = () => `/api/create/${open.type === "element" ? "elements" : "projects"}/${open.id}/images`;
   const engine = () => {
     const saved = localStorage.getItem("vf-img-engine");
-    const ready = engines.filter((e) => e.state === "ready");
+    const ready = engines.filter((e) => e.state === "ready" && !e.video);
     return (ready.find((e) => e.id === saved) || ready[0] || {}).id;
   };
   const pending = () => images.some((i) => i.status === "queued" || i.status === "running");
@@ -34,6 +34,7 @@
     if (itemId !== open.id) { images = []; itemId = open.id; }
     try {
       engines = (await api("/api/create/images/engines")).engines;
+      if (open.type === "project") videoOptions = await api("/api/create/video/options");
       await refresh();
     } catch (e) { msg(e.message, true); }
     schedule();
@@ -50,13 +51,17 @@
   function card(img, extra) {
     const done = img.status === "done";
     const edit = canEdit();
+    const movie = img.target === "clip" || img.target === "video";
+    const file = `/api/create/images/${img.id}/file`;
+    const media = movie ? `<video src="${file}" controls preload="metadata" style="display:block;width:100%"></video>`
+      : `<a href="${file}" target="_blank" rel="noopener"><img src="${file}" loading="lazy" alt="${esc(img.instruction || t("cr.img.alt"))}"></a>`;
     return `<figure class="shot ${img.approved ? "approved" : ""}" data-id="${img.id}">
-      ${done ? `<a href="/api/create/images/${img.id}/file" target="_blank" rel="noopener"><img src="/api/create/images/${img.id}/file" loading="lazy" alt="${esc(img.instruction || t("cr.img.alt"))}"></a>`
-             : `<div class="shot-wait">${esc(status(img))}</div>`}
+      ${done ? media : `<div class="shot-wait">${esc(status(img))}</div>`}
       <figcaption>${extra ? `<b>${esc(extra)}</b> ` : ""}${img.instruction ? `<span class="muted">${esc(img.instruction)}</span>` : ""}
         <div class="actions">
-          ${done && edit ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.approved" : "cr.img.approve"))}</button>
-            <button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
+          ${done && img.target === "video" ? `<a class="btn btn-sm btn-primary" href="${file}?download=1">${esc(t("cr.video.download"))}</a>` : ""}
+          ${done && edit && img.target !== "video" ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.approved" : "cr.img.approve"))}</button>` : ""}
+          ${done && edit && !movie ? `<button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
           ${edit && img.status !== "running" ? `<button class="btn btn-sm btn-danger" data-act="delete">${esc(t("cr.remove"))}</button>` : ""}
         </div></figcaption></figure>`;
   }
@@ -71,7 +76,7 @@
   function controls(withCount) {
     if (!canEdit()) return "";
     if (!engine()) return unavailable();
-    const options = engines.map((e) => `<option value="${e.id}" ${e.id === engine() ? "selected" : ""} ${e.state === "ready" ? "" : "disabled"}>${esc(e.label)} · ${esc(e.license)}${e.state === "ready" ? "" : " · " + esc(t("cr.img.short." + e.state))}</option>`).join("");
+    const options = engines.filter((e) => !e.video).map((e) => `<option value="${e.id}" ${e.id === engine() ? "selected" : ""} ${e.state === "ready" ? "" : "disabled"}>${esc(e.label)} · ${esc(e.license)}${e.state === "ready" ? "" : " · " + esc(t("cr.img.short." + e.state))}</option>`).join("");
     return `<div class="actions"><select class="select img-engine" aria-label="${esc(t("cr.img.engine"))}">${options}</select>
       ${withCount ? `<label>${esc(t("cr.img.count"))} <input class="input img-count" type="number" min="1" max="4" value="4" style="width:70px"></label>` : ""}
       <button class="btn btn-primary btn-sm" data-act="generate">${esc(t(withCount ? "cr.img.generate" : "cr.img.frame"))}</button>
@@ -93,10 +98,38 @@
         : `<p class="muted">${esc(t("cr.img.needApproval"))}</p>`}`;
   }
 
+  // animação: só nas cenas (não na capa nem nos capítulos) e a partir do quadro aprovado
+  function clipHtml(sid, frames) {
+    if (!sid.startsWith("s")) return "";
+    const clips = images.filter((i) => i.target === "clip" && i.scene_id === sid);
+    const motor = engines.find((e) => e.video);
+    let button = "";
+    if (canEdit() && frames.some((i) => i.approved)) {
+      button = motor && motor.state === "ready"
+        ? `<div class="actions"><button class="btn btn-sm" data-act="clip">${esc(t("cr.video.animate"))}</button><span class="muted">${esc(t("cr.video.animateHelp"))}</span></div>`
+        : `<p class="muted">${esc(t("cr.video.noAnimation"))}</p>`;
+    }
+    return `${button}<div class="shots">${clips.map((i) => card(i)).join("")}</div>`;
+  }
+
   function sceneHtml(sid) {
     const mine = images.filter((i) => i.target === "scene" && i.scene_id === sid);
-    return `<div class="field"><label>${esc(t("cr.img.scene"))}</label></div>${controls(false)}
-      <div class="shots">${mine.map((i) => card(i)).join("")}</div>`;
+    const label = sid.startsWith("s") ? "cr.img.scene" : "cr.img.illustration";
+    return `<div class="field"><label>${esc(t(label))}</label></div>${controls(false)}
+      <div class="shots">${mine.map((i) => card(i)).join("")}</div>${clipHtml(sid, mine)}`;
+  }
+
+  function videoHtml() {
+    const made = images.filter((i) => i.target === "video");
+    const voices = videoOptions.voices[open.data.language] || [];
+    const form = canEdit() ? `<div class="actions">
+        <label><input type="checkbox" id="v-narration" ${videoOptions.narration ? "checked" : "disabled"}> ${esc(t("cr.video.narration"))}</label>
+        <label>${esc(t("cr.video.voice"))} <select class="select" id="v-voice" ${videoOptions.narration ? "" : "disabled"}>${voices.map((v) => `<option value="${v}">${esc(v.slice(3))}</option>`).join("")}</select></label>
+        <label><input type="checkbox" id="v-subtitles" checked> ${esc(t("cr.video.subtitles"))}</label>
+        <button class="btn btn-primary" data-act="video">${esc(t("cr.video.build"))}</button></div>
+        ${videoOptions.narration ? "" : `<p class="muted">${esc(t("cr.video.noNarration"))}</p>`}` : "";
+    return `<div class="section-title">${esc(t("cr.video.title"))}</div><p class="muted">${esc(t("cr.video.help"))}</p>${form}
+      <div class="shots">${made.map((i) => card(i, "#" + i.id)).join("")}</div>`;
   }
 
   function draw() {
@@ -105,7 +138,11 @@
     if (next === signature && [...boxes].every((b) => b.innerHTML)) return;
     signature = next;
     boxes.forEach((box) => {
-      box.innerHTML = box.dataset.images === "element" ? elementHtml() : sceneHtml(box.dataset.images);
+      const kind = box.dataset.images;
+      // as escolhas de voz e legenda sobrevivem ao redesenho
+      const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
+      box.innerHTML = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : sceneHtml(kind);
+      keep.forEach(([id, value]) => { const el = box.querySelector("#" + id); if (el && !el.disabled) el[el.type === "checkbox" ? "checked" : "value"] = value; });
       bind(box);
     });
   }
@@ -140,6 +177,18 @@
         return post({ target, scene_id: sid, engine: engine(), count: count ? Number(count.value) : 1 });
       }
       if (act === "sheet") return post({ target: "sheet", engine: engine() });
+      if (act === "clip") {
+        if (dirty) await save();
+        return post({ target: "clip", scene_id: sid });
+      }
+      if (act === "video") {
+        const choice = { narration: box.querySelector("#v-narration").checked, voice: box.querySelector("#v-voice").value,
+          subtitles: box.querySelector("#v-subtitles").checked };
+        if (dirty) await save();
+        await api(`/api/create/projects/${open.id}/video`, "POST", choice);
+        await refresh();
+        return schedule();
+      }
       if (act === "approve") { await api(`/api/create/images/${id}/approve`, "POST", { approved: !img.approved }); return refresh(); }
       if (act === "delete") {
         if (!confirm(t("cr.img.confirmDelete"))) return;

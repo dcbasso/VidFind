@@ -1,0 +1,112 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""Vídeo (fase 4): narração pelo serviço `tts` e montagem das cenas com ffmpeg.
+
+Cada cena vira um segmento com o mesmo formato (tamanho, 24 fps, H.264 + AAC): o trecho animado,
+se houver, ou o quadro com zoom lento. Depois os segmentos são emendados sem recodificar.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import wave
+from pathlib import Path
+
+import requests
+
+SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960)}
+FPS = 24
+# vozes do Kokoro por idioma do conteúdo (a primeira é a padrão)
+VOICES = {"pt-BR": ("pf_dora", "pm_alex", "pm_santa"), "en": ("af_heart", "am_adam"),
+          "es": ("ef_dora", "em_alex", "em_santa")}
+TTS_LANG = {"pt-BR": "pt-br", "en": "en-us", "es": "es"}
+
+
+class VideoError(RuntimeError):
+    """Código curto mostrado na tela."""
+
+
+def tts_url() -> str:
+    return (os.environ.get("TTS_URL") or "").rstrip("/")
+
+
+def tts_ready() -> bool:
+    if not tts_url():
+        return False
+    try:
+        return requests.get(f"{tts_url()}/health", timeout=3).status_code == 200
+    except requests.RequestException:
+        return False
+
+
+def speak(text: str, voice: str, language: str, out: Path) -> float:
+    """Grava o WAV e devolve a duração em segundos."""
+    try:
+        r = requests.post(f"{tts_url()}/tts", timeout=300,
+                          json={"text": text, "voice": voice, "lang": TTS_LANG[language]})
+        r.raise_for_status()
+    except requests.RequestException as e:
+        raise VideoError(f"tts_failed: {e.__class__.__name__}") from e
+    out.write_bytes(r.content)
+    with wave.open(str(out), "rb") as w:
+        return w.getnframes() / w.getframerate()
+
+
+def _ffmpeg(args: list[str], cwd: Path) -> None:
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", *args], cwd=cwd, capture_output=True,
+                       timeout=900)
+    if r.returncode:
+        raise VideoError("ffmpeg_failed: " + r.stderr.decode(errors="replace")[-300:])
+
+
+def _timestamp(seconds: float) -> str:
+    ms = int(round(seconds * 1000))
+    return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
+
+
+def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: dict) -> float:
+    """Gera `work/seg<index>.mp4`. `scene`: image|clip (caminho), seconds, lines [str]."""
+    width, height = size
+    seconds, audio, narration = float(scene["seconds"]), None, " ".join(scene["lines"]).strip()
+    if narration and spec["narration"]:
+        audio = work / f"voice{index}.wav"
+        seconds = max(seconds, speak(narration, spec["voice"], spec["language"], audio) + 0.6)
+    frames = int(round(seconds * FPS))
+    cover = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+    if scene.get("clip"):
+        source = ["-i", str(scene["clip"])]
+        video = f"{cover},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f}"
+    else:
+        # amplia antes do zoompan: sem folga o movimento treme
+        source = ["-i", str(scene["image"])]
+        video = (f"scale={width * 3}:{height * 3}:force_original_aspect_ratio=increase,"
+                 f"crop={width * 3}:{height * 3},"
+                 f"zoompan=z='1+0.08*on/{frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:"
+                 f"s={width}x{height}:fps={FPS}")
+    if narration and spec["subtitles"]:
+        (work / f"sub{index}.srt").write_text(
+            f"1\n{_timestamp(0)} --> {_timestamp(seconds)}\n{narration}\n", encoding="utf-8")
+        # nome relativo (cwd=work): o filtro não precisa de escape de caminho
+        video += f",subtitles=sub{index}.srt:force_style='FontSize=16,MarginV=24,Outline=1'"
+    sound = ["-i", str(audio)] if audio else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+    _ffmpeg([*source, *sound, "-filter_complex", f"[0:v]{video},format=yuv420p[v];[1:a]apad[a]",
+             "-map", "[v]", "-map", "[a]", "-t", f"{seconds:.3f}", "-r", str(FPS), "-c:v", "libx264", "-crf", "20",
+             "-preset", "medium", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", f"seg{index}.mp4"],
+            work)
+    return seconds
+
+
+def assemble(spec: dict, out: Path) -> None:
+    """`spec`: format, language, voice, narration, subtitles, scenes[...]. Grava o MP4 em `out`."""
+    size = SIZES[spec["format"]]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        work = Path(tmp)
+        for i, scene in enumerate(spec["scenes"]):
+            segment(i, scene, size, work, spec)
+        (work / "list.txt").write_text("".join(f"file 'seg{i}.mp4'\n" for i in range(len(spec["scenes"]))))
+        _ffmpeg(["-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "-movflags", "+faststart",
+                 "final.mp4"], work)
+        os.replace(work / "final.mp4", out)

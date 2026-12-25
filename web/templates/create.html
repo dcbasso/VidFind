@@ -305,7 +305,8 @@
         </div>
         ${d.output === "ebook" ? "" : `<div id="scenes">${gen}
           ${d.scenes.map((s, i) => sceneCard(s, i + 1, attached)).join("")}
-          ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}</div>`}
+          ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}
+          ${open.id && d.scenes.length ? `<div class="card" style="margin-top:12px" data-images="video"></div>` : ""}</div>`}
         ${VFBook.html()}
       </div>`;
       bindHeader();

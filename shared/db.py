@@ -369,7 +369,7 @@ CREATE TABLE IF NOT EXISTS create_images (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id INTEGER NOT NULL REFERENCES create_items(id) ON DELETE CASCADE,
     user_id INTEGER,
-    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene')),
+    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene','clip','video')),
     scene_id TEXT NOT NULL DEFAULT '',
     view TEXT NOT NULL DEFAULT '',
     engine TEXT NOT NULL DEFAULT '',
@@ -497,10 +497,32 @@ def _ensure_collection(conn, folder: str, created_by: int | None) -> None:
     )
 
 
+def _allow_video_targets(conn) -> None:
+    """Bancos da fase 2 recusam os alvos de vídeo: recria `create_images` mantendo as linhas."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'create_images'").fetchone()
+    if not row or "'clip'" in row["sql"]:
+        return
+    new = row["sql"].replace("'candidate','sheet','scene'", "'candidate','sheet','scene','clip','video'")
+    new = new.replace("create_images", "create_images_new", 1)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(new)
+        conn.execute("INSERT INTO create_images_new SELECT * FROM create_images")
+        conn.execute("DROP TABLE create_images")
+        conn.execute("ALTER TABLE create_images_new RENAME TO create_images")
+        conn.execute("CREATE INDEX idx_create_images_item ON create_images(item_id)")
+        conn.execute("CREATE INDEX idx_create_images_status ON create_images(status)")
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+
+
 def init_db(db_path: str | None = None) -> None:
     conn = get_db(db_path)
     try:
         conn.executescript(SCHEMA_SQL)
+        _allow_video_targets(conn)
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
         if "script_files" not in cols:        # bancos criados antes do passo 8
             conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
@@ -2696,6 +2718,15 @@ def list_create_items(user_id: int, item_type: str, db_path: str | None = None) 
                 d["owner_name"] = r["owner_name"]
             out.append(d)
         return out
+    finally:
+        conn.close()
+
+
+def get_create_item_data(item_id: int, db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        r = conn.execute("SELECT data FROM create_items WHERE id = ?", (item_id,)).fetchone()
+        return json.loads(r["data"]) if r else {}
     finally:
         conn.close()
 

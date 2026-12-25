@@ -36,7 +36,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import conversion, imagegen, upscaling
+from shared import conversion, imagegen, upscaling, video
 from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -50,6 +50,7 @@ from shared.db import (
     count_running_jobs,
     finish_create_image,
     get_create_image,
+    get_create_item_data,
     requeue_running_images,
     update_heartbeat,
     get_job_status,
@@ -1307,15 +1308,41 @@ def enqueue_existing_videos() -> int:
 
 # ── Main loop ────────────────────────────────────────────────────────────────
 
+def _scene_seconds(project_id: int, scene_id: str) -> int:
+    project = get_create_item_data(project_id)
+    return next((s["seconds"] for s in project.get("scenes", []) if s["id"] == scene_id), 5)
+
+
+def _assemble_video(img: dict, started: float) -> None:
+    """Monta o MP4 do projeto com o que foi aprovado (não usa o serviço de imagem)."""
+    spec = json.loads(img["prompt"])
+
+    def path_of(image_id):
+        ref = get_create_image(image_id) if image_id else None
+        if image_id and (not ref or not ref["file"]):
+            raise video.VideoError("reference_missing")
+        return imagegen.folder(ref["item_id"]) / ref["file"] if ref else None
+
+    for scene in spec["scenes"]:
+        scene["clip"], scene["image"] = path_of(scene["clip"]), path_of(scene["image"])
+    name = f"{img['id']}.mp4"
+    video.assemble(spec, imagegen.folder(img["item_id"]) / name)
+    finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
+    print(f"🎬 Vídeo {img['id']} montado em {time.monotonic() - started:.0f}s", flush=True)
+
+
 def run_next_image() -> bool:
     """Gera a próxima imagem da aba Criar. Divide o laço com os vídeos: um trabalho de GPU por vez."""
-    if not imagegen.url() or count_running_jobs():
+    if count_running_jobs():
         return False
     img = claim_create_image()
     if not img:
         return False
     started = time.monotonic()
     try:
+        if img["target"] == "video":
+            _assemble_video(img, started)
+            return True
         refs = []
         for rid in img["refs"]:
             ref = get_create_image(rid)
@@ -1324,10 +1351,14 @@ def run_next_image() -> bool:
             refs.append(imagegen.folder(ref["item_id"]) / ref["file"])
         prompt = imagegen.translate(img["prompt"])
         imagegen.unload_ollama()        # o tradutor sai da VRAM antes de o modelo de imagem entrar
-        data = imagegen.generate(img["engine"], prompt, refs, (img["width"], img["height"]), img["seed"])
+        frames = 0
+        if img["target"] == "clip":
+            frames = imagegen.clip_frames(_scene_seconds(img["item_id"], img["scene_id"]))
+        data = imagegen.generate(img["engine"], prompt, refs, (img["width"], img["height"]), img["seed"],
+                                 frames=frames)
         out = imagegen.folder(img["item_id"])
         out.mkdir(parents=True, exist_ok=True)
-        name = f"{img['id']}.png"
+        name = f"{img['id']}.{'mp4' if img['target'] == 'clip' else 'png'}"
         (out / name).write_bytes(data)
         finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1), prompt=prompt)
         print(f"🖼️  Imagem {img['id']} ({img['engine']}) em {time.monotonic() - started:.0f}s", flush=True)
