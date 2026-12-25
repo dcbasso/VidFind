@@ -24,6 +24,7 @@ import time
 import socket
 import base64
 import hashlib
+import shutil
 import argparse
 import tempfile
 import subprocess
@@ -1374,6 +1375,45 @@ def _cut_archive_clip(img: dict, started: float) -> None:
     print(f"✂️  Trecho {img['id']} do acervo em {time.monotonic() - started:.0f}s", flush=True)
 
 
+def _upscale_image(img: dict, started: float) -> None:
+    """Ampliação de uma imagem do projeto. Lanczos sai daqui; os modelos rodam no serviço `upscaler`,
+    que só enxerga VIDEOS_PATH/.edits."""
+    base = get_create_image(img["refs"][0]) if img["refs"] else None
+    if not base or not base["file"]:
+        raise imagegen.ImageError("reference_missing")
+    src = imagegen.folder(base["item_id"]) / base["file"]
+    name = f"{img['id']}.png"
+    out = imagegen.folder(img["item_id"]) / name
+    size = (img["width"], img["height"])
+    if not upscaling.ENGINES[img["engine"]].get("service"):
+        video.convert_image(str(src), out, size)
+    else:
+        imagegen.free_memory()          # a placa fica livre para o modelo de ampliação
+        imagegen.unload_ollama()
+        work = Path(VIDEOS_PATH) / ".edits" / f"create-{img['id']}"
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            source, big = work / f"in{src.suffix}", work / "out.png"
+            shutil.copyfile(src, source)
+            try:
+                run_id = upscaling.call("POST", "/run", {"engine": img["engine"], "src": str(source),
+                                                          "dst": str(big), "side": min(size)})["id"]
+                deadline = time.monotonic() + 1800
+                state = {"status": "running"}
+                while state["status"] == "running" and time.monotonic() < deadline:
+                    time.sleep(UPSCALE_POLL)
+                    state = upscaling.call("GET", f"/run/{run_id}")
+            except OSError:
+                raise imagegen.ImageError("upscaler_unavailable")
+            if state["status"] != "done" or not big.is_file():
+                raise imagegen.ImageError(f"upscale_failed: {state.get('error') or state['status']}")
+            video.convert_image(str(big), out, size)     # tamanho exato, qualquer que seja a escala do modelo
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
+    print(f"🔍 Imagem {img['id']} ampliada ({img['engine']}) em {time.monotonic() - started:.0f}s", flush=True)
+
+
 def run_next_image() -> bool:
     """Gera a próxima imagem da aba Criar. Divide o laço com os vídeos: um trabalho de GPU por vez."""
     if count_running_jobs():
@@ -1391,6 +1431,9 @@ def run_next_image() -> bool:
             return True
         if img["target"] == "audiobook":
             _assemble_audiobook(img, started)
+            return True
+        if img["view"] == "upscale":
+            _upscale_image(img, started)
             return True
         refs = []
         for rid in img["refs"]:

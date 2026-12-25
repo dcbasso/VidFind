@@ -19,6 +19,10 @@ HEIGHTS = (1080, 1440, 2160, 4320)  # FHD, 2K, 4K, 8K; lado menor da saída: 108
 CONTENTS = ("real", "drawing")
 AUTO = "auto"
 FALLBACK = "lanczos"
+# os que ampliam uma imagem parada (o SeedVR2 só trabalha com vídeo)
+IMAGE_ENGINES = ("lanczos", "realesrgan", "realesrgan_anime", "realcugan", "rtx_vsr")
+IMAGE_FACTORS = (2, 3, 4)
+IMAGE_MAX_SIDE = 7680
 
 # cpu: roda sem placa de vídeo. min_vram: GB exigidos numa NVIDIA (None = não usa placa).
 # auto: prioridade na escolha automática (0 = só se a pessoa pedir: IA pesada ou lenta).

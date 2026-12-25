@@ -47,7 +47,7 @@
     const sum = (k) => (j.steps || []).reduce((a, s) => a + (s[k] || 0), 0);
     return timing({ ...j, prompt_tokens: sum("prompt_tokens"), completion_tokens: sum("completion_tokens") }, j.status === "running");
   }
-  const createLabel = (c) => t("jobs.create." + (c.engine === "archive" ? (c.target === "clip" ? "archive" : "frame") : c.target));
+  const createLabel = (c) => t("jobs.create." + (c.view === "upscale" ? "upscale" : c.engine === "archive" ? (c.target === "clip" ? "archive" : "frame") : c.target));
   const rank = (s) => s === "running" ? 0 : s === "queued" ? 1 : 2;
   // jobs e gerações da área Criar numa lista só: o que está em andamento primeiro, depois o mais novo
   const merge = (list, made) => [...list, ...made.map((c) => ({ ...c, creation: true }))].sort((a, b) =>

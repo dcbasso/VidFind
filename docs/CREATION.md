@@ -2,7 +2,7 @@
 
 **Área criativa** (item do menu lateral; abre dentro da tela principal, e `/create` leva até lá). Um projeto nasce só com a ideia e segue um fluxo livre: Ideia, Elementos, Cenas, Vídeo e Livro; nada é obrigatório de começo e tudo pode ser ajustado depois. O planejamento completo está em `.todo/FEATURES.md` (seções 6 e 7).
 
-## O que já funciona (fase 1)
+## O que já funciona
 
 1. **Elementos**: pessoa, animal, veículo, objeto, ambiente ou outro. Só o nome é obrigatório; quanto
    mais detalhes na ficha, menos o resultado varia.
@@ -22,6 +22,31 @@
    junta as cenas em um MP4, com narração e legendas.
 
 7. **Audiolivro** (saída "ebook"): os capítulos com texto viram um M4B ou MP3 narrado, com marcas de capítulo.
+
+## Projetos de imagens
+
+Na Área criativa, **Imagens** abre projetos só de imagens, sem precisar de vídeo nem de elemento.
+
+1. Dê um nome e salve. Descreva a imagem, escolha a **proporção** (1:1, 16:9, 9:16, 4:5, 3:2, 2:3), o
+   **tamanho** (pequeno, médio, grande) e quantas opções (até 4). Também dá para enviar uma foto ou usar um
+   quadro de um vídeo do acervo.
+2. **Ajustar** pede uma mudança em texto sobre uma imagem. Nada é sobrescrito: o histórico guarda todas,
+   dizendo de qual cada uma saiu, e dá para marcar várias como favoritas.
+3. **Ampliar** (2×, 3× ou 4×, até 7680 px no lado maior): escolha foto ou desenho e o método. Refazer parte
+   sempre da imagem original. Lanczos funciona em qualquer servidor; os métodos com IA precisam do serviço
+   `upscaler` (`./scripts/install.sh --upscaling`, ver `docs/UPSCALING.md`). Quem já tinha o serviço precisa
+   reconstruí-lo (`docker compose up -d --build upscaler`), senão a tela mostra "atualize o serviço".
+4. **Usar em elemento** copia a imagem para um elemento (novo ou existente) como referência aprovada.
+5. **Baixar** em PNG, JPG ou WebP. Em PNG e JPG, o que foi feito com IA leva essa informação nos metadados
+   (o WebP não leva).
+
+Gerar e ajustar exigem o serviço `imagegen` (abaixo); enviar, ampliar, baixar e usar em elemento não.
+Os tamanhos grandes não foram medidos numa RTX 3060: se faltar memória, gere no médio e amplie.
+
+API: `POST /api/create/projects` `{name, kind:"images"}`, `GET /api/create/projects?kind=images`,
+`POST .../projects/<id>/images` `{target:"image", instruction, ratio?, size?, count?, source_id?}`,
+`GET /api/create/images/upscalers`, `POST /api/create/images/<id>/upscale` `{factor, content?, engine?}`,
+`POST /api/create/images/<id>/use` `{element_id}` ou `{name, kind}`.
 
 ## Vídeo
 

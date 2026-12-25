@@ -120,7 +120,11 @@ def create_people():
 @creator_required("read")
 def items_list(group: str):
     me = load_current_user()
-    return jsonify({group: [_view(i) for i in list_create_items(me["id"], TYPES[group])]})
+    items = list_create_items(me["id"], TYPES[group])
+    if group == "projects":     # `?kind=images`: projetos de imagens; sem isso, os de vídeo/ebook
+        wanted = creation.GALLERY if request.args.get("kind") == creation.GALLERY else ""
+        items = [i for i in items if i["kind"] == wanted]
+    return jsonify({group: [_view(i) for i in items]})
 
 
 def _check_elements(user_id: int, new_ids: list[int], old_ids: list[int]) -> None:
@@ -140,7 +144,7 @@ def items_create(group: str):
         kind = creation.clean_kind(b.get("kind"))
         data = creation.clean_element_data(kind, b.get("data"))
     else:
-        kind = ""
+        kind = creation.GALLERY if b.get("kind") == creation.GALLERY else ""
         data = creation.clean_project_data(b.get("data"))
         _check_elements(me["id"], data["element_ids"], [])
     item = add_create_item(me["id"], TYPES[group], kind, name, data)

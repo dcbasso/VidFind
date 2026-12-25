@@ -370,7 +370,7 @@ CREATE TABLE IF NOT EXISTS create_images (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     item_id INTEGER NOT NULL REFERENCES create_items(id) ON DELETE CASCADE,
     user_id INTEGER,
-    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene','clip','video','audiobook')),
+    target TEXT NOT NULL CHECK(target IN ('candidate','sheet','scene','clip','video','audiobook','image')),
     scene_id TEXT NOT NULL DEFAULT '',
     view TEXT NOT NULL DEFAULT '',
     engine TEXT NOT NULL DEFAULT '',
@@ -499,11 +499,11 @@ def _ensure_collection(conn, folder: str, created_by: int | None) -> None:
 
 
 def _allow_video_targets(conn) -> None:
-    """Bancos antigos recusam os alvos novos (vídeo, audiolivro): recria `create_images` mantendo as linhas."""
+    """Bancos antigos recusam os alvos novos (vídeo, audiolivro, imagem): recria `create_images` mantendo as linhas."""
     row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'create_images'").fetchone()
-    if not row or "'audiobook'" in row["sql"]:
+    if not row or all(f"'{t}'" in row["sql"] for t in ("video", "audiobook", "image")):
         return
-    new = re.sub(r"target IN \([^)]*\)", "target IN ('candidate','sheet','scene','clip','video','audiobook')", row["sql"])
+    new = re.sub(r"target IN \([^)]*\)", "target IN ('candidate','sheet','scene','clip','video','audiobook','image')", row["sql"])
     new = new.replace("create_images", "create_images_new", 1)
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -2930,7 +2930,7 @@ def approve_create_image(image_id: int, approved: bool, db_path: str | None = No
         conn.execute("BEGIN IMMEDIATE")
         try:
             r = conn.execute("SELECT * FROM create_images WHERE id = ?", (image_id,)).fetchone()
-            if r and approved:
+            if r and approved and r["target"] != "image":   # no projeto de imagens dá para marcar várias favoritas
                 conn.execute("UPDATE create_images SET approved = 0 WHERE item_id = ? AND target = ? "
                              "AND scene_id = ? AND view = ?", (r["item_id"], r["target"], r["scene_id"], r["view"]))
             conn.execute("UPDATE create_images SET approved = ? WHERE id = ?", (int(approved), image_id))
@@ -2982,6 +2982,14 @@ def finish_create_image(image_id: int, file: str = "", error: str = "", seconds:
         conn.execute("UPDATE create_images SET status = ?, file = ?, error = ?, seconds = ?, "
                      "prompt = COALESCE(?, prompt), finished_at = ? WHERE id = ?",
                      ("failed" if error else "done", file, error[:500], seconds, prompt, utc_now(), image_id))
+    finally:
+        conn.close()
+
+
+def set_create_image_size(image_id: int, width: int, height: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE create_images SET width = ?, height = ? WHERE id = ?", (width, height, image_id))
     finally:
         conn.close()
 

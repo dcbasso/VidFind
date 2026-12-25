@@ -46,6 +46,8 @@
     .shot img { display: block; width: 100%; height: auto; }
     .shot figcaption { padding: 6px 8px; }
     .shot .actions { margin: 6px 0 0; gap: 4px; }
+    .shot .actions label { max-width: 100%; }
+    .shot .actions .select, .shot .actions .input { max-width: 100%; min-width: 0; }
     .shot-wait { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; color: var(--color-accent); overflow: auto; }
   </style>
 </head>
@@ -67,7 +69,8 @@
     <div id="msg" class="alert hidden" role="status"></div>
     <div id="access"></div>
     <div class="tabs" id="tabs">
-      <button class="tab-btn active" data-group="projects" data-i18n="cr.projects"></button>
+      <button class="tab-btn active" data-group="projects" data-i18n="cr.videos"></button>
+      <button class="tab-btn" data-group="images" data-i18n="cr.images"></button>
       <button class="tab-btn" data-group="elements" data-i18n="cr.elements"></button>
     </div>
     <div id="view"></div>
@@ -113,7 +116,9 @@
 
     // ── Lista ────────────────────────────────────────────────────────────────
     async function load() {
-      items = (await api("/api/create/" + group))[group];
+      items = group === "images"
+        ? (await api("/api/create/projects?kind=images")).projects
+        : (await api("/api/create/" + group))[group];
       elements = group === "elements" ? items : (await api("/api/create/elements")).elements;
       open = null; dirty = false; panel = "";
       render();
@@ -121,16 +126,16 @@
 
     function render() {
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
-      if (open) return group === "elements" ? renderElement() : renderProject();
+      if (open) return group === "elements" ? renderElement() : group === "images" ? renderGallery() : renderProject();
       const cards = items.map((i) => `
         <button class="card item" data-id="${i.id}">
           <b>${esc(i.name)}</b>
-          <span class="muted">${esc(i.type === "element" ? t("cr.kind." + i.kind) : t("cr.output." + i.data.output) + " · " + t("cr.sceneCount", { n: i.data.scenes.length }))}
+          <span class="muted">${esc(i.type === "element" ? t("cr.kind." + i.kind) : i.kind === "images" ? new Date(i.updated_at).toLocaleDateString(VFI18N.locale()) : t("cr.output." + i.data.output) + " · " + t("cr.sceneCount", { n: i.data.scenes.length }))}
           ${i.owner_name ? " · " + esc(i.owner_name) : ""}</span>
         </button>`).join("");
       const kinds = Object.keys(meta.kinds).map((k) => `<option value="${k}">${esc(t("cr.kind." + k))}</option>`).join("");
       $("view").innerHTML = `
-        <p class="muted">${esc(t(group === "elements" ? "cr.elementsHelp" : "cr.projectsHelp"))}</p>
+        <p class="muted">${esc(t({ elements: "cr.elementsHelp", images: "cr.imagesHelp", projects: "cr.projectsHelp" }[group]))}</p>
         <div class="actions">
           ${group === "elements" ? `<select class="select" id="new-kind">${kinds}</select>` : ""}
           <button class="btn btn-primary" id="new">${esc(t(group === "elements" ? "cr.newElement" : "cr.newProject"))}</button>
@@ -138,6 +143,10 @@
         ${cards ? `<div class="list">${cards}</div>` : `<p class="muted">${esc(t("cr.empty"))}</p>`}`;
       $("new").onclick = () => {
         if (group === "projects") return renderQuick();
+        if (group === "images") {       // projeto de imagens nasce só com o nome
+          open = { id: null, type: "project", kind: "images", name: "", data: {}, access: "owner" };
+          return render();
+        }
         open = group === "elements"
           ? { id: null, type: "element", kind: $("new-kind").value, name: "", data: {}, access: "owner" }
           : null;
@@ -194,7 +203,8 @@
           <button class="btn btn-sm btn-danger" id="del">${esc(t("cr.delete"))}</button>` : ""}
         ${extra || ""}</div>${note}<div id="panel">${panel}</div>`;
     }
-    const url = (suffix = "") => `/api/create/${group}/${open.id}${suffix}`;
+    const apiGroup = () => (group === "images" ? "projects" : group);
+    const url = (suffix = "") => `/api/create/${apiGroup()}/${open.id}${suffix}`;
 
     function bindHeader() {
       $("back").onclick = () => { if (!dirty || confirm(t("cr.confirmLeave"))) run(load); };
@@ -238,6 +248,7 @@
     function collect() {
       if (!open || !$("f-name")) return;
       open.name = $("f-name").value;
+      if (open.kind === "images") { open.data.plot = $("f-plot").value; return; }
       if (open.type === "element") {
         $("view").querySelectorAll("[data-f]").forEach((el) => { if (el.dataset.f !== "name") open.data[el.dataset.f] = el.value; });
         return;
@@ -267,8 +278,8 @@
       collect();
       const body = { name: open.name, data: open.data };
       if (open.id) body.version = open.version;
-      else if (open.type === "element") body.kind = open.kind;
-      open = (await api(open.id ? url() : "/api/create/" + group, open.id ? "PATCH" : "POST", body)).item;
+      else if (open.type === "element" || open.kind === "images") body.kind = open.kind;
+      open = (await api(open.id ? url() : "/api/create/" + apiGroup(), open.id ? "PATCH" : "POST", body)).item;
       dirty = false; panel = "";
       render();
     }
@@ -289,6 +300,17 @@
         ${meta.kinds[open.kind].map((k) => field(k, t("cr.f." + k), open.data[k] || "", LONG.includes(k))).join("")}
         </div>
         ${open.id ? `<div class="card" style="margin-top:12px" data-images="element"></div>` : `<p class="muted">${esc(t("cr.img.saveFirst"))}</p>`}
+        </div>`;
+      bindHeader();
+      if (open.id) VFImg.mount();
+    }
+
+    // ── Projeto de imagens ───────────────────────────────────────────────────
+    function renderGallery() {
+      $("view").innerHTML = `<div class="editor">${header()}
+        <div class="card">${field("name", t("common.name"), open.name)}
+          ${field("plot", t("cr.gallery.notes"), open.data.plot || "", true)}</div>
+        ${open.id ? `<div class="card" style="margin-top:12px" data-images="gallery"></div>` : `<p class="muted">${esc(t("cr.gallery.saveFirst"))}</p>`}
         </div>`;
       bindHeader();
       if (open.id) VFImg.mount();
