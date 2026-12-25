@@ -32,6 +32,9 @@ Passos na tela: aprove um quadro em cada cena → (opcional) **Animar cena** e a
 - A **narração** lê as falas de cada cena. A cena dura o que foi definido no roteiro ou o tempo da fala, o
   que for maior. Uma voz por vídeo (não há voz por personagem nem sincronia labial).
 - **Legendas** (opcionais) são gravadas na imagem com o texto das falas.
+- **Transição**: corte seco ou esmaecer (escurece 0,4 s entre as cenas).
+- **Trilha** (opcional): envie um MP3, M4A, OGG, WAV ou FLAC de até 20 MB. Ela se repete até o fim, toca baixa,
+  abaixa mais durante a fala e some nos últimos 2 s. O app não gera música: use só o que você tem direito de usar.
 - Saída: 1280×720 (16:9), 720×1280 (9:16) ou 960×960 (1:1), 24 fps, H.264 + AAC. O trecho animado é gerado
   menor (832×480 em 16:9) e ampliado na montagem.
 - Vozes: português `pf_dora`, `pm_alex`, `pm_santa`; inglês `af_heart`, `am_adam`; espanhol `ef_dora`,
@@ -134,7 +137,8 @@ Toda gravação que muda algo gera uma versão, inclusive o roteiro da IA. Resta
 
 ## API
 
-`GET /api/create/video/options`, `POST /api/create/projects/<id>/video` `{voice?, narration?, subtitles?}` e, para
+`GET /api/create/video/options`, `POST /api/create/projects/<id>/video` `{voice?, narration?, subtitles?, transition?, music?}`, a trilha em
+`GET/POST/DELETE /api/create/projects/<id>/music` e, para
 animar uma cena, `POST /api/create/projects/<id>/images` com `{target: "clip", scene_id, instruction?}`.
 O resultado aparece em `GET .../images`; baixe com `/api/create/images/<id>/file?download=1`.
 

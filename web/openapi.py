@@ -276,8 +276,13 @@ def build_openapi_spec(server_url: str = "") -> dict:
             "/api/create/video/options": {
                 "get": {"summary": "Vozes por idioma e se a narração está disponível", "responses": {"200": {"description": "voices, narration"}}},
             },
+            "/api/create/projects/{project_id}/music": {
+                "get": {"summary": "Trilha do projeto (?file=1 baixa)", "responses": {"200": {"description": "music: extensão ou null"}}},
+                "post": {"summary": "Envia a trilha (multipart file; mp3, m4a, ogg, wav, flac; até 20 MB)", "responses": {"201": {"description": "OK"}}},
+                "delete": {"summary": "Remove a trilha", "responses": {"200": {"description": "OK"}}},
+            },
             "/api/create/projects/{project_id}/video": {
-                "post": {"summary": "Monta o vídeo com as cenas aprovadas: {voice?, narration?, subtitles?}",
+                "post": {"summary": "Monta o vídeo com as cenas aprovadas: {voice?, narration?, subtitles?, transition?: none|fade, music?}",
                          "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                          "responses": {"202": {"description": "Na fila"}, "400": {"description": "Cenas sem quadro aprovado"},
                                        "409": {"description": "Narração pedida sem o serviço tts"}}},
