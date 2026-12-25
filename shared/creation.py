@@ -98,6 +98,20 @@ def clean_scene(raw, element_ids: set[int], used_ids: set[str]) -> dict:
     if not isinstance(ids, list):
         raise CreationError("scene_invalid")
     sc["elements"] = list(dict.fromkeys(i for i in ids if isinstance(i, int) and i in element_ids))
+    # quais vão como imagem (até 3); vazio = os primeiros com referência aprovada
+    refs = raw.get("refs") or []
+    if not isinstance(refs, list):
+        raise CreationError("scene_invalid")
+    sc["refs"] = [i for i in sc["elements"] if i in refs][:3]
+    # trecho da animação que entra no vídeo, em segundos (0 no fim = até o fim)
+    for key in ("trim_start", "trim_end"):
+        try:
+            value = float(raw.get(key) or 0)
+        except (TypeError, ValueError):
+            raise CreationError("trim_invalid")
+        sc[key] = round(min(5.0, value), 1) if value > 0 else 0
+    if sc["trim_end"] and sc["trim_end"] < sc["trim_start"] + 0.5:
+        raise CreationError("trim_invalid")
     lines = raw.get("dialogue") or []
     if not isinstance(lines, list):
         raise CreationError("dialogue_invalid")

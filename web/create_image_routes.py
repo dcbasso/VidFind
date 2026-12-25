@@ -156,6 +156,8 @@ def _plan(item: dict, b: dict) -> list[dict]:
             elements = get_create_elements_by_ids(scene["elements"])
             used, refs = [], []
             for element in elements:
+                if scene.get("refs") and element["id"] not in scene["refs"]:
+                    continue
                 ref = approved_reference(element["id"])
                 if ref and len(refs) < imagegen.MAX_REFERENCES:
                     used.append(element)
@@ -226,7 +228,8 @@ def video_build(iid: int):
             missing.append(number)
             continue
         scenes.append({"clip": clip["id"] if clip else None, "image": frame["id"] if frame else None,
-                       "seconds": scene["seconds"], "lines": [ln["text"] for ln in scene["dialogue"]]})
+                       "seconds": scene["seconds"],
+                       "trim": [scene.get("trim_start", 0), scene.get("trim_end", 0)], "lines": [ln["text"] for ln in scene["dialogue"]]})
     if not data["scenes"]:
         return _err("no_scenes")
     if missing:

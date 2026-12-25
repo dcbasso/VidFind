@@ -89,6 +89,15 @@ def _ffmpeg(args: list[str], cwd: Path) -> None:
         raise VideoError("ffmpeg_failed: " + r.stderr.decode(errors="replace")[-300:])
 
 
+def _duration(path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        return float(r.stdout)
+    except ValueError as e:
+        raise VideoError("ffmpeg_failed: ffprobe") from e
+
+
 def _timestamp(seconds: float) -> str:
     ms = int(round(seconds * 1000))
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
@@ -105,7 +114,13 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
     cover = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
     if scene.get("clip"):
         source = ["-i", str(scene["clip"])]
-        video = f"{cover},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f}"
+        start, end = scene.get("trim") or (0, 0)
+        cut = ""
+        if start or end:
+            # o trecho pode ser mais curto que o pedido (cena encurtada depois de animar)
+            start = min(start, max(_duration(scene["clip"]) - 0.5, 0))
+            cut = f"trim=start={start:.3f}" + (f":end={end:.3f}" if end > start else "") + ",setpts=PTS-STARTPTS,"
+        video = f"{cut}{cover},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f}"
     else:
         # amplia antes do zoompan: sem folga o movimento treme
         source = ["-i", str(scene["image"])]
