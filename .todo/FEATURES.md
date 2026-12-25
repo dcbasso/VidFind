@@ -2,9 +2,15 @@
 
 ## Prioridade sugerida
 
-1. [ ] Notificações (email / Telegram / webhook)
-2. [ ] Compartilhamento de vídeo + ZIP
-3. [ ] Integração S3 (começar por backup)
+1. [ ] **Alta:** skill de design e revisão visual da aplicação, com mais temas (seção 10)
+2. [ ] Notificações (email / Telegram / webhook)
+3. [ ] Compartilhamento de vídeo + ZIP
+4. [ ] Integração S3 (começar por backup)
+5. [ ] Áudio: upload próprio, extração dos vídeos e melhoria com IA (seção 5)
+6. [ ] Criação de vídeos com IA, por projetos (seção 6)
+7. [ ] Edição de vídeos com LLM, além dos cortes atuais (seção 7)
+8. [ ] Criação de imagens com IA (seção 8)
+9. [ ] Conversão de vídeos: legenda, faixas de áudio, container e upscaling (seção 9)
 
 Já entregues: busca semântica (PRs #7 e #8), IA sobre o acervo (PR #9), downloader, conversão e
 perfis (PRs #10 e #11), cortes, tags e coleções (PRs #12 a #16). O que sobrou de cada tema está
@@ -234,6 +240,283 @@ Contexto reutilizável de edição: o usuário aponta para a receita e mantém o
 Fluxo: o modelo propõe um JSON → o servidor valida contra o catálogo (op desconhecida, tempo fora do vídeo ou parâmetro absurdo = recusado, com 1 nova tentativa) → a **pessoa aprova pelo navegador** (API key não aprova) → job `edit:<id>` na fila → ffmpeg num único comando montado por nós. O original nunca é alterado; a saída vai para `<VIDEOS_PATH>/.edits/<id>/` (pasta oculta, o scanner não reindexa). O worker só executa plano `approved` e revalida antes. O plano grava a versão da receita usada. Testado na VM com ffmpeg real (corte, vertical, silêncio, legenda) e ponta a ponta pela tela com `qwen2.5:7b`. Limite: o 7B às vezes omite uma operação pedida (um exemplo no prompt melhorou), por isso o plano é mostrado antes de qualquer execução.
 
 **Receitas (passo 6)**: implementado (`shared/recipes.py`, `web/recipe_routes.py`, tabela `ai_recipes`/`_versions`/`_shares`, aba "Receitas"). Isolamento por usuário: receita alheia responde 404, inclusive para admin. Aplicar a receita (plano → aprovação → fila) é o passo 7, já feito.
+
+## 5. Áudio
+
+Objetivo: tratar áudio como conteúdo do acervo (subir e buscar), tirar o áudio dos vídeos no formato
+escolhido e melhorar o resultado com IA.
+
+### 5.1 Upload de áudio (tela própria)
+
+- [ ] Tela separada do upload de vídeo, com envio em partes e retomada (mesma base do `/upload`)
+- [ ] Formatos de entrada: MP3, M4A/AAC, WAV, FLAC, OGG/Opus
+- [ ] Pipeline: transcrição → `.srt` → traduções → índice de falas (sem etapa de cenas)
+- [ ] Busca, "Perguntar", tags e coleções valem para áudio também
+- [ ] Página do áudio: player, transcrição clicável e downloads
+
+### 5.2 Extrair áudio dos vídeos
+
+- [ ] Botão na página do vídeo (e depois em lote, na lista)
+- [ ] Usuário escolhe um ou mais formatos: MP3, OGG (Vorbis ou Opus), WAV, FLAC, M4A/AAC
+- [ ] Ajustes por formato: bitrate, taxa de amostragem, mono/estéreo
+- [ ] Vídeo inteiro ou só um trecho (início/fim)
+- [ ] Roda na fila do worker; o original não muda; download quando ficar pronto
+- [ ] Vídeo sem faixa de áudio: opção desativada, com o motivo na tela
+- [ ] Vídeo com várias faixas de áudio: escolher quais extrair
+
+### 5.3 Melhorar o áudio com IA
+
+- [ ] Redução de ruído e realce de voz
+- [ ] Separar voz e música/fundo
+- [ ] Normalizar volume (`loudnorm` do ffmpeg, não precisa de IA)
+- [ ] Prévia antes/depois de um trecho antes de processar tudo
+- [ ] Resultado é sempre um arquivo novo
+- [ ] Vale para áudio enviado e para áudio extraído de vídeo
+- [ ] Antes de escolher o modelo, comparar na VM (RTX 3060 12GB): qualidade, tempo por minuto, VRAM,
+      CPU sem placa e licença. Candidatos (não verificados): DeepFilterNet, Resemble Enhance, Demucs
+- [ ] Como no upscaling: catálogo de motores, o que o servidor não roda aparece desativado com o motivo
+
+### 5.4 Criar áudios com IA (baixa prioridade, a avaliar)
+
+- [ ] Gerar narração, música ou efeitos a partir de texto; avaliar modelos, VRAM e licença antes
+      (a narração dos projetos de vídeo está na seção 6)
+
+### A decidir
+
+- [ ] "Melhorar com IA" é só o som, ou também a transcrição/texto (pontuação, resumo, capítulos)?
+- [ ] Áudio extraído pode virar item do acervo (como o "salvar corte como vídeo original")? Se virar,
+      evitar duplicar os resultados da busca, pois a fala é a mesma do vídeo
+
+### Entrega
+
+- [ ] Explicação na tela, `docs/INSTALL.md` e `scripts/install.sh` atualizados
+
+## 6. Criação de vídeos (projetos)
+
+Status: só planejamento (2026-12-25). Objetivo: cadastrar os elementos uma vez e a IA criar vários
+vídeos que se mantêm consistentes entre si.
+
+### 6.1 Conceitos
+
+- **Elemento**: personagem e ambiente abaixo são tipos de elemento (ver 6.2.1); um projeto usa 0 ou N
+- **Projeto**: todo vídeo criado pertence a um. Guarda enredo, formato (16:9, 9:16), duração alvo,
+  idioma e os elementos que usa
+- **Personagem** (0 ou N por projeto): idade aparente, altura, corpo, cor da pele, olhos, rosto, cabelo,
+  barba, marcas, acessórios, figurino (vários), voz e **imagens de referência**. Personalidade é
+  opcional (temperamento, jeito de falar, bordões)
+- **Ambiente**: local, época, hora do dia, clima, luz, paleta, objetos fixos, imagens de referência
+- **Tipo de cena** (diálogo, ação, apresentação...), **tipo de filmagem** (plano, ângulo, movimento de
+  câmera, lente) e **estilo** (realista, animação, cores, ritmo)
+- **Enredo**: texto livre → a LLM propõe o roteiro em cenas; a pessoa edita
+- **Cena** (a "parte"): personagens, ambiente, ação, falas, câmera, duração. Cada uma é gerada,
+  revisada e refeita sozinha
+- **Vídeo final**: montagem das cenas aprovadas
+
+### 6.2 Regras
+
+- [ ] Todo cadastro tem campos estruturados **e** um campo livre; só o nome é obrigatório
+- [ ] Elementos ficam numa biblioteca reutilizável entre projetos
+- [ ] Cadastros versionados: cada geração grava versão, prompt, modelo e `seed` (para repetir)
+- [ ] Isolamento por usuário e compartilhamento `use`/`edit`, como nas receitas
+- [ ] O servidor monta o prompt a partir dos cadastros (a LLM não redescreve o personagem a cada cena)
+
+### 6.2.1 Elementos com aprovação visual
+
+Um mesmo cadastro e um mesmo fluxo para qualquer **elemento** visual: pessoa, animal (cachorro...),
+veículo (carro...), objeto, ambiente e o que mais a pessoa quiser.
+
+- [ ] Tipos de elemento com campos próprios, sempre com campo livre (pessoa: os da 6.1; animal:
+      espécie, raça, porte, pelagem, cor, marcas; veículo: marca/modelo, ano, cor, rodas, avarias,
+      placa; objeto: material, cor, tamanho; ambiente: os da 6.1)
+- [ ] Tipo "outro"; o admin pode criar tipos e campos sem mudar código
+- [ ] Personalidade/comportamento opcional para pessoas e animais
+- [ ] Folha de referência conforme o tipo (pessoa: ângulos e expressões; animal: ângulos e poses;
+      veículo: frente, lateral, traseira, interior; ambiente: vários pontos de vista)
+- [ ] Avisar na tela (pt/en/es), ao juntar vários elementos, que o modelo pode misturar
+      características ou perder detalhes (risco aceito; não bloquear)
+- [ ] Vários elementos na mesma cena (pessoa + cachorro no carro em um ambiente), com limite conforme
+      o modelo
+
+
+- [ ] A partir da descrição, gerar um lote de opções (ex.: 4), cada uma com seu `seed`
+- [ ] "Gerar mais", escolher a melhor e pedir ajuste em texto ("barba mais curta"), editando a imagem
+      escolhida em vez de gerar do zero
+- [ ] Ajustar também os campos do cadastro e gerar de novo
+- [ ] Histórico das opções, para voltar a uma anterior
+- [ ] Ao aprovar: gerar a folha de referência (frente, perfil, 3/4, corpo inteiro, expressões), que a
+      pessoa também aprova; essas imagens passam a valer nas cenas
+- [ ] Permitir enviar uma foto/desenho próprio como ponto de partida
+- [ ] Mudar a referência depois cria versão nova; cenas já prontas continuam com a antiga
+
+### 6.3 Pipeline
+
+enredo → roteiro em cenas (LLM, JSON validado) → **aprovação** → imagem-chave de cada cena (com as
+referências) → **aprovação** → animar a imagem → narração/falas (TTS) → montagem (ffmpeg)
+
+- [ ] Gerar em partes de poucos segundos, na fila do worker, com pausa/retomada
+- [ ] Prévia em baixa resolução; a final só nas cenas aprovadas (depois upscaling)
+- [ ] Refazer uma cena não refaz as outras
+- [ ] Serviço opcional de geração (perfil do compose, como o `upscaler`), provavelmente com ComfyUI
+      por trás; sem ele a tela mostra o recurso desativado com o motivo
+- [ ] Um modelo pesado na GPU por vez (hoje disputam Whisper, visão, chat e embeddings)
+- [ ] Vídeo criado pode virar item do acervo, marcado como gerado por IA
+
+### 6.4 Modelos candidatos (RTX 3060 12GB)
+
+Levantados em 2026-12-25 em fontes de terceiros: **nenhum medido**; conferir VRAM e licença na página
+oficial antes de adotar.
+
+| Função | Começar com | Comparar | Observação |
+|---|---|---|---|
+| Roteiro e plano (LLM) | `qwen2.5:7b` (já instalado) | `gemma4:12b`, `qwen3.5:9b`, `mistral-nemo:12b` | usar saída com JSON schema do Ollama |
+| Imagem-chave e personagem | Qwen-Image-Edit 2511 (FP8/GGUF) | FLUX.2 Klein | é o que sustenta a consistência |
+| Imagem → vídeo | Wan 2.2 (5B; Apache 2.0) | LTX-2.x (som junto; licença própria), Wan VACE 1.3B (referências) | 14B só em GGUF, mais lento |
+| Narração pt-BR | Chatterbox (finetune pt-BR) | Qwen3-TTS; Kokoro (voz fixa, leve) | F5-TTS pt-BR é não comercial |
+
+Provedor remoto (LLM e geração de vídeo pagos) fica como alternativa futura, junto do `kind=remote`.
+
+### 6.4.1 Outros candidatos avaliados (2026-12-25, fontes de terceiros, sem medição)
+
+| Modelo | Serve para | Licença |
+|---|---|---|
+| Qwen-Image 2.1 | foto | só pesquisa / não comercial (2512 e Edit 2511: Apache 2.0) |
+| FLUX.2 Klein 9B | foto | não comercial; o **4B** é Apache 2.0 |
+| FLUX.1 Dev | foto | não comercial (conferir o que vale para as imagens geradas) |
+| SD 3.5 Medium | foto | Community License: comercial até US$ 1 mi/ano de receita |
+| SDXL e finetunes (Juggernaut, RealVis, Illustrious) | foto / anime | varia por finetune: conferir um a um |
+
+Ferramentas: **ComfyUI** como motor (API, imagem e vídeo, serviço próprio no compose); Wan2GP como
+alternativa para vídeo em pouca VRAM (tem headless/API; a licença exige avisar que ele é usado);
+SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não entram no VidFind.
+
+- [ ] Catálogo de motores escolhido pelo admin (como no upscaling), com a licença visível
+- [ ] Mostrar a licença do motor na hora de gerar e guardar, em cada arquivo, qual motor foi usado,
+      para a pessoa saber o que pode vender
+
+### 6.5 Riscos
+
+- Personagem idêntico entre cenas não é garantido: imagem de referência aprovada reduz a variação, e a
+  pessoa precisa poder refazer a cena
+- Tempo de geração local pode ser de vários minutos por cena: medir antes de prometer duração
+- Referência de pessoa real (rosto ou voz): exigir consentimento e marcar a saída como gerada por IA
+
+### 6.6 Fases
+
+0. Prova na VM: 1 pessoa, 1 cachorro, 1 carro e 1 ambiente (juntos em parte das cenas), 3 cenas, medir consistência, tempo e VRAM
+1. Cadastros + projeto + enredo → roteiro editável (só LLM, já útil sem gerar vídeo)
+2. Imagens-chave por cena (storyboard)
+3. Animação, narração e montagem
+4. Edição das partes, música, transições, referências por cena
+
+### 6.7 Ebook (outra saída do mesmo projeto)
+
+Reaproveita elementos, referências, enredo e aprovação; não precisa dos modelos de vídeo.
+
+- [ ] O projeto escolhe a saída: vídeo, ebook ou os dois (mesmo enredo e mesmos personagens)
+- [ ] Capítulos e páginas escritos pela LLM em partes, editáveis e aprovados um a um
+- [ ] Ilustrações a partir das folhas de referência, com refazer por página; capa
+- [ ] Manter resumo do enredo e das fichas entre capítulos, para o texto não se contradizer
+- [ ] Modelos de página (infantil ilustrado, romance, quadrinhos) e exportação em EPUB e PDF
+- [ ] Depois: audiolivro (TTS com a voz de cada personagem)
+- [ ] Formatos: PDF, EPUB, HTML, audiolivro (M4B/MP3); avaliar DOCX, CBZ (quadrinhos) e EPUB com
+      narração sincronizada
+- [ ] Admin libera a geração de ebooks por perfil de usuário (e quais formatos); formato ou recurso
+      indisponível aparece desativado com o motivo
+- Entrega sugerida: logo após a fase 2 (storyboard), antes da animação
+
+### A decidir
+
+- [ ] Estilo do primeiro alvo: realista ou animação?
+- [ ] Duração e formato típicos
+- [ ] Fala com sincronia labial ou só narração no começo?
+- [ ] Aceita provedor pago como opção?
+- [x] Uso comercial (decidido em 2026-12-25): tudo o que o app gerar pode ser vendido. O catálogo só
+      traz modelos cuja licença permite uso comercial; os "não comerciais" (FLUX.2 Klein 9B, FLUX.1 Dev,
+      Qwen-Image 2.1, F5-TTS pt-BR) ficam de fora. Licença com limite de receita (SD 3.5, LTX) entra
+      com aviso do limite
+
+## 7. Edição de vídeos com LLM
+
+Já existe (seção 4): plano `cut`/`remove_silence`/`vertical`/`burn_subtitles`, sugestão de cortes,
+receitas e aprovação. Falta:
+
+- [ ] Edição por conversa: ajustar o plano em várias mensagens ("tira o começo", "encurta a parte 2")
+- [ ] Linha do tempo na tela: reordenar, aparar e trocar partes (serve também à seção 6)
+- [ ] Juntar trechos de vários vídeos do acervo (compilado por tema, a partir da busca)
+- [ ] Transições, título/texto na tela, trilha, narração, marca d'água, vinhetas
+- [ ] Edição generativa (trocar fundo, remover objeto, estender cena): pesquisar modelo; depende da seção 6
+- [ ] Manter as regras atuais: catálogo fechado de operações, original intocado, aprovação humana
+
+## 8. Criação de imagens
+
+Objetivo: gerar e editar imagens com IA a partir de texto, sem precisar criar um projeto de vídeo.
+Usa o mesmo serviço, catálogo de modelos e licenças da seção 6 (6.2.1, 6.4 e 6.4.1).
+
+- [ ] Tela própria: descrição em texto → lote de opções (cada uma com seu `seed`), "gerar mais" e histórico
+- [ ] Ajustar a imagem escolhida por texto ("fundo mais escuro") em vez de gerar do zero
+- [ ] Partir de imagem própria ou de um quadro de vídeo do acervo
+- [ ] Formato e tamanho (16:9, 9:16, 1:1, 4:5); ampliar com o upscaling
+- [ ] Usos: miniatura do vídeo, ilustração, capa, elementos da seção 6
+- [ ] Roda na fila do worker; guarda prompt, modelo e `seed`; isolado por usuário; marcada como gerada por IA
+- [ ] Sem o serviço de geração, a tela mostra o recurso desativado com o motivo
+- [ ] Explicação na tela, `docs/INSTALL.md` e `scripts/install.sh` atualizados
+
+## 9. Conversão de vídeos
+
+Já existe: perfis de conversão (H.264/H.265, resolução, qualidade, fps, áudio), ajustes de saída nos
+cortes, legenda queimada sem estilo configurável e upscaling em cortes ou no vídeo inteiro. Falta uma
+tela de conversão que junte tudo, gerando sempre um arquivo novo.
+
+### 9.1 Imagem
+
+- [ ] Upscaling dentro da conversão, com os motores da seção Upscaling
+- [ ] Resolução, codec, qualidade e fps (reaproveitar os perfis)
+
+### 9.2 Legendas
+
+- [ ] Escolher a legenda (idioma original, traduções ou `.srt` enviado)
+- [ ] Modo: queimada na imagem ou faixa embutida que liga/desliga
+- [ ] Estilo da queimada: cor do texto, contorno, fundo (cor e opacidade), fonte, tamanho e posição
+- [ ] Prévia de um quadro/trecho com o estilo; salvar estilos para reutilizar
+- [ ] Mais de uma faixa embutida (um idioma por faixa); escolher a padrão. A faixa embutida não
+      preserva todo o estilo em qualquer container (MKV com ASS preserva; MP4 não)
+
+### 9.3 Faixas de áudio
+
+- [ ] Listar as faixas do arquivo (idioma, codec, canais)
+- [ ] Remover, adicionar (arquivo enviado ou áudio da seção 5) e substituir faixas
+- [ ] Escolher a faixa padrão, nomear o idioma e ajustar o sincronismo (atraso)
+- [ ] Volume/normalização; opção de mixar (ex.: trilha de fundo) em vez de adicionar faixa
+
+### 9.4 Container
+
+- [ ] Saída em MP4, MKV, MOV ou WebM
+- [ ] Trocar só o container sem recodificar (remux) quando os codecs permitirem: rápido e sem perda
+- [ ] Combinação inválida aparece desativada com o motivo (ex.: WebM exige VP8/VP9/AV1 com Vorbis/Opus)
+- [ ] Avisar quando a saída não toca no navegador (ex.: MKV): só download
+
+### Regras
+
+- [ ] O original não muda; roda na fila do worker, com opções de listas fechadas (sem comando ffmpeg livre)
+- [ ] Explicação na tela, `docs/INSTALL.md` e `scripts/install.sh` atualizados
+
+### A decidir
+
+- [ ] Vale também para lote (vários vídeos) e para Upload/Downloader, ou só na página do vídeo?
+
+---
+
+## 10. Design da aplicação (alta prioridade)
+
+Objetivo: deixar a aplicação mais bonita e melhorar as telas.
+
+- [ ] Adicionar uma skill de design ao projeto (`.claude/skills`), com os padrões visuais do VidFind,
+      para guiar a revisão e as telas novas
+- [ ] Revisar tela por tela (`/`, `/video`, `/upload`, `/admin`, `/profile`, `/login` e o painel de jobs):
+      hierarquia, espaçamento, consistência, estados vazios, uso no celular e acessibilidade
+- [ ] Mais temas além de `nocturne`, `ocean`, `palenight` e `onedark` (incluir ao menos um claro)
+- [ ] Manter as regras do `FRONTEND.md`: JS/CSS puro sem build, cores por variáveis e textos em pt/en/es
+- [ ] Atualizar o `FRONTEND.md` com o que mudar
 
 ---
 
