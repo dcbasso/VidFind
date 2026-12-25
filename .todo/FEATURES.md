@@ -293,7 +293,8 @@ escolhido e melhorar o resultado com IA.
 
 ## 6. Criação de vídeos (projetos)
 
-Status: só planejamento (2026-12-25). Objetivo: cadastrar os elementos uma vez e a IA criar vários
+Status: fase 1 entregue (2026-12-25, `docs/CREATION.md`); falta medir o roteiro com o modelo real na VM.
+Objetivo: cadastrar os elementos uma vez e a IA criar vários
 vídeos que se mantêm consistentes entre si.
 
 ### 6.1 Conceitos
@@ -403,7 +404,7 @@ SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não e
 ### 6.6 Fases
 
 0. Prova na VM: 1 pessoa, 1 cachorro, 1 carro e 1 ambiente (juntos em parte das cenas), 3 cenas, medir consistência, tempo e VRAM
-1. Cadastros + projeto + enredo → roteiro editável (só LLM, já útil sem gerar vídeo)
+1. [x] Cadastros + projeto + enredo → roteiro editável (só LLM, já útil sem gerar vídeo)
 2. Imagens-chave por cena (storyboard)
 3. Animação, narração e montagem
 4. Edição das partes, música, transições, referências por cena

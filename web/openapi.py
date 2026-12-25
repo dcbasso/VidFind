@@ -250,6 +250,19 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         "parameters": [{"name": "edit_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
                         "responses": {"200": {"description": "Edição"}, "404": {"description": "Não encontrada"}}},
             },
+            "/api/create/elements": {
+                "get": {"summary": "Elementos reutilizáveis (pessoa, animal, veículo, objeto, ambiente, outro)", "responses": {"200": {"description": "OK"}, "403": {"description": "Criação não liberada para o perfil"}}},
+                "post": {"summary": "Cria um elemento: name, kind, data", "responses": {"200": {"description": "OK"}, "403": {"description": "Criação não liberada para o perfil"}}},
+            },
+            "/api/create/projects": {
+                "get": {"summary": "Projetos de criação (enredo, elementos, cenas)", "responses": {"200": {"description": "OK"}, "403": {"description": "Criação não liberada para o perfil"}}},
+                "post": {"summary": "Cria um projeto: name, data", "responses": {"200": {"description": "OK"}, "403": {"description": "Criação não liberada para o perfil"}}},
+            },
+            "/api/create/projects/{project_id}/script": {
+                "post": {"summary": "A IA escreve o roteiro em cenas (count, instruction, model_id, replace_approved)",
+                         "parameters": [{"name": "project_id", "in": "path", "required": True, "schema": {"type": "integer"}}],
+                         "responses": {"200": {"description": "OK"}, "403": {"description": "Criação não liberada para o perfil"}}},
+            },
             "/api/upscaling": {
                 "get": {"summary": "Motores de upscaling e o estado de cada um neste servidor (ready, disabled_admin, needs_gpu, low_vram, coming_soon)",
                         "responses": {"200": {"description": "engines, default, auto, heights, hardware"}}},

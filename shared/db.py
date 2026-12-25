@@ -332,6 +332,39 @@ CREATE TABLE IF NOT EXISTS ai_recipe_shares (
     PRIMARY KEY (recipe_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_ai_recipe_shares_user ON ai_recipe_shares(user_id);
+CREATE TABLE IF NOT EXISTS create_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL CHECK(type IN ('element','project')),
+    kind TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_create_items_owner ON create_items(owner_id, type);
+
+CREATE TABLE IF NOT EXISTS create_versions (
+    item_id INTEGER NOT NULL REFERENCES create_items(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (item_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS create_shares (
+    item_id INTEGER NOT NULL REFERENCES create_items(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    access TEXT NOT NULL DEFAULT 'use' CHECK(access IN ('use','edit')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (item_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_create_shares_user ON create_shares(user_id);
+
 CREATE TABLE IF NOT EXISTS ai_edit_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2570,3 +2603,198 @@ def video_indexing_started(video_id: int, db_path: str | None = None) -> bool:
             "AND (s.step_type LIKE 'subtitle:%' OR s.step_type LIKE 'scenes:%') LIMIT 1", (video_id,)).fetchone() is not None
     finally:
         conn.close()
+
+
+# ── Criação: elementos e projetos ────────────────────────────────────────────
+# Mesmo modelo de acesso das receitas: dono, ou compartilhado com 'use' / 'edit'.
+
+def _create_dict(row, access: str = "owner") -> dict:
+    return {"id": row["id"], "type": row["type"], "kind": row["kind"], "name": row["name"],
+            "data": json.loads(row["data"]), "version": row["version"], "access": access,
+            "owner_id": row["owner_id"], "updated_at": row["updated_at"]}
+
+
+def _create_access(conn, item_id: int, user_id: int, item_type: str):
+    row = conn.execute("SELECT * FROM create_items WHERE id = ? AND type = ?", (item_id, item_type)).fetchone()
+    if not row:
+        return None, None
+    if row["owner_id"] == user_id:
+        return row, "owner"
+    sh = conn.execute("SELECT access FROM create_shares WHERE item_id = ? AND user_id = ?",
+                      (item_id, user_id)).fetchone()
+    return (row, sh["access"]) if sh else (None, None)
+
+
+def _create_snapshot(conn, item_id: int, version: int, name: str, data: dict, note: str, user_id: int) -> None:
+    conn.execute("INSERT INTO create_versions (item_id, version, name, data, note, created_by, created_at) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (item_id, version, name, json.dumps(data, ensure_ascii=False), note, user_id, utc_now()))
+
+
+def add_create_item(owner_id: int, item_type: str, kind: str, name: str, data: dict, note: str = "",
+                    db_path: str | None = None) -> dict:
+    conn = get_db(db_path)
+    try:
+        now = utc_now()
+        cur = conn.execute(
+            "INSERT INTO create_items (owner_id, type, kind, name, data, version, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+            (owner_id, item_type, kind, name, json.dumps(data, ensure_ascii=False), now, now))
+        _create_snapshot(conn, cur.lastrowid, 1, name, data, note, owner_id)
+        return _create_dict(conn.execute("SELECT * FROM create_items WHERE id = ?", (cur.lastrowid,)).fetchone())
+    finally:
+        conn.close()
+
+
+def get_create_item(item_id: int, user_id: int, item_type: str, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row, access = _create_access(conn, item_id, user_id, item_type)
+        return _create_dict(row, access) if row else None
+    finally:
+        conn.close()
+
+
+def list_create_items(user_id: int, item_type: str, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT i.*, s.access AS _access, u.name AS owner_name FROM create_items i "
+            "LEFT JOIN create_shares s ON s.item_id = i.id AND s.user_id = ? "
+            "LEFT JOIN users u ON u.id = i.owner_id "
+            "WHERE i.type = ? AND (i.owner_id = ? OR s.user_id IS NOT NULL) ORDER BY i.name COLLATE NOCASE",
+            (user_id, item_type, user_id)).fetchall()
+        out = []
+        for r in rows:
+            mine = r["owner_id"] == user_id
+            d = _create_dict(r, "owner" if mine else r["_access"])
+            if not mine:
+                d["owner_name"] = r["owner_name"]
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+def get_create_elements_by_ids(ids: list[int], db_path: str | None = None) -> list[dict]:
+    """Elementos já anexados a um projeto (o acesso foi conferido ao anexar). Mantém a ordem pedida."""
+    if not ids:
+        return []
+    conn = get_db(db_path)
+    try:
+        marks = ",".join("?" * len(ids))
+        rows = conn.execute(f"SELECT * FROM create_items WHERE type = 'element' AND id IN ({marks})", ids).fetchall()
+        found = {r["id"]: _create_dict(r, "use") for r in rows}
+        return [found[i] for i in ids if i in found]
+    finally:
+        conn.close()
+
+
+def update_create_item(item_id: int, user_id: int, item_type: str, name: str | None = None,
+                       data: dict | None = None, note: str = "", db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row, access = _create_access(conn, item_id, user_id, item_type)
+            if not row or access not in ("owner", "edit"):
+                conn.execute("ROLLBACK")
+                return None
+            new_name = name if name is not None else row["name"]
+            new_data = data if data is not None else json.loads(row["data"])
+            if (new_name, new_data) != (row["name"], json.loads(row["data"])):
+                version = row["version"] + 1
+                conn.execute("UPDATE create_items SET name = ?, data = ?, version = ?, updated_at = ? WHERE id = ?",
+                             (new_name, json.dumps(new_data, ensure_ascii=False), version, utc_now(), item_id))
+                _create_snapshot(conn, item_id, version, new_name, new_data, note, user_id)
+            out = _create_dict(conn.execute("SELECT * FROM create_items WHERE id = ?", (item_id,)).fetchone(), access)
+            conn.execute("COMMIT")
+            return out
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+
+
+def delete_create_item(item_id: int, owner_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return conn.execute("DELETE FROM create_items WHERE id = ? AND owner_id = ?",
+                            (item_id, owner_id)).rowcount > 0
+    finally:
+        conn.close()
+
+
+def projects_using_element(element_id: int, db_path: str | None = None) -> int:
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute("SELECT data FROM create_items WHERE type = 'project'").fetchall()
+        return sum(element_id in json.loads(r["data"]).get("element_ids", []) for r in rows)
+    finally:
+        conn.close()
+
+
+def list_create_versions(item_id: int, user_id: int, item_type: str, db_path: str | None = None) -> list[dict] | None:
+    conn = get_db(db_path)
+    try:
+        row, _ = _create_access(conn, item_id, user_id, item_type)
+        if not row:
+            return None
+        rows = conn.execute(
+            "SELECT v.version, v.name, v.note, v.created_at, u.name AS author FROM create_versions v "
+            "LEFT JOIN users u ON u.id = v.created_by WHERE v.item_id = ? ORDER BY v.version DESC",
+            (item_id,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_create_version(item_id: int, version: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        r = conn.execute("SELECT name, data FROM create_versions WHERE item_id = ? AND version = ?",
+                         (item_id, version)).fetchone()
+        return {"name": r["name"], "data": json.loads(r["data"])} if r else None
+    finally:
+        conn.close()
+
+
+def get_create_shares(item_id: int, user_id: int, item_type: str, db_path: str | None = None) -> list[dict] | None:
+    """Só o dono vê com quem compartilhou."""
+    conn = get_db(db_path)
+    try:
+        _, access = _create_access(conn, item_id, user_id, item_type)
+        if access != "owner":
+            return None
+        rows = conn.execute("SELECT s.user_id, s.access, u.name, u.email FROM create_shares s "
+                            "JOIN users u ON u.id = s.user_id WHERE s.item_id = ? ORDER BY u.name", (item_id,)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def set_create_shares(item_id: int, user_id: int, item_type: str, shares: list[dict],
+                      db_path: str | None = None) -> list[dict] | None:
+    conn = get_db(db_path)
+    try:
+        _, access = _create_access(conn, item_id, user_id, item_type)
+        if access != "owner":
+            return None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM create_shares WHERE item_id = ?", (item_id,))
+            for sh in shares:
+                uid, level = sh.get("user_id"), sh.get("access")
+                if not isinstance(uid, int) or uid == user_id or level not in ("use", "edit"):
+                    continue
+                if conn.execute("SELECT 1 FROM users WHERE id = ? AND active = 1", (uid,)).fetchone():
+                    conn.execute("INSERT OR REPLACE INTO create_shares (item_id, user_id, access, created_at) "
+                                 "VALUES (?, ?, ?, ?)", (item_id, uid, level, utc_now()))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+    return get_create_shares(item_id, user_id, item_type, db_path)

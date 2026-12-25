@@ -14,6 +14,7 @@ COPY web/ai_routes.py .
 COPY web/ask_routes.py .
 COPY web/skill_routes.py .
 COPY web/recipe_routes.py .
+COPY web/create_routes.py .
 COPY web/edit_routes.py .
 COPY web/download_routes.py .
 COPY web/delete_routes.py .

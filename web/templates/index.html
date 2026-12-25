@@ -479,6 +479,7 @@
         <button class="nav-item" data-tab="videos"></button>
         <button class="nav-item" data-tab="perguntar"></button>
         <button class="nav-item" data-tab="receitas"></button>
+        <button class="nav-item" data-tab="criar"></button>
         <button class="nav-item" data-tab="downloader"></button>
       </div>
       <a class="nav-link" href="/admin#collections" data-i18n="coll.title">Coleções</a>
@@ -754,7 +755,7 @@
   let allVideos = [];
   let videosLoaded = false;
   const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "", downloader: "" };
-  const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader"]; // abas com tela própria
+  const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader", "criar"]; // abas com tela própria
   const TEXT_TABS = ["geral", "legendas", "cenas"];
   const SEARCH_LABELS = {
     geral: ["filter.searchAll", "filter.searchAllPh"],
@@ -819,6 +820,7 @@
     { id: "perguntar", labelKey: "nav.ask", icon: "chat" },
     { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
     { id: "downloader", labelKey: "nav.downloader", icon: "download" },
+    { id: "criar", labelKey: "nav.create", icon: "scene" },   // página própria: /create
   ];
 
   // ── Recent searches ─────────────────────────────────────────────────────────
@@ -847,7 +849,9 @@
   }
   document.getElementById("nav-list").addEventListener("click", (e) => {
     const b = e.target.closest(".nav-item");
-    if (b) setTab(b.dataset.tab);
+    if (!b) return;
+    if (b.dataset.tab === "criar") window.location.href = "/create";
+    else setTab(b.dataset.tab);
   });
 
   // ── Folder select ───────────────────────────────────────────────────────────

@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="nocturne">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="cr.pageTitle">VidFind — Criar</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/i18n.js"></script>
+  <script src="/static/jobs.js"></script>
+  <style>
+    .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+    .item { cursor: pointer; text-align: left; color: inherit; font: inherit; }
+    .item b { display: block; margin-bottom: 4px; }
+    .editor { max-width: 860px; }
+    .editor textarea.input, .scene textarea.input { width: 100%; min-height: 72px; resize: vertical; font: inherit; }
+    .field .input, .field .select { width: 100%; }
+    .scene { margin-top: 12px; }
+    .scene.approved { border-color: var(--color-accent); }
+    .checks { display: flex; flex-wrap: wrap; gap: 10px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+    .actions .input, .actions .select { width: auto; }
+    .actions .grow { flex: 1; min-width: 200px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <a href="/" class="brand">
+      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
+      <span id="brand-title">VidFind</span>
+    </a>
+    <div class="topbar-right">
+      <select id="ui-lang" class="select" style="width:auto"></select>
+      <a href="/" class="btn" data-i18n="common.archive"></a>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="page-title" data-i18n="cr.title"></div>
+    <p class="muted" data-i18n="cr.intro"></p>
+    <div id="msg" class="alert hidden" role="status"></div>
+    <div id="access"></div>
+    <div class="tabs" id="tabs">
+      <button class="tab-btn active" data-group="projects" data-i18n="cr.projects"></button>
+      <button class="tab-btn" data-group="elements" data-i18n="cr.elements"></button>
+    </div>
+    <div id="view"></div>
+  </div>
+
+  <script>
+    const savedTheme = localStorage.getItem("vf-theme");
+    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const SCENE_HINTS = ["scene_type", "shot", "angle", "movement"];
+    const LONG = ["notes", "personality", "details", "outfit", "fixed_objects", "damage"];
+
+    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false;
+
+    function msg(text, bad) {
+      const b = $("msg");
+      b.textContent = text; b.className = "alert " + (bad ? "alert-err" : "alert-ok");
+      if (text) b.scrollIntoView({ block: "nearest" });
+    }
+    const clearMsg = () => { $("msg").className = "alert hidden"; };
+    function errText(d) {
+      const key = "cr.err." + d.error;
+      const text = t(key, { n: d.projects });
+      return text === key ? t("cr.err.generic") + " (" + d.error + (d.reason ? ": " + d.reason : "") + ")" : text;
+    }
+    async function api(url, method = "GET", body) {
+      const r = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+      if (r.status === 401) { window.location.href = "/login?next=/create"; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(errText(d));
+      return d;
+    }
+    async function run(fn) {
+      if (busy) return;
+      busy = true; clearMsg();
+      document.body.style.cursor = "progress";
+      try { await fn(); } catch (e) { msg(e.message, true); }
+      finally { busy = false; document.body.style.cursor = ""; }
+    }
+
+    // ── Lista ────────────────────────────────────────────────────────────────
+    async function load() {
+      items = (await api("/api/create/" + group))[group];
+      elements = group === "elements" ? items : (await api("/api/create/elements")).elements;
+      open = null; dirty = false; panel = "";
+      render();
+    }
+
+    function render() {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
+      if (open) return group === "elements" ? renderElement() : renderProject();
+      const cards = items.map((i) => `
+        <button class="card item" data-id="${i.id}">
+          <b>${esc(i.name)}</b>
+          <span class="muted">${esc(i.type === "element" ? t("cr.kind." + i.kind) : t("cr.output." + i.data.output) + " · " + t("cr.sceneCount", { n: i.data.scenes.length }))}
+          ${i.owner_name ? " · " + esc(i.owner_name) : ""}</span>
+        </button>`).join("");
+      const kinds = Object.keys(meta.kinds).map((k) => `<option value="${k}">${esc(t("cr.kind." + k))}</option>`).join("");
+      $("view").innerHTML = `
+        <p class="muted">${esc(t(group === "elements" ? "cr.elementsHelp" : "cr.projectsHelp"))}</p>
+        <div class="actions">
+          ${group === "elements" ? `<select class="select" id="new-kind">${kinds}</select>` : ""}
+          <button class="btn btn-primary" id="new">${esc(t(group === "elements" ? "cr.newElement" : "cr.newProject"))}</button>
+        </div>
+        ${cards ? `<div class="list">${cards}</div>` : `<p class="muted">${esc(t("cr.empty"))}</p>`}`;
+      $("new").onclick = () => {
+        open = group === "elements"
+          ? { id: null, type: "element", kind: $("new-kind").value, name: "", data: {}, access: "owner" }
+          : { id: null, type: "project", name: "", access: "owner", data: { plot: "", style: "", tone: "", output: "video", format: "16:9", language: "pt-BR", duration: 0, element_ids: [], scenes: [] }, elements: [] };
+        render();
+      };
+      $("view").querySelectorAll(".item").forEach((c) => c.onclick = () => { open = items.find((i) => i.id === Number(c.dataset.id)); clearMsg(); render(); });
+    }
+
+    // ── Partes comuns ────────────────────────────────────────────────────────
+    const canEdit = () => open.access !== "use";
+    const ro = () => (canEdit() ? "" : "disabled");
+    function header(extra) {
+      const note = canEdit() ? "" : `<p class="muted">${esc(t("cr.readOnly"))}</p>`;
+      return `<div class="actions"><button class="btn btn-sm" id="back">${esc(t("cr.back"))}</button>
+        ${canEdit() ? `<button class="btn btn-primary btn-sm" id="save">${esc(t("cr.save"))}</button>` : ""}
+        ${open.id ? `<button class="btn btn-sm" id="dup">${esc(t("cr.duplicate"))}</button>
+          <button class="btn btn-sm" id="versions">${esc(t("cr.versions"))}</button>` : ""}
+        ${open.id && open.access === "owner" ? `<button class="btn btn-sm" id="share">${esc(t("cr.share"))}</button>
+          <button class="btn btn-sm btn-danger" id="del">${esc(t("cr.delete"))}</button>` : ""}
+        ${extra || ""}</div>${note}<div id="panel">${panel}</div>`;
+    }
+    const url = (suffix = "") => `/api/create/${group}/${open.id}${suffix}`;
+
+    function bindHeader() {
+      $("back").onclick = () => { if (!dirty || confirm(t("cr.confirmLeave"))) run(load); };
+      const on = (id, fn) => { if ($(id)) $(id).onclick = () => run(fn); };
+      on("save", async () => { await save(); msg(t("cr.saved")); });
+      on("dup", async () => { open = (await api(url("/duplicate"), "POST", {})).item; dirty = false; panel = ""; render(); msg(t("cr.duplicated")); });
+      on("del", async () => {
+        if (!confirm(t("cr.confirmDelete", { name: open.name }))) return;
+        await api(url(), "DELETE"); await load();
+      });
+      on("versions", async () => {
+        const { versions } = await api(url("/versions"));
+        panel = `<div class="card"><table class="table">${versions.map((v) => `<tr><td>v${v.version}</td><td>${esc(v.author)}</td>
+          <td>${esc(new Date(v.created_at).toLocaleString(VFI18N.locale()))}</td><td class="muted">${esc(v.note)}</td>
+          <td>${canEdit() && v.version !== open.version ? `<button class="btn btn-sm restore" data-v="${v.version}">${esc(t("cr.restore"))}</button>` : ""}</td></tr>`).join("")}</table></div>`;
+        render();
+        $("view").querySelectorAll(".restore").forEach((b) => b.onclick = () => run(async () => {
+          open = (await api(url("/restore/" + b.dataset.v), "POST", {})).item; dirty = false; panel = ""; render(); msg(t("cr.restored"));
+        }));
+      });
+      on("share", async () => {
+        const [{ people }, { shares }] = [await api("/api/create/people"), await api(url("/shares"))];
+        const level = Object.fromEntries(shares.map((s) => [s.user_id, s.access]));
+        panel = `<div class="card"><p class="muted">${esc(t("cr.shareHelp"))}</p>${people.map((p) => `
+          <div class="actions"><span class="grow">${esc(p.name)} <span class="muted">${esc(p.email)}</span></span>
+          <select class="select sh" data-id="${p.id}">
+            ${["", "use", "edit"].map((a) => `<option value="${a}" ${(level[p.id] || "") === a ? "selected" : ""}>${esc(t("cr.access." + (a || "none")))}</option>`).join("")}
+          </select></div>`).join("") || `<p class="muted">${esc(t("cr.noPeople"))}</p>`}
+          <button class="btn btn-primary btn-sm" id="share-save">${esc(t("cr.saveShare"))}</button></div>`;
+        render();
+        $("share-save").onclick = () => run(async () => {
+          const list = [...$("view").querySelectorAll(".sh")].filter((s) => s.value).map((s) => ({ user_id: Number(s.dataset.id), access: s.value }));
+          await api(url("/shares"), "PUT", { shares: list }); msg(t("cr.sharedOk", { n: list.length }));
+        });
+      });
+      $("view").addEventListener("input", markDirty);
+    }
+    function markDirty(e) { if (e.target.closest("[data-f]")) dirty = true; }
+
+    // Lê os campos da tela para `open` (chamado antes de qualquer redesenho).
+    function collect() {
+      if (!open || !$("f-name")) return;
+      open.name = $("f-name").value;
+      if (open.type === "element") {
+        $("view").querySelectorAll("[data-f]").forEach((el) => { if (el.dataset.f !== "name") open.data[el.dataset.f] = el.value; });
+        return;
+      }
+      const d = open.data;
+      ["plot", "style", "tone", "output", "format", "language"].forEach((k) => { d[k] = $("f-" + k).value; });
+      d.duration = Number($("f-duration").value) || 0;
+      d.element_ids = [...$("view").querySelectorAll(".el:checked")].map((c) => Number(c.value));
+      d.scenes = [...$("view").querySelectorAll(".scene")].map((box) => {
+        const get = (k) => box.querySelector(`[data-s="${k}"]`).value;
+        const scene = { id: box.dataset.id || null, seconds: Number(get("seconds")) || 5,
+          approved: box.querySelector('[data-s="approved"]').checked,
+          elements: [...box.querySelectorAll(".sel:checked")].map((c) => Number(c.value)).filter((i) => d.element_ids.includes(i)),
+          dialogue: get("dialogue").split("\n").filter((l) => l.trim()).map((l) => {
+            const m = l.match(/^([^:]{1,60}):\s*(.*)$/);
+            return m ? { speaker: m[1].trim(), text: m[2] } : { speaker: "", text: l.trim() };
+          }) };
+        ["title", "action", ...SCENE_HINTS].forEach((k) => { scene[k] = get(k); });
+        return scene;
+      });
+    }
+
+    async function save() {
+      collect();
+      const body = { name: open.name, data: open.data };
+      if (open.id) body.version = open.version;
+      else if (open.type === "element") body.kind = open.kind;
+      open = (await api(open.id ? url() : "/api/create/" + group, open.id ? "PATCH" : "POST", body)).item;
+      dirty = false; panel = "";
+      render();
+    }
+
+    // ── Elemento ─────────────────────────────────────────────────────────────
+    function field(id, label, value, long) {
+      const attrs = `id="f-${id}" data-f="${id}" ${ro()}`;
+      return `<div class="field"><label for="f-${id}">${esc(label)}</label>${long
+        ? `<textarea class="input" ${attrs} maxlength="${id === "plot" ? 12000 : 2000}">${esc(value)}</textarea>`
+        : `<input class="input" ${attrs} maxlength="${id === "name" ? 120 : 2000}" value="${esc(value)}">`}</div>`;
+    }
+
+    function renderElement() {
+      $("view").innerHTML = `<div class="editor">${header()}
+        <div class="card"><div class="section-title">${esc(t("cr.kind." + open.kind))}</div>
+        <p class="muted">${esc(t("cr.sheetHelp"))}</p>
+        ${field("name", t("common.name"), open.name)}
+        ${meta.kinds[open.kind].map((k) => field(k, t("cr.f." + k), open.data[k] || "", LONG.includes(k))).join("")}
+        </div></div>`;
+      bindHeader();
+    }
+
+    // ── Projeto ──────────────────────────────────────────────────────────────
+    function select(id, label, values, current, prefix) {
+      return `<div class="field"><label for="f-${id}">${esc(label)}</label><select class="select" id="f-${id}" data-f="${id}" ${ro()}>
+        ${values.map((v) => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(prefix ? t(prefix + v) : v)}</option>`).join("")}</select></div>`;
+    }
+
+    // elementos marcáveis: os meus + os que o projeto já tinha (podem ser de quem compartilhou)
+    function choices() {
+      const byId = new Map(elements.map((e) => [e.id, e]));
+      (open.elements || []).forEach((e) => { if (!byId.has(e.id)) byId.set(e.id, e); });
+      return [...byId.values()];
+    }
+
+    function sceneCard(s, n, attached) {
+      const checks = attached.map((e) => `<label><input type="checkbox" class="sel" data-f="x" value="${e.id}" ${s.elements.includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)}</label>`).join("");
+      const inp = (k, v, list) => `<div class="field"><label>${esc(t("cr.s." + k))}</label><input class="input" data-s="${k}" data-f="x" ${list ? `list="dl-${k}"` : ""} value="${esc(v)}" ${ro()}></div>`;
+      return `<div class="card scene ${s.approved ? "approved" : ""}" data-id="${esc(s.id || "")}">
+        <div class="section-title">${esc(t("cr.scene", { n }))}</div>
+        ${inp("title", s.title)}
+        <div class="field"><label>${esc(t("cr.s.action"))}</label><textarea class="input" data-s="action" data-f="x" ${ro()}>${esc(s.action)}</textarea></div>
+        ${attached.length ? `<div class="field"><label>${esc(t("cr.s.elements"))}</label><div class="checks">${checks}</div></div>` : ""}
+        ${s.elements.length > 1 ? `<p class="muted">⚠ ${esc(t("cr.multiWarn"))}</p>` : ""}
+        <div class="grid-2">${SCENE_HINTS.map((k) => inp(k, s[k], true)).join("")}</div>
+        <div class="field"><label>${esc(t("cr.s.dialogue"))}</label><textarea class="input" data-s="dialogue" data-f="x" ${ro()}>${esc(s.dialogue.map((l) => (l.speaker ? l.speaker + ": " : "") + l.text).join("\n"))}</textarea></div>
+        <div class="actions">
+          <label>${esc(t("cr.s.seconds"))} <input class="input" type="number" min="1" max="120" data-s="seconds" data-f="x" value="${s.seconds}" style="width:80px" ${ro()}></label>
+          <label><input type="checkbox" data-s="approved" data-f="x" ${s.approved ? "checked" : ""} ${ro()}> ${esc(t("cr.approved"))}</label>
+          ${canEdit() ? `<input class="input grow ask" maxlength="2000" placeholder="${esc(t("cr.rewritePh"))}">
+          <button class="btn btn-sm rewrite">${esc(t("cr.rewrite"))}</button>
+          <button class="btn btn-sm up" title="${esc(t("cr.up"))}" aria-label="${esc(t("cr.up"))}">↑</button>
+          <button class="btn btn-sm down" title="${esc(t("cr.down"))}" aria-label="${esc(t("cr.down"))}">↓</button>
+          <button class="btn btn-sm btn-danger remove">${esc(t("cr.remove"))}</button>` : ""}
+        </div></div>`;
+    }
+
+    function renderProject() {
+      const d = open.data;
+      const all = choices();
+      const attached = d.element_ids.map((i) => all.find((e) => e.id === i)).filter(Boolean);
+      const lists = SCENE_HINTS.map((k) => `<datalist id="dl-${k}">${t("cr.hints." + k).split("|").map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`).join("");
+      const gen = canEdit() ? `<div class="card" style="margin-top:12px"><div class="section-title">${esc(t("cr.generateTitle"))}</div>
+          ${meta.models.length ? `<p class="muted">${esc(t("cr.generateHelp"))}</p><div class="actions">
+          <label>${esc(t("cr.count"))} <input class="input" type="number" id="g-count" min="1" max="${meta.max_generate}" value="6" style="width:80px"></label>
+          <select class="select" id="g-model">${meta.models.map((m) => `<option value="${m.id}">${esc(m.label)}</option>`).join("")}</select>
+          <input class="input grow" id="g-ask" maxlength="2000" placeholder="${esc(t("cr.generatePh"))}">
+          <button class="btn btn-primary" id="g-run">${esc(t("cr.generate"))}</button></div>`
+          : `<p class="muted">${esc(t("cr.err.no_model"))}</p>`}</div>` : "";
+      $("view").innerHTML = `<div class="editor">${header()}${lists}
+        <div class="card">
+          ${field("name", t("common.name"), open.name)}
+          ${field("plot", t("cr.plot"), d.plot, true)}
+          <div class="grid-2">
+            ${select("output", t("cr.outputLabel"), meta.outputs, d.output, "cr.output.")}
+            ${select("format", t("cr.format"), meta.formats, d.format)}
+            ${select("language", t("cr.language"), meta.languages, d.language)}
+            <div class="field"><label for="f-duration">${esc(t("cr.duration"))}</label><input class="input" type="number" min="0" max="3600" id="f-duration" data-f="duration" value="${d.duration || ""}" ${ro()}></div>
+            ${field("style", t("cr.style"), d.style)}
+            ${field("tone", t("cr.tone"), d.tone)}
+          </div>
+          <div class="field"><label>${esc(t("cr.projectElements"))}</label>
+            <div class="checks">${all.map((e) => `<label><input type="checkbox" class="el" data-f="x" value="${e.id}" ${d.element_ids.includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)} <span class="muted">${esc(t("cr.kind." + e.kind))}</span></label>`).join("")
+              || `<span class="muted">${esc(t("cr.noElements"))}</span>`}</div></div>
+        </div>
+        ${gen}
+        ${d.scenes.map((s, i) => sceneCard(s, i + 1, attached)).join("")}
+        ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}
+      </div>`;
+      bindHeader();
+
+      // mexer na lista de elementos ou nas cenas redesenha, sem perder o que foi digitado
+      const redraw = () => { collect(); dirty = true; render(); };
+      $("view").querySelectorAll(".el, .sel").forEach((c) => c.onchange = redraw);
+      if ($("add-scene")) $("add-scene").onclick = () => {
+        collect();
+        d.scenes.push({ id: null, title: "", action: "", scene_type: "", shot: "", angle: "", movement: "", seconds: 5, elements: [], dialogue: [], approved: false });
+        dirty = true; render();
+      };
+      $("view").querySelectorAll(".scene[data-id]").forEach((box, i) => {
+        const move = (to) => { collect(); const [s] = open.data.scenes.splice(i, 1); if (to !== null) open.data.scenes.splice(to, 0, s); dirty = true; render(); };
+        const click = (cls, fn) => { const b = box.querySelector(cls); if (b) b.onclick = fn; };
+        click(".up", () => move(Math.max(0, i - 1)));
+        click(".down", () => move(Math.min(d.scenes.length - 1, i + 1)));
+        click(".remove", () => { if (confirm(t("cr.confirmRemoveScene"))) move(null); });
+        click(".rewrite", () => run(async () => {
+          const ask = box.querySelector(".ask").value;
+          const model = $("g-model") ? Number($("g-model").value) : undefined;
+          await save();                       // o modelo parte do que está na tela
+          const sid = open.data.scenes[i].id;
+          msg(t("cr.writing"));
+          open = (await api(url(`/scenes/${sid}/rewrite`), "POST", { instruction: ask, model_id: model })).item;
+          render(); msg(t("cr.rewritten"));
+        }));
+      });
+      if ($("g-run")) $("g-run").onclick = () => run(async () => {
+        const count = Number($("g-count").value), ask = $("g-ask").value, model = Number($("g-model").value);
+        collect();
+        if (!open.data.plot.trim()) throw new Error(t("cr.err.plot_required"));
+        const approved = open.data.scenes.some((s) => s.approved);
+        if (open.data.scenes.length && !confirm(t(approved ? "cr.confirmReplaceApproved" : "cr.confirmReplace"))) return;
+        await save();
+        msg(t("cr.writing"));
+        open = (await api(url("/script"), "POST", { count, instruction: ask, model_id: model, replace_approved: approved })).item;
+        render(); msg(t("cr.written"));
+      });
+    }
+
+    // ── Acesso dos editores (admin) ──────────────────────────────────────────
+    function renderAccess() {
+      if (!meta) return;
+      if (meta.is_admin) {
+        $("access").innerHTML = `<div class="card" style="margin-bottom:12px"><label><input type="checkbox" id="acc" ${meta.editors_enabled ? "checked" : ""}> ${esc(t("cr.allowEditors"))}</label>
+          <p class="muted">${esc(t("cr.allowEditorsHelp"))}</p></div>`;
+        $("acc").onchange = (e) => run(async () => {
+          meta.editors_enabled = (await api("/api/create/access", "PATCH", { editors_enabled: e.target.checked })).editors_enabled;
+          msg(t("cr.saved"));
+        });
+      }
+      $("tabs").classList.toggle("hidden", !meta.enabled);
+      if (!meta.enabled) $("view").innerHTML = `<div class="card"><p>${esc(t("cr.disabled"))}</p></div>`;
+    }
+
+    function renderStatic() {
+      VFI18N.applyStatic();
+      VFI18N.switcher($("ui-lang"));
+      renderAccess();
+      if (meta && meta.enabled) { collect(); render(); }
+    }
+
+    async function init() {
+      const cfg = await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
+      if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
+      if (cfg.title) $("brand-title").textContent = cfg.title;
+      if (cfg.logo_url) $("brand-logo").src = cfg.logo_url;
+      if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
+      await run(async () => {
+        meta = await api("/api/create/meta");
+        renderAccess();
+        if (meta.enabled) await load();
+      });
+    }
+
+    $("tabs").onclick = (e) => {
+      const b = e.target.closest(".tab-btn");
+      if (!b || (dirty && !confirm(t("cr.confirmLeave")))) return;
+      group = b.dataset.group;
+      run(load);
+    };
+    window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+    VFI18N.init();
+    VFI18N.onChange(renderStatic);
+    renderStatic();
+    init();
+  </script>
+</body>
+</html>
