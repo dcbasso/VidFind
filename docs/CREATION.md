@@ -154,3 +154,30 @@ O resultado aparece em `GET .../images`; baixe com `/api/create/images/<id>/file
 `/api/create/elements` e `/api/create/projects` (CRUD, `duplicate`, `versions`, `restore/<v>`, `shares`),
 `POST /api/create/projects/<id>/script` `{count?, instruction?, model_id?, replace_approved?}` e
 `POST /api/create/projects/<id>/scenes/<sid>/rewrite` `{instruction?, model_id?}`.
+
+## Usar vídeos do acervo
+
+Não precisa de placa nem de serviço extra: usa o ffmpeg do `web` e do `indexer`.
+
+- **Quadro do acervo** (elemento, cena ou capítulo): busque pelo nome do vídeo ou pelo que aparece na
+  cena, pare o player no momento e use o quadro. Ele entra como uma imagem a aprovar, igual a uma foto
+  enviada (até Full HD).
+- **Trecho do acervo** (cena): marque início e fim (0,5 a 60 s). O corte entra na fila; depois de
+  aprovado, entra inteiro na montagem, com o som original (mais baixo quando há narração). As bordas são
+  recortadas ao formato do projeto.
+- **Origem**: cada quadro e trecho guarda o vídeo e o instante, mostrados no cartão com link. O que for
+  gerado a partir deles e o vídeo montado levam a mesma referência. Se o vídeo for apagado, o nome fica.
+  O original nunca é alterado.
+
+## Fila, tempos e tokens
+
+As gerações aparecem no painel **Jobs** e em Admin > Fila de processamento, junto com os jobs do acervo.
+Jobs, etapas, gerações e downloads mostram início, término, tempo total e tokens. Só há tokens onde um
+modelo de texto é chamado (tradução, descrição de cenas, tradução do pedido de imagem); transcrição,
+ffmpeg e geração de imagem não usam tokens (`—`). Roteiro, livro e edição por IA ficam em Admin >
+Medições de IA. O que rodou antes desta versão não tem tokens registrados.
+
+
+## Continuar uma cena
+
+Em uma animação pronta, **Continuar desta cena** cria a cena seguinte com o último quadro dela já aprovado como ponto de partida (`POST /api/create/images/<id>/continue`). A animação fica aprovada, câmera e elementos são copiados e a duração da cena anterior é reduzida à da animação, para o vídeo não congelar na emenda. Escreva o que acontece, toque em **Animar cena**, repita e, no passo Vídeo, **monte** tudo. Cada emenda parte de um quadro já gerado, então em sequências longas a aparência pode se desviar; quando isso acontecer, gere um quadro novo para a cena.

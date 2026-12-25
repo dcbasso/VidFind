@@ -1967,6 +1967,7 @@
         <span class="rcp-badge ${st.key === "ready" ? "shared" : ""}">${t("dl.st." + st.key)}${pct !== null ? ` ${pct}%` : ""}${speed}${many}</span></div>
       <div class="rcp-ro dl-url">${d.site ? escHtml(d.site) + " · " : ""}<a href="${escHtml(d.url)}" target="_blank" rel="noopener noreferrer">${escHtml(d.url)}</a></div>
       ${pct !== null ? `<div class="dl-bar"><i style="width:${pct}%"></i></div>` : ""}
+      <div class="rcp-ro">${escHtml(VFJobs.timing(d, d.status === "running"))}</div>
       ${d.status === "failed" ? `<div>${dlErr(d.error_code)}</div>${d.error_message && d.error_message !== d.error_code ? `<div class="rcp-ro">${escHtml(d.error_message)}</div>` : ""}` : ""}
       <div class="rcp-actions">
         ${d.videos.map((v) => `<a class="btn btn-secondary" href="/video?path=${encodeURIComponent(v.play_path)}">${icon("play")}${d.videos.length > 1 ? escHtml(v.name) : t("dl.open")}</a>`).join("")}

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from flask import jsonify, Blueprint, request, send_file
 
-from shared import ai, cut_suggest, edits, recipes, rag, skills, upscaling
+from shared import ai, ai_metrics, cut_suggest, edits, recipes, rag, skills, upscaling
 from shared.collections_registry import key_of
 from shared.media import probe_video, sanitize_rel_folder
 from shared.db import (
@@ -66,12 +66,12 @@ def _view(p: dict) -> dict:
     return p
 
 
-def _plan_with_model(provider, model_name, messages, duration):
+def _plan_with_model(provider, model_name, messages, duration, chat=None):
     """Pede o plano; uma única segunda tentativa devolvendo o motivo da recusa. Levanta EditError.
     Devolve (plano, {"messages", "response"}) exatamente como foram trocados."""
     error = ""
     for attempt in range(2):
-        resp = ai.chat(provider, model_name, messages, temperature=0.1)
+        resp = (chat or ai.chat)(provider, model_name, messages, temperature=0.1)
         try:
             text = ai.message_text(resp)
             plan = edits.validate_plan(edits.extract_json(text), duration)
@@ -189,12 +189,17 @@ def edits_plan():
     messages = edits.planner_messages(recipes.to_prompt(recipe) if recipe else "", instruction,
                                       video["name"], duration, transcript)
     busy = full["provider_kind"] == "local" and count_running_jobs() > 0
+    meter = ai_metrics.Meter("edit_plan", me["id"], model["id"], full["model"], queue_busy=busy)
+    status = "error"
     try:
-        plan, prompt = _plan_with_model(provider, full["model"], messages, duration)
+        plan, prompt = _plan_with_model(provider, full["model"], messages, duration, meter.wrap(ai.chat))
+        status = "ok"
     except edits.EditError as e:
         return jsonify({"error": "plan_rejected", "reason": str(e)}), 422
     except Exception:
         return jsonify({"error": "model_failed"}), 502
+    finally:
+        meter.finish(status)
     if edits.op_of(plan, "burn_subtitles") and not segs:
         return jsonify({"error": "plan_rejected", "reason": "no_transcript"}), 422
 
@@ -204,11 +209,11 @@ def edits_plan():
     return jsonify({"edit": _view(saved), "queue_busy": busy}), 201
 
 
-def _ask_cuts(provider, model_name, messages, duration, segs, max_seconds):
+def _ask_cuts(provider, model_name, messages, duration, segs, max_seconds, chat=None):
     """Uma chamada por bloco, com uma segunda tentativa. Devolve (candidatos, {"messages", "response"})."""
     error = ""
     for _ in range(2):
-        text = ai.message_text(ai.chat(provider, model_name, messages, temperature=0.2))
+        text = ai.message_text((chat or ai.chat)(provider, model_name, messages, temperature=0.2))
         try:
             return cut_suggest.parse(text, duration, segs, max_seconds), {"messages": messages, "response": text}
         except edits.EditError as e:
@@ -250,17 +255,22 @@ def edits_suggest():
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
     per_block = max(1, -(-count // len(blocks)))
     groups, rejected = [], ""
+    meter = ai_metrics.Meter("cut_suggest", me["id"], model["id"], full["model"],
+                             queue_busy=full["provider_kind"] == "local" and count_running_jobs() > 0)
+    chat = meter.wrap(ai.chat)
     for block in blocks:
         msgs = cut_suggest.messages(instruction, video["name"], duration, block, per_block, max_seconds)
         try:
-            found, prompt = _ask_cuts(provider, full["model"], msgs, duration, segs, max_seconds)
+            found, prompt = _ask_cuts(provider, full["model"], msgs, duration, segs, max_seconds, chat)
         except edits.EditError as e:       # um bloco ruim não derruba os outros
             rejected = str(e)
             continue
         except Exception:
+            meter.finish("error")
             return jsonify({"error": "model_failed"}), 502
         groups.append([{**c, "prompt": prompt} for c in found])
 
+    meter.finish("ok" if groups else "error")
     chosen = cut_suggest.pick(groups, count)
     if not chosen:
         return jsonify({"error": "plan_rejected", "reason": rejected or "no_cuts"}), 422

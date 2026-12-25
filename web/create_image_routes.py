@@ -7,6 +7,7 @@ Ver a imagem exige ver o item; gerar, aprovar e apagar exigem poder editá-lo.
 """
 
 import json
+import os
 import random
 import re
 import shutil
@@ -26,7 +27,11 @@ from shared.db import (
     get_create_elements_by_ids,
     get_create_image,
     get_create_item,
+    get_video_by_id,
+    get_video_by_path,
     list_create_images,
+    update_create_item,
+    utc_now,
 )
 from auth import load_current_user
 from create_routes import BASE, TYPES, creator_required
@@ -53,8 +58,35 @@ def _err(code: str, status: int = 400):
 
 def _view(img: dict) -> dict:
     keys = ("id", "item_id", "target", "scene_id", "view", "engine", "instruction", "seed", "status", "error",
-            "approved", "seconds", "width", "height", "created_at", "refs")
-    return {k: img[k] for k in keys}
+            "approved", "seconds", "width", "height", "created_at", "refs", "started_at", "finished_at",
+            "prompt_tokens", "completion_tokens")
+    out = {k: img[k] for k in keys}
+    out["source"] = _origin(img)
+    out["sources"] = []
+    if img["target"] == "video" and img["prompt"].startswith("{"):
+        out["sources"] = [_origin(s) for s in json.loads(img["prompt"]).get("sources", [])]
+    return out
+
+
+def _origin(img: dict) -> dict | None:
+    """De que vídeo do acervo isto saiu. O nome fica mesmo que o vídeo seja apagado (`path` vira None)."""
+    if not img.get("source_name"):
+        return None
+    video_row = get_video_by_id(img["source_video_id"]) if img.get("source_video_id") else None
+    return {"name": img["source_name"], "start": img["source_start"], "end": img["source_end"],
+            "path": video_row["play_path"] if video_row else None}
+
+
+SOURCE_KEYS = ("source_video_id", "source_name", "source_start", "source_end")
+
+
+def _inherited(ref_ids: list[int]) -> dict:
+    """O que é gerado a partir de um quadro do acervo leva a mesma origem."""
+    for rid in ref_ids:
+        ref = get_create_image(rid)
+        if ref and ref["source_name"]:
+            return {k: ref[k] for k in SOURCE_KEYS}
+    return {}
 
 
 @bp.get("/api/create/images/engines")
@@ -221,13 +253,17 @@ def video_build(iid: int):
     narration = b.get("narration") is not False
     if narration and any(s["dialogue"] for s in data["scenes"]) and not video.tts_ready():
         return _err("tts_not_installed", 409)
-    scenes, missing = [], []
+    scenes, missing, sources = [], [], []
     for number, scene in enumerate(data["scenes"], 1):
         clip, frame = _approved(iid, "clip", scene["id"]), _approved(iid, "scene", scene["id"])
         if not clip and not frame:
             missing.append(number)
             continue
+        used = clip or frame
+        if used["source_name"]:
+            sources.append({k: used[k] for k in SOURCE_KEYS})
         scenes.append({"clip": clip["id"] if clip else None, "image": frame["id"] if frame else None,
+                       "keep_audio": bool(clip) and clip["engine"] == "archive",
                        "seconds": scene["seconds"],
                        "trim": [scene.get("trim_start", 0), scene.get("trim_end", 0)], "lines": [ln["text"] for ln in scene["dialogue"]]})
     if not data["scenes"]:
@@ -243,7 +279,8 @@ def video_build(iid: int):
     if music and not video.music_file(imagegen.folder(iid)):
         return _err("music_missing")
     spec = {"format": data["format"], "language": language, "voice": voice, "narration": narration,
-            "subtitles": b.get("subtitles") is True, "transition": transition, "music": music, "scenes": scenes}
+            "subtitles": b.get("subtitles") is True, "transition": transition, "music": music, "scenes": scenes,
+            "sources": sources}
     width, height = video.SIZES[data["format"]]
     made = add_create_image(iid, me["id"], "video", engine="assemble", prompt=json.dumps(spec, ensure_ascii=False),
                             width=width, height=height)
@@ -323,7 +360,8 @@ def images_generate(group: str, iid: int):
         return _err(str(e))
     if count_pending_images(me["id"]) + len(jobs) > MAX_PENDING:
         return _err("too_many_pending", 429)
-    made = [add_create_image(iid, me["id"], **{**j, "engine": engine, "seed": random.randrange(2**31)}) for j in jobs]
+    made = [add_create_image(iid, me["id"], **{**j, **_inherited(j["refs"]), "engine": engine,
+                                               "seed": random.randrange(2**31)}) for j in jobs]
     return jsonify({"images": [_view(i) for i in made]}), 202
 
 
@@ -351,6 +389,63 @@ def images_upload(group: str, iid: int):
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{img['id']}.{ext}").write_bytes(data)
     finish_create_image(img["id"], file=f"{img['id']}.{ext}")
+    return jsonify({"images": [_view(get_create_image(img["id"]))]}), 201
+
+
+@bp.post(BASE + "/<int:iid>/images/from-video")
+@creator_required("write")
+def images_from_video(group: str, iid: int):
+    """Quadro (`time`) ou trecho (`start`, `end`) de um vídeo do acervo, escolhido pela pessoa.
+    O quadro sai na hora; o trecho entra na fila."""
+    me = load_current_user()
+    item, err = _editable(group, iid)
+    if err:
+        return err
+    b = request.get_json(silent=True) or {}
+    target, scene_id = b.get("target"), ""
+    if item["type"] == "element":
+        if target != "candidate":
+            return _err("target_invalid")
+    else:
+        if target not in ("scene", "clip"):
+            return _err("target_invalid")
+        scene_id = str(b.get("scene_id") or "")
+        chapters = (item["data"].get("book") or {}).get("chapters", []) if target == "scene" else []
+        known = {s["id"] for s in item["data"]["scenes"]} | {c["id"] for c in chapters}
+        if scene_id not in known and not (target == "scene" and scene_id == "cover"):
+            return _err("scene_not_found")
+    source = get_video_by_path(str(b.get("video_path") or ""))
+    if not source:
+        return _err("video_not_found", 404)
+    src = next((p for p in (source.get("raw_path"), source.get("play_path")) if p and os.path.isfile(p)), None)
+    if not src:
+        return _err("video_not_found", 404)
+    duration = float(source.get("duration") or 0)
+    try:
+        start = float(b.get("start" if target == "clip" else "time"))
+        end = float(b.get("end")) if target == "clip" else None
+    except (TypeError, ValueError):
+        return _err("time_invalid")
+    if not 0 <= start <= duration + 1 or (end is not None and not 0.5 <= end - start <= video.MAX_CLIP):
+        return _err("time_invalid")
+    origin = {"source_video_id": source["id"], "source_name": source["name"],
+              "source_start": round(start, 3), "source_end": round(end, 3) if end is not None else None}
+    if target == "clip":
+        if count_pending_images(me["id"]) >= MAX_PENDING:
+            return _err("too_many_pending", 429)
+        width, height = video.SIZES[item["data"]["format"]]
+        made = add_create_image(iid, me["id"], "clip", engine="archive", scene_id=scene_id, width=width,
+                                height=height, **origin)
+        return jsonify({"images": [_view(made)]}), 202
+    img = add_create_image(iid, me["id"], target, engine="archive", scene_id=scene_id, status="running",
+                           started_at=utc_now(), **origin)
+    name = f"{img['id']}.png"
+    try:
+        video.grab_frame(src, start, imagegen.folder(iid) / name)
+    except (video.VideoError, OSError):
+        finish_create_image(img["id"], error="frame_failed")
+        return _err("frame_failed", 422)
+    finish_create_image(img["id"], file=name)
     return jsonify({"images": [_view(get_create_image(img["id"]))]}), 201
 
 
@@ -394,6 +489,54 @@ def images_approve(image_id: int):
         return _err("not_ready", 409)
     approve_create_image(image_id, (request.get_json(silent=True) or {}).get("approved") is not False)
     return jsonify({"image": _view(get_create_image(image_id))})
+
+
+@bp.post("/api/create/images/<int:image_id>/continue")
+@creator_required("write")
+def images_continue(image_id: int):
+    """Cena seguinte a uma animação: o último quadro dela vira o quadro aprovado da nova cena."""
+    me = load_current_user()
+    img, err = _image(image_id, True)
+    if err:
+        return err
+    if img["target"] != "clip" or img["status"] != "done":
+        return _err("not_ready", 409)
+    item = get_create_item(img["item_id"], me["id"], "project")
+    scenes = item["data"]["scenes"]
+    at = next((i for i, s in enumerate(scenes) if s["id"] == img["scene_id"]), None)
+    if at is None:
+        return _err("scene_not_found")
+    if len(scenes) >= creation.MAX_SCENES:
+        return _err("too_many_scenes")
+    previous = scenes[at]
+    src = imagegen.folder(item["id"]) / img["file"]
+    frame = imagegen.folder(item["id"]) / f"continue-{image_id}-{random.randrange(2**31)}.png"
+    try:
+        video.last_frame(str(src), frame, previous.get("trim_end", 0))
+        length = video._duration(src)
+    except (video.VideoError, OSError):
+        return _err("frame_failed", 422)
+    # mesma câmera e elementos; o que acontece a seguir quem escreve é a pessoa
+    new = {**previous, "id": None, "action": "", "dialogue": [], "seconds": 5, "approved": False,
+           "trim_start": 0, "trim_end": 0}
+    # sem isto a cena anterior congelaria no último quadro até completar os segundos dela
+    previous["seconds"] = min(previous["seconds"], max(1, int(length)))
+    try:
+        data = creation.clean_project_data({**item["data"], "scenes": [*scenes[:at + 1], new, *scenes[at + 1:]]},
+                                           item["data"])
+    except creation.CreationError as e:
+        frame.unlink(missing_ok=True)
+        return _err(str(e))
+    item = update_create_item(item["id"], me["id"], "project", data=data)
+    scene_id = item["data"]["scenes"][at + 1]["id"]
+    approve_create_image(image_id, True)        # quem continua daqui escolheu esta animação
+    made = add_create_image(item["id"], me["id"], "scene", engine="upload", scene_id=scene_id, status="running",
+                            **{k: img[k] for k in SOURCE_KEYS if img.get(k) is not None})
+    name = f"{made['id']}.png"
+    frame.replace(frame.with_name(name))
+    finish_create_image(made["id"], file=name)
+    approve_create_image(made["id"], True)
+    return jsonify({"item": item, "scene_id": scene_id}), 201
 
 
 @bp.delete("/api/create/images/<int:image_id>")

@@ -28,6 +28,32 @@
       padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer; }
     .vfj-err { color: var(--color-err, #f87171); font-size: 12px; overflow-wrap: anywhere; }`;
 
+  // início, término, total e tokens: o mesmo texto para job, etapa, geração e download
+  const when = (iso) => iso ? new Date(iso).toLocaleString(VFI18N.locale()) : "—";
+  function took(from, to) {
+    const s = Math.max(0, Math.round((to - Date.parse(from)) / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    return (h ? h + " h " : "") + (h || m ? m + " min " : "") + (s % 60) + " s";
+  }
+  function timing(x, running) {
+    const end = x.finished_at ? Date.parse(x.finished_at) : running ? Date.now() : null;
+    const i = x.prompt_tokens || 0, o = x.completion_tokens || 0;
+    return t("jobs.timing", { start: when(x.started_at), end: when(x.finished_at),
+      total: x.started_at && end ? took(x.started_at, end) : "—",
+      tokens: i || o ? t("jobs.tokens", { i, o }) : "—" });
+  }
+  // o job soma os tokens das etapas
+  function jobTiming(j) {
+    const sum = (k) => (j.steps || []).reduce((a, s) => a + (s[k] || 0), 0);
+    return timing({ ...j, prompt_tokens: sum("prompt_tokens"), completion_tokens: sum("completion_tokens") }, j.status === "running");
+  }
+  const createLabel = (c) => t("jobs.create." + (c.engine === "archive" ? (c.target === "clip" ? "archive" : "frame") : c.target));
+  const rank = (s) => s === "running" ? 0 : s === "queued" ? 1 : 2;
+  // jobs e gerações da área Criar numa lista só: o que está em andamento primeiro, depois o mais novo
+  const merge = (list, made) => [...list, ...made.map((c) => ({ ...c, creation: true }))].sort((a, b) =>
+    rank(a.status) - rank(b.status) || String(b.created_at).localeCompare(String(a.created_at)));
+
+  let creations = [];
   let tab, panel, jobs = [], selected = null, extra = null, timer = null;
   const expanded = new Set();
 
@@ -45,6 +71,7 @@
       const data = await getJSON("/api/jobs?limit=30");
       if (data) {
         jobs = data.jobs || [];
+        creations = data.creations || [];
         // job antigo, fora da lista recente: busca só ele
         extra = null;
         if (selected && !jobs.some((j) => j.id === selected)) {
@@ -69,7 +96,8 @@
     const pct = Math.round(j.progress_pct || 0);
     const open = expanded.has(j.id);
     const steps = open ? (j.steps || []).map((s) => `<div class="vfj-row vfj-muted"><span>${esc(VFI18N.stepLabel(s))}</span>
-      <span>${esc(s.status === "failed" ? t("job.stepFailed") : Math.round(s.progress_pct || 0) + "%")}</span></div>`).join("") : "";
+      <span>${esc(s.status === "failed" ? t("job.stepFailed") : Math.round(s.progress_pct || 0) + "%")}</span></div>
+      <div class="vfj-muted">${esc(timing(s, s.status === "running"))}</div>`).join("") : "";
     const name = j.play_path ? `<a href="/video?path=${encodeURIComponent(j.play_path)}">${esc(j.video_name)}</a>` : esc(j.video_name);
     return `<div class="vfj-item${j.id === selected ? " sel" : ""}" data-item="${j.id}">
       <div class="vfj-row"><b>#${j.id}</b><span class="vfj-muted">${esc(t("job.st." + j.status))} · ${pct}%</span></div>
@@ -77,6 +105,7 @@
       ${j.current_step ? `<div class="vfj-muted">${esc(VFI18N.stepLabel({ label: j.current_step }))}</div>` : ""}
       <div class="vfj-bar"><i style="width:${pct}%"></i></div>
       ${j.error_message ? `<div class="vfj-err">${esc(j.error_message)}</div>` : ""}
+      <div class="vfj-muted">${esc(jobTiming(j))}</div>
       ${steps}
       <div class="vfj-row" style="justify-content:flex-start;margin-top:6px">
         <button type="button" class="vfj-btn" data-act="steps" data-id="${j.id}">${esc(t(open ? "jobs.hideSteps" : "jobs.steps"))}</button>${actions(j)}
@@ -84,16 +113,27 @@
     </div>`;
   }
 
+  function creationItem(c) {
+    return `<div class="vfj-item">
+      <div class="vfj-row"><b>${esc(createLabel(c))}</b><span class="vfj-muted">${esc(t("job.st." + c.status))}</span></div>
+      <div><a href="/create" target="_top">${esc(c.item_name)}</a></div>
+      ${c.error ? `<div class="vfj-err">${esc(c.error)}</div>` : ""}
+      <div class="vfj-muted">${esc(timing(c, c.status === "running"))}</div>
+      ${c.status === "queued" ? `<div class="vfj-row" style="justify-content:flex-start;margin-top:6px">
+        <button type="button" class="vfj-btn" data-act="drop" data-id="${c.id}">${esc(t("q.cancel"))}</button></div>` : ""}
+    </div>`;
+  }
+
   function render() {
-    const active = jobs.filter((j) => ACTIVE.includes(j.status)).length;
+    const active = [...jobs, ...creations].filter((j) => ACTIVE.includes(j.status)).length;
     tab.innerHTML = `${esc(t("jobs.tab"))}${active ? ` <b>${active}</b>` : ""}`;
     tab.setAttribute("aria-label", t("jobs.title"));
     if (panel.hidden) return;
-    const list = extra ? [extra, ...jobs] : jobs;
+    const list = merge(extra ? [extra, ...jobs] : jobs, creations);
     const top = panel.scrollTop;
     panel.innerHTML = `<div class="vfj-head"><b>${esc(t("jobs.title"))}</b>
         <button type="button" class="vfj-btn" data-act="close">${esc(t("jobs.close"))}</button></div>
-      ${list.length ? list.map(item).join("") : `<div class="vfj-muted">${esc(t("q.none"))}</div>`}`;
+      ${list.length ? list.map((x) => x.creation ? creationItem(x) : item(x)).join("") : `<div class="vfj-muted">${esc(t("q.none"))}</div>`}`;
     panel.scrollTop = top;
   }
 
@@ -119,7 +159,8 @@
     if (name === "close") return show(false);
     if (name === "steps") { expanded.has(id) ? expanded.delete(id) : expanded.add(id); return render(); }
     if (name === "cancel" && !confirm(t("jobs.confirmCancel", { id }))) return;
-    const r = await fetch(`/api/jobs/${id}/${name}`, { method: "POST" }).catch(() => null);
+    const r = await (name === "drop" ? fetch(`/api/create/images/${id}`, { method: "DELETE" })
+      : fetch(`/api/jobs/${id}/${name}`, { method: "POST" })).catch(() => null);
     if (!r || !r.ok) alert(t("q.updateError"));
     refresh();
   }
@@ -154,6 +195,6 @@
     refresh();
   }
 
-  window.VFJobs = { open, link, message };
+  window.VFJobs = { open, link, message, timing, jobTiming, merge, createLabel };
   document.addEventListener("DOMContentLoaded", start);
 })();

@@ -154,10 +154,14 @@ def scene_prompt(project: dict, scene: dict, references: list[dict], others: lis
     return " ".join(parts)
 
 
+last_usage = (0, 0)      # tokens (entrada, saída) da última tradução; o worker grava no pedido
+
+
 def translate(prompt: str) -> str:
     """Os modelos de imagem entendem bem melhor em inglês ("Fusca" vira outro carro). Falhou, usa o original."""
     base = (os.environ.get("OLLAMA_URL") or "http://ollama:11434").rstrip("/")
     model = os.environ.get("OLLAMA_TRANSLATE_MODEL") or "qwen2.5:7b"
+    global last_usage
     system = ("You translate prompts for an image generator into English. Keep every detail and the sentence order. "
               "Keep people's and pets' names. Replace local nicknames of products by their international model names "
               "(for example, the Brazilian car 'Fusca' is the Volkswagen Beetle). "
@@ -166,7 +170,9 @@ def translate(prompt: str) -> str:
         r = requests.post(f"{base}/api/generate", timeout=180, json={
             "model": model, "system": system, "prompt": prompt, "stream": False, "options": {"temperature": 0}})
         r.raise_for_status()
-        out = r.json().get("response", "").strip()
+        body = r.json()
+        last_usage = (int(body.get("prompt_eval_count") or 0), int(body.get("eval_count") or 0))
+        out = body.get("response", "").strip()
     except (requests.RequestException, ValueError):
         return prompt
     return out if 0 < len(out) < 3 * len(prompt) + 200 else prompt

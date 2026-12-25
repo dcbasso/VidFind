@@ -56,6 +56,7 @@ from shared.db import (
     list_catalog_videos,
     create_job,
     get_job_detail,
+    list_create_activity,
     list_jobs,
     get_latest_job_for_video_path,
     control_job,
@@ -1448,7 +1449,12 @@ def jobs_collection():
     if request.method == "GET":
         status = request.args.get("status", "").strip() or None
         limit = int(request.args.get("limit", 100))
-        return jsonify({"jobs": list_jobs(status=status, limit=limit)})
+        keys = ("id", "item_id", "item_type", "item_name", "target", "engine", "error", "created_at",
+                "started_at", "finished_at", "prompt_tokens", "completion_tokens")
+        creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
+                     for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]
+        return jsonify({"jobs": list_jobs(status=status, limit=limit),
+                        "creations": [c for c in creations if not status or c["status"] == status]})
 
     me = load_current_user()
     if "write" not in (me.get("scopes") or []) and "admin" not in (me.get("scopes") or []):

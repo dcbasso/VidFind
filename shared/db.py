@@ -539,6 +539,19 @@ def init_db(db_path: str | None = None) -> None:
         for table, name in (("ai_edit_plans", "promoted_video_id"), ("videos", "source_video_id")):
             if name not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER REFERENCES videos(id) ON DELETE SET NULL")
+        # tempos e tokens de todo processo; origem no acervo do que a área Criar tira de um vídeo
+        for table, columns in (
+            ("job_steps", ("prompt_tokens INTEGER", "completion_tokens INTEGER")),
+            ("downloads", ("started_at TEXT", "finished_at TEXT")),
+            ("create_images", ("started_at TEXT", "finished_at TEXT", "prompt_tokens INTEGER",
+                               "completion_tokens INTEGER",
+                               "source_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL",
+                               "source_name TEXT NOT NULL DEFAULT ''", "source_start REAL", "source_end REAL")),
+        ):
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+            for column in columns:
+                if column.split()[0] not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -2459,9 +2472,9 @@ def claim_next_download(db_path: str | None = None) -> dict | None:
     conn = get_db(db_path)
     try:
         row = conn.execute(
-            "UPDATE downloads SET status = 'running', progress_pct = 0, updated_at = ? WHERE id = "
-            "(SELECT id FROM downloads WHERE status = 'queued' ORDER BY id LIMIT 1) RETURNING *",
-            (utc_now(),)).fetchone()
+            "UPDATE downloads SET status = 'running', progress_pct = 0, started_at = ?, finished_at = NULL, "
+            "updated_at = ? WHERE id = (SELECT id FROM downloads WHERE status = 'queued' ORDER BY id LIMIT 1) "
+            "RETURNING *", (utc_now(), utc_now())).fetchone()
         return _download_dict(conn, row) if row else None
     finally:
         conn.close()
@@ -2497,9 +2510,10 @@ def finish_download(download_id: int, status: str, video_ids: list[int] | None =
     try:
         return conn.execute(
             "UPDATE downloads SET status = ?, video_ids = ?, error_code = ?, error_message = ?, speed_bps = NULL, "
-            "progress_pct = CASE WHEN ? = 'completed' THEN 100 ELSE progress_pct END, updated_at = ? "
+            "progress_pct = CASE WHEN ? = 'completed' THEN 100 ELSE progress_pct END, finished_at = ?, updated_at = ? "
             "WHERE id = ? AND status = 'running'",
-            (status, json.dumps(video_ids or []), error_code, error_message, status, utc_now(), download_id)).rowcount > 0
+            (status, json.dumps(video_ids or []), error_code, error_message, status, utc_now(), utc_now(),
+             download_id)).rowcount > 0
     finally:
         conn.close()
 
@@ -2508,9 +2522,9 @@ def cancel_download(download_id: int, user_id: int, db_path: str | None = None) 
     conn = get_db(db_path)
     try:
         return conn.execute(
-            "UPDATE downloads SET status = 'canceled', speed_bps = NULL, updated_at = ? "
+            "UPDATE downloads SET status = 'canceled', speed_bps = NULL, finished_at = ?, updated_at = ? "
             "WHERE id = ? AND user_id = ? AND status IN ('queued','running')",
-            (utc_now(), download_id, user_id)).rowcount > 0
+            (utc_now(), utc_now(), download_id, user_id)).rowcount > 0
     finally:
         conn.close()
 
@@ -2952,7 +2966,8 @@ def claim_create_image(db_path: str | None = None) -> dict | None:
         conn.execute("BEGIN IMMEDIATE")
         r = conn.execute("SELECT * FROM create_images WHERE status = 'queued' ORDER BY id LIMIT 1").fetchone()
         if r:
-            conn.execute("UPDATE create_images SET status = 'running' WHERE id = ?", (r["id"],))
+            conn.execute("UPDATE create_images SET status = 'running', started_at = ?, finished_at = NULL "
+                         "WHERE id = ?", (utc_now(), r["id"]))
         conn.execute("COMMIT")
         return _image_dict(r) if r else None
     finally:
@@ -2965,8 +2980,45 @@ def finish_create_image(image_id: int, file: str = "", error: str = "", seconds:
     try:
         # `prompt`: o texto realmente enviado ao modelo (traduzido), para repetir o resultado
         conn.execute("UPDATE create_images SET status = ?, file = ?, error = ?, seconds = ?, "
-                     "prompt = COALESCE(?, prompt) WHERE id = ?",
-                     ("failed" if error else "done", file, error[:500], seconds, prompt, image_id))
+                     "prompt = COALESCE(?, prompt), finished_at = ? WHERE id = ?",
+                     ("failed" if error else "done", file, error[:500], seconds, prompt, utc_now(), image_id))
+    finally:
+        conn.close()
+
+
+def add_create_image_tokens(image_id: int, prompt: int, completion: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE create_images SET prompt_tokens = COALESCE(prompt_tokens, 0) + ?, "
+                     "completion_tokens = COALESCE(completion_tokens, 0) + ? WHERE id = ?",
+                     (prompt, completion, image_id))
+    finally:
+        conn.close()
+
+
+def add_step_tokens(step_id: int, prompt: int, completion: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE job_steps SET prompt_tokens = COALESCE(prompt_tokens, 0) + ?, "
+                     "completion_tokens = COALESCE(completion_tokens, 0) + ? WHERE id = ?",
+                     (prompt, completion, step_id))
+    finally:
+        conn.close()
+
+
+def list_create_activity(user_id: int, limit: int = 30, db_path: str | None = None) -> list[dict]:
+    """Gerações da área Criar para a fila: dos itens da pessoa e dos compartilhados com ela
+    (envios de arquivo não são processo)."""
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT g.*, i.name AS item_name, i.type AS item_type FROM create_images g "
+            "JOIN create_items i ON i.id = g.item_id "
+            "WHERE g.engine != 'upload' AND (i.owner_id = ? OR EXISTS "
+            "(SELECT 1 FROM create_shares s WHERE s.item_id = i.id AND s.user_id = ?)) "
+            "ORDER BY CASE g.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, g.id DESC LIMIT ?",
+            (user_id, user_id, max(1, min(limit, 200)))).fetchall()
+        return [_image_dict(r) for r in rows]
     finally:
         conn.close()
 

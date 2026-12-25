@@ -103,10 +103,56 @@ def _timestamp(seconds: float) -> str:
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
 
 
+MAX_CLIP = 60          # segundos de um trecho tirado do acervo
+FRAME_WIDTH = 1920
+
+
+def grab_frame(src: str, seconds: float, out: Path) -> None:
+    """Um quadro do vídeo, na resolução original (até Full HD), em PNG."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _ffmpeg(["-ss", f"{seconds:.3f}", "-i", str(src), "-frames:v", "1", "-vf",
+             f"scale=trunc(iw*sar/2)*2:ih,scale='min({FRAME_WIDTH},iw)':-2,setsar=1", str(out.resolve())], out.parent)
+    if not out.is_file():
+        raise VideoError("ffmpeg_failed: sem quadro neste instante")
+
+
+def last_frame(src: str, out: Path, end: float = 0) -> None:
+    """O último quadro de uma animação (ou o do ponto `end`, se ela foi cortada): de onde a próxima parte."""
+    if end and end < _duration(src):
+        return grab_frame(src, max(end - 1 / FPS, 0), out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # cada quadro do último segundo sobrescreve o anterior: sobra o último
+    _ffmpeg(["-sseof", "-1", "-i", str(Path(src).resolve()), "-update", "1", str(out.resolve())], out.parent)
+    if not out.is_file():
+        raise VideoError("ffmpeg_failed: sem quadro neste instante")
+
+
+def cut_clip(src: str, start: float, end: float, out: Path) -> None:
+    """Copia o trecho (com o áudio) para um MP4 que toca no navegador. O original não muda."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _ffmpeg(["-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
+             "-vf", "scale=trunc(iw*sar/2)*2:ih,scale='min(1920,iw)':-2,setsar=1,format=yuv420p",
+             "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-c:a", "aac", "-b:a", "192k",
+             "-movflags", "+faststart", str(out.resolve())], out.parent)
+
+
+def _has_audio(path) -> bool:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of",
+                        "csv=p=0", str(path)], capture_output=True, text=True, timeout=60)
+    return bool(r.stdout.strip())
+
+
 def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: dict) -> float:
-    """Gera `work/seg<index>.mp4`. `scene`: image|clip (caminho), seconds, lines [str]."""
+    """Gera `work/seg<index>.mp4`. `scene`: image|clip (caminho), seconds, lines [str], keep_audio
+    (trecho do acervo: dura o que o trecho dura e mantém o som, mais baixo sob a narração)."""
     width, height = size
     seconds, audio, narration = float(scene["seconds"]), None, " ".join(scene["lines"]).strip()
+    original = bool(scene.get("keep_audio") and scene.get("clip"))
+    cut_start, cut_end = scene.get("trim") or (0, 0)
+    if original:
+        length = _duration(scene["clip"])
+        cut_start = min(cut_start, max(length - 0.5, 0))
+        seconds = (min(cut_end, length) if cut_end > cut_start else length) - cut_start
     if narration and spec["narration"]:
         audio = work / f"voice{index}.wav"
         seconds = max(seconds, speak(narration, spec["voice"], spec["language"], audio) + 0.6)
@@ -136,7 +182,13 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
     if spec.get("transition") == "fade":        # depois das legendas, para elas sumirem junto
         video += f",fade=t=in:st=0:d={FADE},fade=t=out:st={max(seconds - FADE, 0):.3f}:d={FADE}"
     sound = ["-i", str(audio)] if audio else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-    _ffmpeg([*source, *sound, "-filter_complex", f"[0:v]{video},format=yuv420p[v];[1:a]apad[a]",
+    mix = "[1:a]apad[a]"
+    if original and _has_audio(scene["clip"]):
+        trim = f"atrim=start={cut_start:.3f}" + (f":end={cut_end:.3f}" if cut_end > cut_start else "")
+        own = f"[0:a]{trim},asetpts=PTS-STARTPTS,aresample=48000"
+        mix = (f"{own},volume={MUSIC_VOLUME}[o];[1:a]aresample=48000[n];"
+               "[o][n]amix=inputs=2:duration=longest:normalize=0,apad[a]") if audio else f"{own},apad[a]"
+    _ffmpeg([*source, *sound, "-filter_complex", f"[0:v]{video},format=yuv420p[v];{mix}",
              "-map", "[v]", "-map", "[a]", "-t", f"{seconds:.3f}", "-r", str(FPS), "-c:v", "libx264", "-crf", "20",
              "-preset", "medium", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", f"seg{index}.mp4"],
             work)
