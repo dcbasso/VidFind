@@ -14,7 +14,23 @@ Tela **Criar** (menu lateral, `/create`). O planejamento completo está em `.tod
    em texto até acertar, aprovação, folha de referência com vários ângulos e um quadro por cena usando as
    imagens aprovadas (até 3 por cena).
 
-Ebook e vídeo ainda **não** são gerados.
+5. **Ebook** (saída "ebook" ou "vídeo e ebook"): a IA monta o sumário e escreve um capítulo por vez,
+   levando o resumo dos anteriores; você edita e aprova. Capa e uma ilustração por capítulo usam as imagens
+   aprovadas dos elementos. Exporta em **PDF** (A5), **EPUB** e **HTML** (arquivo único).
+
+Vídeo e audiolivro ainda **não** são gerados.
+
+## Ebook
+
+- O admin libera, no topo da tela, se editores geram ebooks e quais formatos existem.
+- Entram no arquivo os capítulos que têm texto e só as ilustrações **aprovadas**. A última página avisa que
+  o conteúdo foi criado com IA e quais modelos de imagem foram usados.
+- A escrita usa o modelo de chat escolhido. Testado com `qwen2.5:7b`: serve como rascunho, mas revise
+  (erros de concordância e detalhes inventados aparecem).
+- As fontes do PDF cobrem português, inglês e espanhol; outros alfabetos não saem no PDF (use EPUB/HTML).
+- API: `POST /api/create/projects/<id>/book/outline` `{count?, instruction?, model_id?, replace?}`,
+  `.../book/chapters/<cid>/write` `{words?, instruction?, model_id?}`,
+  `GET .../book/export/{pdf,epub,html}`; liberação em `GET/PATCH /api/create/ebook`.
 
 ## Geração de imagens
 

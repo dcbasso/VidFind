@@ -413,15 +413,15 @@ SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não e
 
 Reaproveita elementos, referências, enredo e aprovação; não precisa dos modelos de vídeo.
 
-- [ ] O projeto escolhe a saída: vídeo, ebook ou os dois (mesmo enredo e mesmos personagens)
-- [ ] Capítulos e páginas escritos pela LLM em partes, editáveis e aprovados um a um
-- [ ] Ilustrações a partir das folhas de referência, com refazer por página; capa
-- [ ] Manter resumo do enredo e das fichas entre capítulos, para o texto não se contradizer
-- [ ] Modelos de página (infantil ilustrado, romance, quadrinhos) e exportação em EPUB e PDF
+- [x] O projeto escolhe a saída: vídeo, ebook ou os dois (mesmo enredo e mesmos personagens)
+- [x] Capítulos e páginas escritos pela LLM em partes, editáveis e aprovados um a um
+- [x] Ilustrações a partir das folhas de referência, com refazer por página; capa
+- [x] Manter resumo do enredo e das fichas entre capítulos, para o texto não se contradizer
+- [~] Modelos de página (ilustrado e romance feitos; falta quadrinhos) e exportação em EPUB, PDF e HTML
 - [ ] Depois: audiolivro (TTS com a voz de cada personagem)
 - [ ] Formatos: PDF, EPUB, HTML, audiolivro (M4B/MP3); avaliar DOCX, CBZ (quadrinhos) e EPUB com
       narração sincronizada
-- [ ] Admin libera a geração de ebooks por perfil de usuário (e quais formatos); formato ou recurso
+- [x] Admin libera a geração de ebooks por perfil de usuário (e quais formatos); formato ou recurso
       indisponível aparece desativado com o motivo
 - Entrega sugerida: logo após a fase 2 (storyboard), antes da animação
 

@@ -1,0 +1,226 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""Ebook (fase 3): sumário e capítulos escritos por IA, liberação de formatos e exportação.
+
+Quem pode: quem usa a área Criar e, se for editor, só com `ebook_editors` ligado pelo admin.
+Escrever exige editar o projeto; exportar exige vê-lo.
+"""
+
+import io
+import re
+from functools import wraps
+
+from flask import Blueprint, jsonify, request, send_file
+
+from shared import ai, ai_metrics, creation, ebook, imagegen
+from shared.db import (
+    count_running_jobs,
+    get_ai_model,
+    get_create_elements_by_ids,
+    get_create_item,
+    get_setting,
+    list_create_images,
+    set_setting,
+    update_create_item,
+    utc_now,
+)
+from auth import admin_required, load_current_user
+from create_routes import _model, creator_required
+
+bp = Blueprint("create_book", __name__)
+
+PROJECT = "/api/create/projects/<int:iid>/book"
+
+
+def settings() -> dict:
+    formats = get_setting("ebook_formats", ",".join(ebook.FORMATS)).split(",")
+    return {"editors": get_setting("ebook_editors", "1") == "1",
+            "formats": [f for f in ebook.FORMATS if f in formats]}
+
+
+def book_required(scope: str):
+    def decorator(fn):
+        @creator_required(scope)
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            if load_current_user()["role"] != "admin" and not settings()["editors"]:
+                return jsonify({"error": "ebook_disabled"}), 403
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+@bp.get("/api/create/ebook")
+@creator_required("read")
+def ebook_meta():
+    s = settings()
+    me = load_current_user()
+    return jsonify({**s, "all_formats": ebook.FORMATS, "templates": creation.TEMPLATES,
+                    "enabled": me["role"] == "admin" or s["editors"]})
+
+
+@bp.patch("/api/create/ebook")
+@admin_required
+def ebook_settings():
+    b = request.get_json(silent=True) or {}
+    if "editors" in b:
+        if not isinstance(b["editors"], bool):
+            return jsonify({"error": "editors_invalid"}), 400
+        set_setting("ebook_editors", "1" if b["editors"] else "0")
+    if "formats" in b:
+        if not isinstance(b["formats"], list) or any(f not in ebook.FORMATS for f in b["formats"]):
+            return jsonify({"error": "formats_invalid"}), 400
+        set_setting("ebook_formats", ",".join(b["formats"]))
+    return jsonify(settings())
+
+
+def _project(iid: int, write: bool):
+    item = get_create_item(iid, load_current_user()["id"], "project")
+    if not item:
+        return None, (jsonify({"error": "not_found"}), 404)
+    if write and item["access"] not in ("owner", "edit"):
+        return None, (jsonify({"error": "forbidden"}), 403)
+    # projetos gravados antes do ebook não têm `book`
+    item["data"] = creation.clean_project_data({}, item["data"])
+    return item, None
+
+
+def _number(body: dict, key: str, default: int, low: int, high: int) -> int:
+    try:
+        return min(high, max(low, int(body.get(key) or default)))
+    except (TypeError, ValueError):
+        raise creation.CreationError(f"{key}_invalid")
+
+
+def _ask(kind: str, model: dict, messages: list[dict], parse):
+    """Chama o modelo com uma segunda tentativa. Devolve (resultado, None) ou (None, erro)."""
+    me = load_current_user()
+    full = get_ai_model(model["id"])
+    provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
+    meter = ai_metrics.Meter(kind, me["id"], model["id"], full["model"],
+                             queue_busy=full["provider_kind"] == "local" and count_running_jobs() > 0)
+    chat = meter.wrap(ai.chat)
+    reason = ""
+    for _ in range(2):
+        try:
+            text = ai.message_text(chat(provider, full["model"], messages, temperature=0.7))
+        except Exception:
+            meter.finish("error")
+            return None, (jsonify({"error": "model_failed"}), 502)
+        try:
+            result = parse(text)
+            meter.finish()
+            return result, None
+        except creation.CreationError as e:
+            reason = str(e)
+            messages = messages + [{"role": "assistant", "content": text[:2000]},
+                                   {"role": "user", "content": f"Resposta recusada ({reason}). Siga o formato pedido."}]
+    meter.finish("error")
+    return None, (jsonify({"error": "script_rejected", "reason": reason}), 422)
+
+
+def _save(project: dict, book: dict, note: str):
+    """Grava só se ninguém mexeu no projeto enquanto o modelo escrevia."""
+    me = load_current_user()
+    now = get_create_item(project["id"], me["id"], "project")
+    if not now:
+        return jsonify({"error": "not_found"}), 404
+    if now["version"] != project["version"]:
+        return jsonify({"error": "version_conflict", "version": now["version"]}), 409
+    data = creation.clean_project_data({"book": book}, now["data"])
+    item = update_create_item(project["id"], me["id"], "project", data=data, note=note)
+    from create_routes import _view
+    return jsonify({"item": _view(item)})
+
+
+def _context(iid: int):
+    project, err = _project(iid, True)
+    if err:
+        return None, None, None, err
+    if not project["data"]["plot"]:
+        return None, None, None, (jsonify({"error": "plot_required"}), 400)
+    model = _model(load_current_user(), (request.get_json(silent=True) or {}).get("model_id"))
+    if not model:
+        return None, None, None, (jsonify({"error": "no_model"}), 400)
+    return project, model, get_create_elements_by_ids(project["data"]["element_ids"]), None
+
+
+@bp.post(PROJECT + "/outline")
+@book_required("write")
+def outline(iid: int):
+    b = request.get_json(silent=True) or {}
+    project, model, elements, err = _context(iid)
+    if err:
+        return err
+    book = project["data"]["book"]
+    if any(c["text"] for c in book["chapters"]) and b.get("replace") is not True:
+        return jsonify({"error": "has_chapters"}), 409
+    count = _number(b, "count", 5, 1, creation.MAX_CHAPTERS)
+    messages = ebook.outline_messages(project, elements, count, str(b.get("instruction") or "")[:creation.MAX_FIELD])
+    chapters, err = _ask("book_outline", model, messages, lambda t: ebook.parse_outline(t, elements, count))
+    return err or _save(project, {**book, "chapters": chapters}, "sumário gerado por IA")
+
+
+@bp.post(PROJECT + "/chapters/<cid>/write")
+@book_required("write")
+def write_chapter(iid: int, cid: str):
+    b = request.get_json(silent=True) or {}
+    project, model, elements, err = _context(iid)
+    if err:
+        return err
+    book = project["data"]["book"]
+    index = next((i for i, c in enumerate(book["chapters"]) if c["id"] == cid), None)
+    if index is None:
+        return jsonify({"error": "not_found"}), 404
+    words = _number(b, "words", 300, 80, 1500)
+    messages = ebook.chapter_messages(project, elements, index, words,
+                                      str(b.get("instruction") or "").strip()[:creation.MAX_FIELD])
+    result, err = _ask("book_chapter", model, messages, ebook.parse_chapter)
+    if err:
+        return err
+    text, summary = result
+    chapters = list(book["chapters"])
+    # o resumo do que de fato foi escrito alimenta os capítulos seguintes
+    chapters[index] = {**chapters[index], "text": text, "summary": summary or chapters[index]["summary"],
+                       "approved": False}
+    return _save(project, {**book, "chapters": chapters}, f"capítulo {index + 1} escrito por IA")
+
+
+def _assemble(project: dict) -> dict:
+    """Livro pronto para exportar: só entram ilustrações aprovadas."""
+    d = project["data"]
+    approved = {i["scene_id"]: i for i in list_create_images(project["id"])
+                if i["target"] == "scene" and i["approved"] and i["status"] == "done"}
+    used_engines = set()
+
+    def image(key: str) -> bytes | None:
+        img = approved.get(key)
+        path = img and imagegen.folder(project["id"]) / img["file"]
+        if not path or not path.is_file():
+            return None
+        if img["engine"] in imagegen.ENGINES:
+            used_engines.add(imagegen.ENGINES[img["engine"]]["label"])
+        return path.read_bytes()
+
+    chapters = [{"title": c["title"], "text": c["text"], "image": image(c["id"])}
+                for c in d["book"]["chapters"] if c["text"]]
+    cover = image("cover")
+    return {"id": project["id"], "title": project["name"], "author": d["book"]["author"], "language": d["language"],
+            "template": d["book"]["template"], "cover": cover, "chapters": chapters,
+            "engines": sorted(used_engines), "modified": utc_now()}
+
+
+@bp.get(PROJECT + "/export/<any(pdf, epub, html):fmt>")
+@book_required("read")
+def export(iid: int, fmt: str):
+    if fmt not in settings()["formats"]:
+        return jsonify({"error": "format_disabled"}), 403
+    project, err = _project(iid, False)
+    if err:
+        return err
+    book = _assemble(project)
+    if not book["chapters"]:
+        return jsonify({"error": "no_chapters"}), 400
+    data = ebook.EXPORTERS[fmt](book)
+    name = re.sub(r"[^\w -]+", "", project["name"]).strip() or f"ebook-{iid}"
+    return send_file(io.BytesIO(data), mimetype=ebook.MIME[fmt], as_attachment=True, download_name=f"{name}.{fmt}")
