@@ -68,11 +68,6 @@
     <p class="muted" data-i18n="cr.intro"></p>
     <div id="msg" class="alert hidden" role="status"></div>
     <div id="access"></div>
-    <div class="tabs" id="tabs">
-      <button class="tab-btn active" data-group="projects" data-i18n="cr.videos"></button>
-      <button class="tab-btn" data-group="images" data-i18n="cr.images"></button>
-      <button class="tab-btn" data-group="elements" data-i18n="cr.elements"></button>
-    </div>
     <div id="view"></div>
   </div>
 
@@ -86,7 +81,7 @@
     const SCENE_HINTS = ["scene_type", "shot", "angle", "movement"];
     const LONG = ["notes", "personality", "details", "outfit", "fixed_objects", "damage"];
 
-    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false, step = "idea";
+    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false, step = "idea", loaded = false;
 
     function msg(text, bad) {
       const b = $("msg");
@@ -120,12 +115,11 @@
         ? (await api("/api/create/projects?kind=images")).projects
         : (await api("/api/create/" + group))[group];
       elements = group === "elements" ? items : (await api("/api/create/elements")).elements;
-      open = null; dirty = false; panel = "";
+      open = null; dirty = false; panel = ""; loaded = true;
       render();
     }
 
     function render() {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
       if (open) return group === "elements" ? renderElement() : group === "images" ? renderGallery() : renderProject();
       const cards = items.map((i) => `
         <button class="card item" data-id="${i.id}">
@@ -480,7 +474,6 @@
       if (!meta) return;
       // a liberação fica no painel Admin; aqui só o caminho até lá
       $("access").innerHTML = meta.is_admin ? `<p class="muted"><a href="/admin#settings" target="_top">${esc(t("cr.settingsLink"))}</a></p>` : "";
-      $("tabs").classList.toggle("hidden", !meta.enabled);
       if (!meta.enabled) $("view").innerHTML = `<div class="card"><p>${esc(t("cr.disabled"))}</p></div>`;
     }
 
@@ -505,12 +498,14 @@
       });
     }
 
-    $("tabs").onclick = (e) => {
-      const b = e.target.closest(".tab-btn");
-      if (!b || (dirty && !confirm(t("cr.confirmLeave")))) return;
-      group = b.dataset.group;
-      run(load);
-    };
+    function setGroup(next) {
+      if (busy && loaded) return false;    // no meio de uma gravação; na primeira carga o load() já usa o grupo novo
+      if (dirty && !confirm(t("cr.confirmLeave"))) return false;
+      group = next;
+      if (meta && meta.enabled) run(load);
+      return true;
+    }
+    window.VFCreate = { setGroup };     // o submenu da tela principal troca de grupo por aqui
     window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
     VFI18N.init();
     VFI18N.onChange(renderStatic);
