@@ -1,6 +1,6 @@
 # Criação de vídeos e ebooks
 
-Tela **Criar** (menu lateral, `/create`). O planejamento completo está em `.todo/FEATURES.md` (seções 6 e 7).
+**Área criativa** (menu lateral, `/create`). Um projeto nasce só com a ideia e segue um fluxo livre: Ideia, Elementos, Cenas, Vídeo e Livro; nada é obrigatório de começo e tudo pode ser ajustado depois. O planejamento completo está em `.todo/FEATURES.md` (seções 6 e 7).
 
 ## O que já funciona (fase 1)
 
@@ -76,7 +76,7 @@ gerados.
   junto dos outros. Uma voz para o livro todo; fala o título, o autor e o título de cada capítulo. A capa aprovada
   vai dentro do arquivo. Roda na fila, na CPU: enquanto narra um livro longo, vídeos e imagens esperam.
   API: `POST .../book/audiobook` `{format?: "m4b"|"mp3", voice?}`.
-- O admin libera, no topo da tela, se editores geram ebooks e quais formatos existem.
+- O admin libera, em **Admin > Configurações Globais**, se editores geram ebooks e quais formatos existem.
 - Entram no arquivo os capítulos que têm texto e só as ilustrações **aprovadas**. A última página avisa que
   o conteúdo foi criado com IA e quais modelos de imagem foram usados.
 - A escrita usa o modelo de chat escolhido. Testado com `qwen2.5:7b`: serve como rascunho, mas revise
@@ -135,7 +135,7 @@ cadastrado dá para criar elementos, projetos e cenas à mão.
 
 ## Quem pode usar
 
-Só administradores, até um deles ligar **Permitir que editores criem vídeos e ebooks** no topo da tela.
+Só administradores, até um deles ligar **Permitir que editores criem vídeos e ebooks** em **Admin > Configurações Globais**.
 Cada pessoa vê apenas o que criou ou o que foi compartilhado com ela (**pode usar**: ver e duplicar;
 **pode editar**: também alterar). Quem recebe um projeto vê os elementos anexados a ele.
 

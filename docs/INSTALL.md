@@ -62,7 +62,7 @@ By hand: set `COMPOSE_PROFILES=upscaling` in `.env` and run `docker compose up -
 git pull && scripts/install.sh
 ```
 
-## Criar vídeos e ebooks
+## Área criativa (vídeos e ebooks)
 
 Cadastros, roteiro, ebook (PDF, EPUB, HTML) e a montagem de vídeo já vêm com o `web` e o `indexer`. São opcionais:
 

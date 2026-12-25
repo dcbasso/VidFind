@@ -1,4 +1,5 @@
 // VidFind — ebook na aba Criar. Usa os globais de create.html (open, api, run, msg, save, t, esc, canEdit, meta).
+// A liberação para editores e os formatos ficam em Admin > Configurações Globais.
 (function () {
   "use strict";
   let cfg = { enabled: false, formats: [], all_formats: [], templates: [] };
@@ -115,19 +116,5 @@
     });
   }
 
-  // liberação (só o admin vê), junto da liberação da área Criar
-  function accessHtml() {
-    return `<p style="margin-top:8px"><label><input type="checkbox" id="eb-editors" ${cfg.editors ? "checked" : ""}> ${esc(t("cr.book.allowEditors"))}</label></p>
-      <div class="actions"><span>${esc(t("cr.book.allowFormats"))}</span> ${cfg.all_formats.map((f) =>
-        `<label><input type="checkbox" class="eb-fmt" value="${f}" ${cfg.formats.includes(f) ? "checked" : ""}> ${f.toUpperCase()}</label>`).join(" ")}</div>`;
-  }
-  function bindAccess() {
-    const patch = (body) => run(async () => { Object.assign(cfg, await api("/api/create/ebook", "PATCH", body)); msg(t("cr.saved")); });
-    const editors = document.getElementById("eb-editors");
-    if (editors) editors.onchange = () => patch({ editors: editors.checked });
-    document.querySelectorAll(".eb-fmt").forEach((c) => c.onchange = () =>
-      patch({ formats: [...document.querySelectorAll(".eb-fmt:checked")].map((x) => x.value) }));
-  }
-
-  window.VFBook = { load, html, collect, bind, accessHtml, bindAccess, blank };
+  window.VFBook = { load, html, collect, bind, blank };
 })();

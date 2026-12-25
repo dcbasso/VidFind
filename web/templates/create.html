@@ -18,6 +18,10 @@
     .editor textarea.input, .scene textarea.input { width: 100%; min-height: 72px; resize: vertical; font: inherit; }
     .field .input, .field .select { width: 100%; }
     .scene { margin-top: 12px; }
+    .steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+    .step.active { border-color: var(--color-accent); color: var(--color-accent); }
+    details.more { margin: 10px 0; }
+    details.more > summary { cursor: pointer; color: var(--color-accent); padding: 4px 0; }
     .scene.approved { border-color: var(--color-accent); }
     .checks { display: flex; flex-wrap: wrap; gap: 10px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
@@ -66,7 +70,7 @@
     const SCENE_HINTS = ["scene_type", "shot", "angle", "movement"];
     const LONG = ["notes", "personality", "details", "outfit", "fixed_objects", "damage"];
 
-    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false;
+    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false, step = "idea";
 
     function msg(text, bad) {
       const b = $("msg");
@@ -120,12 +124,48 @@
         </div>
         ${cards ? `<div class="list">${cards}</div>` : `<p class="muted">${esc(t("cr.empty"))}</p>`}`;
       $("new").onclick = () => {
+        if (group === "projects") return renderQuick();
         open = group === "elements"
           ? { id: null, type: "element", kind: $("new-kind").value, name: "", data: {}, access: "owner" }
-          : { id: null, type: "project", name: "", access: "owner", data: { plot: "", style: "", tone: "", output: "video", format: "16:9", language: "pt-BR", duration: 0, element_ids: [], scenes: [], book: VFBook.blank() }, elements: [] };
+          : null;
         render();
       };
-      $("view").querySelectorAll(".item").forEach((c) => c.onclick = () => { open = items.find((i) => i.id === Number(c.dataset.id)); clearMsg(); render(); });
+      $("view").querySelectorAll(".item").forEach((c) => c.onclick = () => { open = items.find((i) => i.id === Number(c.dataset.id)); step = "idea"; clearMsg(); render(); });
+    }
+
+    // ── Começo rápido ────────────────────────────────────────────────────────
+    // Só a ideia é pedida; o resto nasce com o padrão e é ajustado depois, no fluxo do projeto.
+    function renderQuick() {
+      const lang = { pt: "pt-BR", en: "en", es: "es" }[VFI18N.lang] || "pt-BR";
+      $("view").innerHTML = `<div class="editor"><div class="actions"><button class="btn btn-sm" id="back">${esc(t("cr.back"))}</button></div>
+        <div class="card"><div class="section-title">${esc(t("cr.newProject"))}</div>
+          <div class="field"><label for="q-plot">${esc(t("cr.quick.idea"))}</label>
+            <textarea class="input" id="q-plot" maxlength="12000" placeholder="${esc(t("cr.quick.ideaPh"))}"></textarea></div>
+          <div class="grid-2">
+            <div class="field"><label for="q-output">${esc(t("cr.outputLabel"))}</label><select class="select" id="q-output">
+              ${meta.outputs.map((v) => `<option value="${v}">${esc(t("cr.output." + v))}</option>`).join("")}</select></div>
+            <div class="field"><label for="q-name">${esc(t("cr.quick.name"))}</label><input class="input" id="q-name" maxlength="120"></div>
+          </div>
+          ${meta.models.length ? `<p><label><input type="checkbox" id="q-ai" checked> ${esc(t("cr.quick.ai"))}</label></p>` : ""}
+          <div class="actions"><button class="btn btn-primary" id="q-create">${esc(t("cr.quick.create"))}</button></div>
+          <p class="muted">${esc(t("cr.quick.help"))}</p></div></div>`;
+      $("back").onclick = () => run(load);
+      $("q-create").onclick = () => run(async () => {
+        const plot = $("q-plot").value.trim(), name = $("q-name").value.trim() || plot.split("\n")[0].slice(0, 60).trim();
+        if (!name) throw new Error(t("cr.quick.needIdea"));
+        const output = $("q-output").value, ai = $("q-ai") && $("q-ai").checked && plot;
+        const data = { plot, output, language: lang, style: "", tone: "", format: "16:9", duration: 0, element_ids: [], scenes: [], book: VFBook.blank() };
+        open = { id: null, type: "project", name, access: "owner", data, elements: [] };
+        const created = await api("/api/create/projects", "POST", { name, data });
+        open = created.item; dirty = false; panel = "";
+        step = output === "ebook" ? "book" : "scenes";
+        render();
+        if (!ai) return msg(t("cr.quick.created"));
+        msg(t("cr.writing"));
+        // se a IA falhar, o projeto já existe e dá para pedir de novo no passo
+        open = (await api(url(output === "ebook" ? "/book/outline" : "/script"), "POST", { count: output === "ebook" ? 5 : 6 })).item;
+        render(); msg(t(output === "ebook" ? "cr.book.outlined" : "cr.written"));
+      });
     }
 
     // ── Partes comuns ────────────────────────────────────────────────────────
@@ -263,13 +303,16 @@
         <div class="field"><label>${esc(t("cr.s.action"))}</label><textarea class="input" data-s="action" data-f="x" ${ro()}>${esc(s.action)}</textarea></div>
         ${attached.length ? `<div class="field"><label>${esc(t("cr.s.elements"))}</label><div class="checks">${checks}</div></div>` : ""}
         ${s.elements.length > 1 ? `<p class="muted">⚠ ${esc(t("cr.multiWarn"))}</p>` : ""}
+        <div class="field"><label>${esc(t("cr.s.dialogue"))}</label><textarea class="input" data-s="dialogue" data-f="x" ${ro()}>${esc(s.dialogue.map((l) => (l.speaker ? l.speaker + ": " : "") + l.text).join("\n"))}</textarea></div>
+        <details class="more"><summary>${esc(t("cr.more"))}</summary>
         ${s.elements.length > 3 ? `<div class="field"><label>${esc(t("cr.s.refs"))}</label><div class="checks">${attached.filter((e) => s.elements.includes(e.id)).map((e) => `<label><input type="checkbox" class="ref" data-f="x" value="${e.id}" ${(s.refs || []).includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)}</label>`).join("")}</div><p class="muted">${esc(t("cr.refsHelp"))}</p></div>` : ""}
         <div class="grid-2">${SCENE_HINTS.map((k) => inp(k, s[k], true)).join("")}</div>
-        <div class="field"><label>${esc(t("cr.s.dialogue"))}</label><textarea class="input" data-s="dialogue" data-f="x" ${ro()}>${esc(s.dialogue.map((l) => (l.speaker ? l.speaker + ": " : "") + l.text).join("\n"))}</textarea></div>
         <div class="actions">
           <label>${esc(t("cr.s.seconds"))} <input class="input" type="number" min="1" max="120" data-s="seconds" data-f="x" value="${s.seconds}" style="width:80px" ${ro()}></label>
           <label>${esc(t("cr.s.trimFrom"))} <input class="input" type="number" min="0" max="5" step="0.5" data-s="trim_start" data-f="x" value="${s.trim_start || ""}" style="width:70px" ${ro()}></label>
           <label>${esc(t("cr.s.trimTo"))} <input class="input" type="number" min="0" max="5" step="0.5" data-s="trim_end" data-f="x" value="${s.trim_end || ""}" style="width:70px" ${ro()}></label>
+        </div></details>
+        <div class="actions">
           <label><input type="checkbox" data-s="approved" data-f="x" ${s.approved ? "checked" : ""} ${ro()}> ${esc(t("cr.approved"))}</label>
           ${canEdit() ? `<input class="input grow ask" maxlength="2000" placeholder="${esc(t("cr.rewritePh"))}">
           <button class="btn btn-sm rewrite">${esc(t("cr.rewrite"))}</button>
@@ -292,27 +335,43 @@
           <input class="input grow" id="g-ask" maxlength="2000" placeholder="${esc(t("cr.generatePh"))}">
           <button class="btn btn-primary" id="g-run">${esc(t("cr.generate"))}</button></div>`
           : `<p class="muted">${esc(t("cr.err.no_model"))}</p>`}</div>` : "";
-      $("view").innerHTML = `<div class="editor">${header()}${lists}
-        <div class="card">
+      const video = d.output !== "ebook", book = d.output !== "video";
+      // [passo, já tem conteúdo?]; nenhum é obrigatório nem tem ordem fixa
+      const steps = [["idea", !!d.plot.trim()], ["elements", d.element_ids.length > 0],
+        ...(video ? [["scenes", d.scenes.length > 0], ["video", false]] : []),
+        ...(book ? [["book", !!d.book?.chapters.some((c) => c.text)]] : [])];
+      if (!steps.some(([k]) => k === step)) step = "idea";
+      const pane = (key, html) => `<div class="pane ${step === key ? "" : "hidden"}" data-pane="${key}">${html}</div>`;
+      const idea = `<div class="card">
           ${field("name", t("common.name"), open.name)}
           ${field("plot", t("cr.plot"), d.plot, true)}
-          <div class="grid-2">
-            ${select("output", t("cr.outputLabel"), meta.outputs, d.output, "cr.output.")}
+          ${select("output", t("cr.outputLabel"), meta.outputs, d.output, "cr.output.")}
+          <details class="more"><summary>${esc(t("cr.more"))}</summary><div class="grid-2">
             ${select("format", t("cr.format"), meta.formats, d.format)}
             ${select("language", t("cr.language"), meta.languages, d.language)}
             <div class="field"><label for="f-duration">${esc(t("cr.duration"))}</label><input class="input" type="number" min="0" max="3600" id="f-duration" data-f="duration" value="${d.duration || ""}" ${ro()}></div>
             ${field("style", t("cr.style"), d.style)}
             ${field("tone", t("cr.tone"), d.tone)}
-          </div>
-          <div class="field"><label>${esc(t("cr.projectElements"))}</label>
-            <div class="checks">${all.map((e) => `<label><input type="checkbox" class="el" data-f="x" value="${e.id}" ${d.element_ids.includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)} <span class="muted">${esc(t("cr.kind." + e.kind))}</span></label>`).join("")
-              || `<span class="muted">${esc(t("cr.noElements"))}</span>`}</div></div>
-        </div>
-        ${d.output === "ebook" ? "" : `<div id="scenes">${gen}
+          </div></details></div>`;
+      const cast = `<div class="card"><p class="muted">${esc(t("cr.flow.elementsHelp"))}</p>
+          <div class="checks">${all.map((e) => `<label><input type="checkbox" class="el" data-f="x" value="${e.id}" ${d.element_ids.includes(e.id) ? "checked" : ""} ${ro()}> ${esc(e.name)} <span class="muted">${esc(t("cr.kind." + e.kind))}</span></label>`).join("")
+            || `<span class="muted">${esc(t("cr.flow.noElements"))}</span>`}</div>
+          ${canEdit() ? `<div class="actions"><input class="input grow" id="e-name" maxlength="120" placeholder="${esc(t("cr.flow.elementPh"))}">
+            <select class="select" id="e-kind">${Object.keys(meta.kinds).map((k) => `<option value="${k}">${esc(t("cr.kind." + k))}</option>`).join("")}</select>
+            <button class="btn" id="e-add">${esc(t("cr.flow.addElement"))}</button></div>` : ""}</div>`;
+      const scenes = `<div id="scenes">${gen}
           ${d.scenes.map((s, i) => sceneCard(s, i + 1, attached)).join("")}
-          ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}
-          ${open.id && d.scenes.length ? `<div class="card" style="margin-top:12px" data-images="video"></div>` : ""}</div>`}
-        ${VFBook.html()}
+          ${canEdit() ? `<div class="actions"><button class="btn" id="add-scene">${esc(t("cr.addScene"))}</button></div>` : ""}</div>`;
+      const movie = d.scenes.length && open.id ? `<div class="card" data-images="video"></div>`
+        : `<div class="card"><p class="muted">${esc(t("cr.flow.needScenes"))}</p></div>`;
+      const at = steps.findIndex(([k]) => k === step);
+      const go = (i, label, extra) => (steps[i] ? `<button class="btn ${extra} go" data-step="${steps[i][0]}">${esc(t(label))}: ${esc(t("cr.step." + steps[i][0]))}</button>` : "");
+      $("view").innerHTML = `<div class="editor">${header()}${lists}
+        <div class="steps">${steps.map(([k, done], i) => `<button class="btn btn-sm step go ${k === step ? "active" : ""}" data-step="${k}" ${k === step ? 'aria-current="step"' : ""}>${i + 1}. ${esc(t("cr.step." + k))}${done ? " ✓" : ""}</button>`).join("")}</div>
+        ${pane("idea", idea)}${pane("elements", cast)}
+        ${video ? pane("scenes", scenes) + pane("video", movie) : ""}
+        ${book ? pane("book", VFBook.html()) : ""}
+        <div class="actions">${go(at - 1, "cr.flow.prev", "")}${go(at + 1, "cr.flow.next", "btn-primary")}</div>
       </div>`;
       bindHeader();
       VFBook.bind(render);
@@ -320,6 +379,18 @@
       // mudar a saída mostra ou esconde roteiro e ebook
       $("f-output").onchange = () => { collect(); dirty = true; render(); };
 
+      // trocar de passo: collect() guarda o que foi digitado antes de redesenhar
+      $("view").querySelectorAll(".go").forEach((b) => b.onclick = () => { collect(); step = b.dataset.step; render(); });
+      if ($("e-add")) $("e-add").onclick = () => run(async () => {
+        const name = $("e-name").value.trim();
+        if (!name) throw new Error(t("cr.flow.elementPh"));
+        const kind = $("e-kind").value;
+        collect();
+        const { item } = await api("/api/create/elements", "POST", { name, kind, data: {} });
+        elements.push(item);
+        open.data.element_ids.push(item.id);
+        dirty = true; render();
+      });
       // mexer na lista de elementos ou nas cenas redesenha, sem perder o que foi digitado
       const redraw = () => { collect(); dirty = true; render(); };
       // no máximo 3 imagens por cena
@@ -362,18 +433,11 @@
       });
     }
 
-    // ── Acesso dos editores (admin) ──────────────────────────────────────────
+    // ── Acesso ──────────────────────────────────────────
     function renderAccess() {
       if (!meta) return;
-      if (meta.is_admin) {
-        $("access").innerHTML = `<div class="card" style="margin-bottom:12px"><label><input type="checkbox" id="acc" ${meta.editors_enabled ? "checked" : ""}> ${esc(t("cr.allowEditors"))}</label>
-          <p class="muted">${esc(t("cr.allowEditorsHelp"))}</p>${VFBook.accessHtml()}</div>`;
-        VFBook.bindAccess();
-        $("acc").onchange = (e) => run(async () => {
-          meta.editors_enabled = (await api("/api/create/access", "PATCH", { editors_enabled: e.target.checked })).editors_enabled;
-          msg(t("cr.saved"));
-        });
-      }
+      // a liberação fica no painel Admin; aqui só o caminho até lá
+      $("access").innerHTML = meta.is_admin ? `<p class="muted"><a href="/admin#settings">${esc(t("cr.settingsLink"))}</a></p>` : "";
       $("tabs").classList.toggle("hidden", !meta.enabled);
       if (!meta.enabled) $("view").innerHTML = `<div class="card"><p>${esc(t("cr.disabled"))}</p></div>`;
     }

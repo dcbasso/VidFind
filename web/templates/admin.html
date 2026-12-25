@@ -313,6 +313,16 @@
         </div>
         <button class="btn btn-primary" type="submit" data-i18n="set.save"></button>
       </form>
+      <div id="cr-box" style="max-width:520px;margin-top:24px">
+        <div class="section-title" data-i18n="cr.settingsTitle"></div>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:normal">
+          <input type="checkbox" id="cr-editors"><span data-i18n="cr.allowEditors"></span></label>
+        <p class="muted" data-i18n="cr.allowEditorsHelp"></p>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:normal">
+          <input type="checkbox" id="cr-ebooks"><span data-i18n="cr.book.allowEditors"></span></label>
+        <p style="margin-top:8px" data-i18n="cr.book.allowFormats"></p>
+        <div id="cr-formats" style="display:flex;flex-wrap:wrap;gap:12px"></div>
+      </div>
       <div id="up-box" style="max-width:520px;margin-top:24px"></div>
       <div id="ck-box" style="max-width:520px;margin-top:24px"></div>
     </div>
@@ -415,7 +425,7 @@
         if (activeTab === "ai") loadAI();
         if (activeTab === "metrics") loadMetrics();
         if (activeTab === "skills") loadSkills();
-        if (activeTab === "settings") { loadSettings(); loadCookies(); loadUpscaling(); }
+        if (activeTab === "settings") { loadSettings(); loadCreate(); loadCookies(); loadUpscaling(); }
       });
     });
 
@@ -902,6 +912,26 @@
         : gpu.available ? t("conv.gpuOk") : t(dev.value === "nvidia" ? "conv.gpuLost" : "conv.gpuOff", { reason: gpu.reason });
       document.getElementById("set-inbox").value = s.inbox_subdir || "_inbox";
       document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
+    }
+
+    // Quem usa a área Criar e em que formatos o ebook sai; cada caixa grava na hora
+    async function saveCreate(url, body) {
+      const r = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      flash(t(r.ok ? "set.saved" : "set.error"), !r.ok);
+      if (!r.ok) loadCreate();
+    }
+
+    async function loadCreate() {
+      const [meta, book] = await Promise.all(["/api/create/meta", "/api/create/ebook"].map((u) => fetch(u).then((r) => r.json())));
+      const editors = document.getElementById("cr-editors"), ebooks = document.getElementById("cr-ebooks");
+      editors.checked = meta.editors_enabled;
+      editors.onchange = () => saveCreate("/api/create/access", { editors_enabled: editors.checked });
+      ebooks.checked = book.editors;
+      ebooks.onchange = () => saveCreate("/api/create/ebook", { editors: ebooks.checked });
+      const box = document.getElementById("cr-formats");
+      box.innerHTML = book.all_formats.map((f) => `<label style="display:flex;gap:6px;align-items:center;text-transform:none">
+        <input type="checkbox" value="${esc(f)}" ${book.formats.includes(f) ? "checked" : ""}> ${esc(f === "audiobook" ? t("cr.audio.title") : f.toUpperCase())}</label>`).join("");
+      box.onchange = () => saveCreate("/api/create/ebook", { formats: [...box.querySelectorAll("input:checked")].map((x) => x.value) });
     }
 
     // o manager registra o evento no elemento: um nó novo a cada abertura evita salvar em dobro
