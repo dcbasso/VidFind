@@ -155,20 +155,18 @@
       const lang = { pt: "pt-BR", en: "en", es: "es" }[VFI18N.lang] || "pt-BR";
       $("view").innerHTML = `<div class="editor"><div class="actions"><button class="btn btn-sm" id="back">${esc(t("cr.back"))}</button></div>
         <div class="card"><div class="section-title">${esc(t("cr.newProject"))}</div>
+          <div class="field"><label for="q-name">${esc(t("common.name"))} *</label><input class="input" id="q-name" maxlength="120" required></div>
           <div class="field"><label for="q-plot">${esc(t("cr.quick.idea"))}</label>
             <textarea class="input" id="q-plot" maxlength="12000" placeholder="${esc(t("cr.quick.ideaPh"))}"></textarea></div>
-          <div class="grid-2">
-            <div class="field"><label for="q-output">${esc(t("cr.outputLabel"))}</label><select class="select" id="q-output">
-              ${meta.outputs.map((v) => `<option value="${v}">${esc(t("cr.output." + v))}</option>`).join("")}</select></div>
-            <div class="field"><label for="q-name">${esc(t("cr.quick.name"))}</label><input class="input" id="q-name" maxlength="120"></div>
-          </div>
+          <div class="field"><label for="q-output">${esc(t("cr.outputLabel"))}</label><select class="select" id="q-output">
+            ${meta.outputs.map((v) => `<option value="${v}">${esc(t("cr.output." + v))}</option>`).join("")}</select></div>
           ${meta.models.length ? `<p><label><input type="checkbox" id="q-ai" checked> ${esc(t("cr.quick.ai"))}</label></p>` : ""}
           <div class="actions"><button class="btn btn-primary" id="q-create">${esc(t("cr.quick.create"))}</button></div>
           <p class="muted">${esc(t("cr.quick.help"))}</p></div></div>`;
       $("back").onclick = () => run(load);
       $("q-create").onclick = () => run(async () => {
-        const plot = $("q-plot").value.trim(), name = $("q-name").value.trim() || plot.split("\n")[0].slice(0, 60).trim();
-        if (!name) throw new Error(t("cr.quick.needIdea"));
+        const plot = $("q-plot").value.trim(), name = $("q-name").value.trim();
+        if (!name) { $("q-name").focus(); throw new Error(t("cr.err.name_required")); }
         const output = $("q-output").value, ai = $("q-ai") && $("q-ai").checked && plot;
         const data = { plot, output, language: lang, style: "", tone: "", format: "16:9", duration: 0, element_ids: [], scenes: [], book: VFBook.blank() };
         open = { id: null, type: "project", name, access: "owner", data, elements: [] };
@@ -373,7 +371,7 @@
       if (!steps.some(([k]) => k === step)) step = "idea";
       const pane = (key, html) => `<div class="pane ${step === key ? "" : "hidden"}" data-pane="${key}">${html}</div>`;
       const idea = `<div class="card">
-          ${field("name", t("common.name"), open.name)}
+          ${field("name", t("common.name") + " *", open.name)}
           ${field("plot", t("cr.plot"), d.plot, true)}
           ${select("output", t("cr.outputLabel"), meta.outputs, d.output, "cr.output.")}
           <details class="more"><summary>${esc(t("cr.more"))}</summary><div class="grid-2">
