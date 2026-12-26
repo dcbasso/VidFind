@@ -105,3 +105,14 @@ def by_video(db_path: str | None = None) -> tuple[dict[int, str], dict[int, int]
         "SELECT video_id, COUNT(*) AS n FROM video_comments WHERE parent_id IS NULL AND resolved_at IS NULL "
         "GROUP BY video_id", db_path=db_path)}
     return statuses, opened
+
+
+def open_comments(limit: int, db_path: str | None = None) -> tuple[list[dict], int]:
+    """Comentários abertos de todo o acervo, os mais novos primeiro, e quantos são ao todo."""
+    where = "c.parent_id IS NULL AND c.resolved_at IS NULL"
+    rows = _query("SELECT c.id, c.time, c.body, c.created_at, u.name AS author, v.name AS video_name, "
+                  "v.play_path AS video_path, (SELECT COUNT(*) FROM video_comments r WHERE r.parent_id = c.id) AS replies "
+                  "FROM video_comments c JOIN videos v ON v.id = c.video_id LEFT JOIN users u ON u.id = c.user_id "
+                  f"WHERE {where} ORDER BY c.id DESC LIMIT ?", (limit,), db_path)
+    total = _query(f"SELECT COUNT(*) AS n FROM video_comments c WHERE {where}", db_path=db_path)[0]["n"]
+    return rows, total

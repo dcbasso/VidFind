@@ -97,6 +97,12 @@ changes* or *Approved*. The Library filters by that status. Only signed-in users
 author or an admin deletes one. The current interface (port 8080) does not show them, and deleting a video there
 removes its comments too.
 
+## Home and search (new interface)
+
+Nothing to install. **Home** is the first screen: videos waiting for review, open comments, recently added videos and
+the system totals. The search box at the top is on every screen (`/` focuses it). Results are grouped by video, and
+"Search in" limits them to speech or scenes (the old `?tab=legendas` and `?tab=cenas` addresses still work).
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps

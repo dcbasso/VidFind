@@ -32,6 +32,8 @@ Protótipo de referência (privado, dados fictícios): https://claude.ai/artifac
 3. Tag da `main`, merge de `redesign-dec-2026` na `main`, a 8080 passa a ser a nova e o `web-next` é removido.
 4. Se algo falhar, a 8080 volta pela tag; o banco só ganhou tabelas e colunas, então a versão antiga continua lendo.
 
+**Pendente de teste por você (anotado em 26/12/2026):** as etapas 5 (assistente), 6 (comentários e revisão) e 7 (Início e busca única) ainda não passaram por um teste completo seu. Fazer antes do aceite.
+
 ## Idiomas
 
 Nada do que existe hoje sai.
@@ -145,6 +147,9 @@ Feita na branch `redesign-dec-2026-06`: comentários com instante, respostas e r
 - Só usuários com login. Link para gente de fora fica para depois.
 
 ### 7. Início e busca única
+
+Feita na branch `redesign-dec-2026-07`: Início, busca na barra do topo em todas as telas, resultados agrupados por vídeo;
+Legendas e Cenas viraram o filtro "Onde buscar".
 
 - Início: para revisar, comentários abertos, adicionados há pouco.
 - Uma busca no topo para falas e cenas, com os resultados agrupados por vídeo.

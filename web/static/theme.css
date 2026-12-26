@@ -225,6 +225,8 @@ body.vf-shell { padding-left: 216px; }
   background: var(--color-bg); border-bottom: 1px solid var(--color-divider);
 }
 #vf-page-tools { display: flex; min-width: 0; }
+#vf-search { flex: 1; min-width: 0; max-width: 520px; }
+#vf-search .input { width: 100%; }
 #vf-top .vf-right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 #vf-top .select { width: auto; }
 #vf-menu { display: none; }
@@ -237,7 +239,9 @@ body.vf-shell { padding-left: 216px; }
   #vf-menu { display: inline-flex; }
   #vf-side { transform: translateX(-100%); visibility: hidden; }
   .vf-open #vf-side { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
-  #vf-top { padding: 0 10px; gap: 6px; }
+  body.vf-shell #vf-top { padding: 8px 10px 0; gap: 6px; height: auto; flex-wrap: wrap; }
+  #vf-search { order: 9; flex: 1 0 100%; max-width: none; padding-bottom: 8px; }
+  #vf-top .btn, #vf-top .select { margin-bottom: 0; }
   #vf-top .vf-right { gap: 6px; }
   #vf-top .select { max-width: 92px; padding-left: 6px; padding-right: 2px; }
   #user-pill, .vf-keys { display: none; }

@@ -373,6 +373,8 @@ def build_openapi_spec(server_url: str = "") -> dict:
                            "responses": {"200": {"description": "Apagado"}, "409": {"description": "Job em execução"},
                                          "503": {"description": "Busca fora do ar; nada foi apagado"}}},
             },
+            "/api/home": {"get": {"summary": "Tela Início: vídeos para revisar, comentários abertos e adicionados há pouco",
+                                  "responses": {"200": {"description": "to_review, comments, recent e totais"}}}},
             "/api/video/comments": {
                 "get": {"summary": "Comentários (com respostas), abertos e status de revisão de um vídeo",
                         "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],

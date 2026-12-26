@@ -95,6 +95,7 @@ from upscale_routes import bp as upscaling_bp
 from comment_routes import bp as comments_bp
 from shared import tech
 from shared import library
+from shared import review
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -792,6 +793,32 @@ def video_library():
     for item in result["items"]:
         item.pop("raw_path", None)
     return jsonify(result)
+
+
+HOME_LIMIT = 8
+
+
+@app.route("/api/home")
+@login_required
+def home():
+    """Tela Início: o que revisar, comentários abertos e o que chegou há pouco."""
+    videos = library.attach_tech(_catalog_listing())
+
+    def card(v: dict) -> dict:
+        info = v.get("tech") or {}
+        return {"video_path": v["video_path"], "video_name": v.get("video_name"), "folder": v.get("folder"),
+                "created_at": v.get("created_at"), "duration": info.get("duration"), "status": v["status"],
+                "review": v.get("review"), "open_comments": v.get("open_comments", 0)}
+
+    # "ajustar" antes de "em revisão"; dentro de cada grupo, o mais novo primeiro
+    newest = sorted(videos, key=lambda v: v.get("created_at") or "", reverse=True)
+    pending = sorted((v for v in newest if v.get("review") in ("changes", "review")), key=lambda v: v["review"] != "changes")
+    comments, open_total = review.open_comments(HOME_LIMIT)
+    return jsonify({
+        "to_review": [card(v) for v in pending[:HOME_LIMIT]], "to_review_total": len(pending),
+        "comments": comments, "comments_total": open_total,
+        "recent": [card(v) for v in newest if v.get("created_at")][:HOME_LIMIT],
+    })
 
 
 @app.route("/api/video/languages")

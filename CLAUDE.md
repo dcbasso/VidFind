@@ -45,6 +45,7 @@ ad-search/
 
 - `GET /` — serve `index.html`
 - `GET /video` — serve `video.html` (página de detalhe de vídeo): player com legenda, linha do tempo (falas/cenas/cortes, por teclado), painel Transcrição/Cenas/Detalhes/Cortes e **Gerenciar** (baixar, coleção, miniatura, tags, apagar); estilo em `web/static/video.css`
+- `GET /api/home` — tela **Início** (`/`, `web/static/home.js`): para revisar, comentários abertos, adicionados há pouco. A busca fica na barra do topo em todas as telas (`shell.js`, `#vf-q`); os resultados saem agrupados por vídeo e "Onde buscar" substitui as antigas abas Legendas/Cenas (`?tab=legendas|cenas` continuam valendo)
 - `GET /api/config` — configuração injetável (`web/config.json`)
 - `GET /api/search?q=&folder=&limit=` — busca no Meilisearch, retorna hits com texto destacado (`<mark>`)
 - `GET /api/search/scenes?q=&folder=&limit=` — busca no índice de cenas

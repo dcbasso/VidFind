@@ -155,6 +155,8 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Video page | Player with **captions**, timeline of speech, scenes and cuts (keyboard operable), transcript that follows playback, and a side panel with full technical data. Downloads, collection, thumbnail, tags and delete are under **Manage** |
 | Comments | Notes tied to a moment of the video, shown on the timeline, with replies, resolve and *Cut from here* |
 | Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |
+| Home | Videos to review, open comments and recently added videos on the first screen |
+| One search | A search box on every screen for speech and scenes, with results grouped by video and each moment playable |
 | Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |
 
 ---

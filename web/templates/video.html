@@ -1156,6 +1156,7 @@
     pollVideoJob();
     loadLineage();
   }
+  if (params.get("tab") === "comments") showTab(document.getElementById("tab-comments"));
   VFComments.init({
     videoPath, player, seek, clock: cutClock, redrawn: drawTimeline,
     cutFrom(c) {                       // abre os Cortes já preenchidos a partir do comentário

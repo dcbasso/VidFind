@@ -226,6 +226,16 @@ Ignorados quando o foco está num campo (exceto `Esc`).
 
 ---
 
+## 5.1 Início e busca (`/`)
+
+- `?tab=inicio` (padrão): `static/home.js` + `home.css`, dados de `GET /api/home`; o botão "Dados do sistema" fica aqui
+- Busca: campo único na barra do topo (`#vf-q`, criado por `shell.js`). Na Busca procura ao digitar; nas outras telas, Enter abre a Busca. `/` foca o campo (no Acervo, o filtro por nome)
+- A URL guarda `q` e `type` (voltar do vídeo restaura os resultados)
+- Resultados agrupados por vídeo, na ordem do melhor trecho; 3 trechos visíveis e "Mostrar mais"
+- Atalhos 1–6: Início, Busca, Vídeos, Perguntar, Receitas, Downloader
+
+---
+
 ## 6. Página de detalhe de vídeo (`/video`)
 
 ### Parâmetros de URL

@@ -8,6 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/home.css">
+  <script src="/static/home.js"></script>
   <link rel="stylesheet" href="/static/library.css">
   <script src="/static/i18n.js"></script>
   <link rel="stylesheet" href="/static/assistant.css">
@@ -276,7 +278,6 @@
 </head>
 <body>
 <script src="/static/shell.js" data-page="index"></script>
-<button class="stats-btn" id="stats-btn"></button>
 <div class="app">
 
   <!-- ═══ Body ═══ -->
@@ -284,12 +285,13 @@
     <main class="main">
       <h1 class="vf-sr" id="page-h1"></h1>
       <div class="filter-bar">
-        <div class="field grow" id="search-field">
-          <label id="search-label">BUSCAR FALA</label>
-          <div class="search-wrap">
-            <span id="search-icon"></span>
-            <input class="input" id="search-input" autocomplete="off">
-          </div>
+        <div class="field folder" id="type-field">
+          <label for="type-select" data-i18n="filter.type">ONDE BUSCAR</label>
+          <select class="input" id="type-select">
+            <option value="geral" data-i18n="type.all">Falas e cenas</option>
+            <option value="legendas" data-i18n="type.speech">Só falas</option>
+            <option value="cenas" data-i18n="type.scenes">Só cenas</option>
+          </select>
         </div>
         <div class="field folder" id="lang-field">
           <label data-i18n="filter.lang">IDIOMA</label>
@@ -308,6 +310,10 @@
           <select class="input" id="folder-select" data-i18n-aria="filter.folder"></select>
         </div>
       </div>
+      <section id="home" hidden>
+        <div class="home-head"><button class="stats-btn" id="stats-btn"></button></div>
+        <div id="home-body"></div>
+      </section>
       <div id="content"></div>
       <section id="library" hidden></section>
       <iframe id="creative" class="hidden" data-i18n-title="nav.create"></iframe>
@@ -433,7 +439,6 @@
 
   // ── Static icon injection ───────────────────────────────────────────────────
   document.getElementById("about-mark").innerHTML = icon("waveform");
-  document.getElementById("search-icon").innerHTML = icon("search");
   document.getElementById("about-x").innerHTML = icon("x");
   document.getElementById("about-repo-icon").innerHTML = icon("external");
 
@@ -443,9 +448,7 @@
     renderStatsBtn();
     renderAboutLinks();
     VFLibrary.relabel();
-    if (!searchField.classList.contains("hidden")) {
-      applySearchLabels(activeTab);
-    }
+    VFHome.redraw();
     buildFolderSelect();
     buildContentLangSelect();
     render();
@@ -462,17 +465,11 @@
   // ── Folder display ──────────────────────────────────────────────────────────
 
   // ── State ───────────────────────────────────────────────────────────────────
-  let activeTab = "geral";
+  let activeTab = "inicio";
   let foldersCaptions = [];
   let allVideos = [];
-  const folderByTab = { geral: "", legendas: "", cenas: "", perguntar: "", receitas: "", downloader: "" };
-  const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader", "criar"]; // abas com tela própria
-  const TEXT_TABS = ["geral", "legendas", "cenas"];
-  const SEARCH_LABELS = {
-    geral: ["filter.searchAll", "filter.searchAllPh"],
-    legendas: ["filter.searchSpeech", "filter.searchSpeechPh"],
-    cenas: ["filter.searchScene", "filter.searchScenePh"],
-  };
+  const folderByTab = { inicio: "", geral: "", perguntar: "", receitas: "", downloader: "" };
+  const NO_SEARCH_TABS = ["inicio", "perguntar", "receitas", "downloader", "criar"]; // abas com tela própria
   const SEARCH_ENDPOINTS = { geral: "/api/search/all", legendas: "/api/search", cenas: "/api/search/scenes" };
   let searchMode = localStorage.getItem("vf-search-mode") || "hybrid";
   const statsData = { captions: 0, scenes: 0, videos: 0, folders: 0 };
@@ -480,9 +477,10 @@
   let lastResults = [];
 
   const contentEl = document.getElementById("content");
-  const searchField = document.getElementById("search-field");
-  const searchInput = document.getElementById("search-input");
-  const searchLabel = document.getElementById("search-label");
+  const searchInput = document.getElementById("vf-q"); // a busca fica na barra do topo (shell.js)
+  const typeSelect = document.getElementById("type-select");
+  const homeEl = document.getElementById("home");
+  let searchType = "geral";
   const folderSelect = document.getElementById("folder-select");
   const modeField = document.getElementById("mode-field");
   const langField = document.getElementById("lang-field");
@@ -516,16 +514,11 @@
     localStorage.setItem("vf-search-mode", searchMode);
     render();
   });
-  function applySearchLabels(tab) {
-    const [labelKey, phKey] = SEARCH_LABELS[tab];
-    searchLabel.textContent = t(labelKey);
-    searchInput.placeholder = t(phKey);
-  }
+  typeSelect.addEventListener("change", () => { searchType = typeSelect.value; render(); });
 
   const TAB_DEFS = [
-    { id: "geral", labelKey: "nav.all", icon: "search" },
-    { id: "legendas", labelKey: "nav.captions", icon: "caption" },
-    { id: "cenas", labelKey: "nav.scenes", icon: "scene" },
+    { id: "inicio", labelKey: "nav.home", icon: "stack" },
+    { id: "geral", labelKey: "nav.search", icon: "search" },
     { id: "videos", labelKey: "nav.videos", icon: "film" },
     { id: "perguntar", labelKey: "nav.ask", icon: "chat" },
     { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
@@ -551,8 +544,7 @@
     document.querySelectorAll("#nav-list .nav-item").forEach((b) => {
       const tab = b.dataset.tab;
       const def = TAB_DEFS.find((t) => t.id === tab);
-      const count = tab === "geral" ? statsData.captions + statsData.scenes
-        : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : NO_SEARCH_TABS.includes(tab) ? 0 : statsData.videos;
+      const count = tab === "videos" ? statsData.videos : 0;
       const active = tab === activeTab;
       b.classList.toggle("active", active);
       if (active) { b.setAttribute("aria-current", "page"); document.getElementById("page-h1").textContent = t(def.labelKey); }
@@ -563,6 +555,7 @@
   // troca de aba sem recarregar; com Ctrl/⌘ o link abre em outra aba do navegador
   function goTab(tab) {
     history.replaceState(null, "", "/?tab=" + tab);
+    searchInput.value = "";
     setTab(tab);
   }
   document.getElementById("nav-list").addEventListener("click", (e) => {
@@ -636,19 +629,18 @@
   VFI18N.onChange(syncCreative);
 
   function setTab(tab) {
+    if (tab === "legendas" || tab === "cenas") { searchType = tab; tab = "geral"; } // endereços antigos
     activeTab = tab;
+    typeSelect.value = searchType;
+    homeEl.hidden = tab !== "inicio";
     showCreative(tab === "criar");
     const isLibrary = tab === "videos";
-    contentEl.classList.toggle("hidden", isLibrary || tab === "criar");
-    document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar");
+    contentEl.classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
+    document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
     if (!isLibrary) VFLibrary.hide();
     renderNav();
-    searchInput.value = "";
-    const isText = TEXT_TABS.includes(tab);
-    searchField.classList.toggle("hidden", !isText);
-    modeField.classList.toggle("hidden", !isText);
-    langField.classList.toggle("hidden", !isText);
-    if (isText) applySearchLabels(tab);
+    const isSearch = tab === "geral";
+    ["type-field", "mode-field", "lang-field"].forEach((id) => document.getElementById(id).classList.toggle("hidden", !isSearch));
     document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas" || tab === "downloader");
     buildFolderSelect();
     render();
@@ -659,6 +651,7 @@
     if (activeTab !== "perguntar") VFAssistant.leavePage();
     if (activeTab === "criar") return;
     if (activeTab === "videos") return VFLibrary.show();
+    if (activeTab === "inicio") return VFHome.show();
     if (activeTab === "perguntar") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
     if (activeTab === "downloader") return renderDownloader();
@@ -667,32 +660,27 @@
     runTextSearch(q);
   }
 
+  // na Busca, procura enquanto se digita; nas outras telas, Enter abre a Busca (sem trocar de tela a cada letra)
   searchInput.addEventListener("input", () => {
     clearTimeout(searchDebounce);
-    searchDebounce = setTimeout(render, 280);
+    if (activeTab === "geral") searchDebounce = setTimeout(render, 280);
+  });
+  document.getElementById("vf-search").addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearTimeout(searchDebounce);
+    if (activeTab === "geral") return render();
+    history.replaceState(null, "", "/?tab=geral");
+    setTab("geral");
   });
 
   // ── Empty state ─────────────────────────────────────────────────────────────
   function renderEmptyState() {
     if (NO_SEARCH_TABS.includes(activeTab)) return;
-    const hint = t(activeTab === "geral" ? "empty.hintAll" : activeTab === "legendas" ? "empty.hintSpeech" : "empty.hintScene");
-    const stats = [
-      { icon: "caption", value: num(statsData.captions), label: t("empty.captionsIndexed") },
-      { icon: "scene", value: num(statsData.scenes), label: t("empty.scenesDescribed") },
-      { icon: "film", value: num(statsData.videos), label: t("empty.videos") },
-      { icon: "folder", value: num(statsData.folders), label: t("empty.folders") },
-    ];
+    history.replaceState(null, "", "/?tab=geral");
+    const hint = t(searchType === "geral" ? "empty.hintAll" : searchType === "legendas" ? "empty.hintSpeech" : "empty.hintScene");
     const recent = getRecent();
     contentEl.innerHTML = `
       <div class="empty">
-        <div class="quick-stats">
-          ${stats.map((s) => `
-            <div class="card stat-card">
-              ${icon(s.icon)}
-              <div class="val">${s.value}</div>
-              <div class="lbl">${s.label}</div>
-            </div>`).join("")}
-        </div>
         ${recent.length ? `
           <div>
             <label class="recent-label">${t("empty.recent")}</label>
@@ -710,17 +698,18 @@
   // ── Text search (geral / legendas / cenas) ──────────────────────────────────
   let searchSeq = 0;
   function runTextSearch(q) {
-    const tab = activeTab;
-    const folder = folderByTab[tab];
+    const tab = searchType;
+    const folder = folderByTab.geral;
     const seq = ++searchSeq;
     contentEl.innerHTML = loading();
     const params = new URLSearchParams({ q, limit: 100, mode: searchMode });
     if (folder) params.set("folder", folder);
     if (contentLang) params.set("lang", contentLang);
+    history.replaceState(null, "", "/?" + new URLSearchParams({ tab: "geral", q, ...(tab === "geral" ? {} : { type: tab }) }));
     fetch(`${SEARCH_ENDPOINTS[tab]}?${params}`)
       .then((r) => r.json())
       .then((data) => {
-        if (seq !== searchSeq || tab !== activeTab) return; // resposta obsoleta
+        if (seq !== searchSeq || tab !== searchType || activeTab !== "geral") return; // resposta obsoleta
         addRecent(q);
         renderResults(data, tab, q);
       })
@@ -747,39 +736,65 @@
       isScenes: tab === "cenas" || h.type === "scene",
       lang: h.lang,
     }));
-    const meta = `<div class="result-count"><strong>${hits.length}</strong> ${t(hits.length === 1 ? "results.one" : "results.many")}</div>`;
-    const cards = lastResults.map((r, i) => {
-      const isScenes = r.isScenes;
-      const folderLbl = escHtml(VFColl.label(r.folder));
-      const vp = encodeURIComponent(r.video_path);
-      return `
-        <div class="card rcard">
-          <div class="ts-col">
-            <span class="ts-time">${escHtml(r.timestamp)}</span>
-            ${thumb(r.video_path, "rthumb")}
-            <span class="tag tag-accent">${t(isScenes ? "tag.scene" : "tag.caption")}</span>
-            ${!contentLang && r.lang ? `<span class="tag">${escHtml(r.lang)}</span>` : ""}
-          </div>
-          <div class="rbody">
-            <div class="rpath">${icon("folder")}${folderLbl}<span style="opacity:.5">/</span><span class="cam">${escHtml(r.video_name)}</span></div>
-            <div class="rtext">${r.textHtml || ""}</div>
-            <div class="ractions">
-              <button class="btn btn-primary" data-action="play" data-src="r" data-idx="${i}">${icon("play")}${t("btn.play")}</button>
-              <a class="btn btn-secondary" href="/video?path=${vp}&t=${Math.floor(r.start)}">${icon("external")}${t("btn.goto")}</a>
-              ${!isScenes ? `<a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>` : ""}
-              ${!isScenes ? `<a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>` : ""}
-              <button class="btn btn-secondary" data-action="download" data-src="r" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
-              <button class="btn btn-ghost" data-action="copy" data-src="r" data-idx="${i}">${icon("copy")}${t("btn.copy")}</button>
-            </div>
-          </div>
-        </div>`;
-    }).join("");
-    contentEl.innerHTML = fallbackNote + meta + `<div class="results" style="margin-top:12px">${cards}</div>`;
+    const groups = new Map(); // na ordem do melhor trecho de cada vídeo
+    lastResults.forEach((r, i) => {
+      if (!groups.has(r.video_path)) groups.set(r.video_path, []);
+      groups.get(r.video_path).push({ r, i });
+    });
+    const more = (data.total || 0) > hits.length ? ` · ${t("results.top", { n: num(hits.length) })}` : "";
+    const meta = `<div class="result-count" role="status">${t(hits.length === 1 ? "results.momentOne" : "results.momentMany", { n: `<strong>${num(hits.length)}</strong>` })}
+      ${t(groups.size === 1 ? "results.videoOne" : "results.videoMany", { n: `<strong>${num(groups.size)}</strong>` })}${more}</div>`;
+    contentEl.innerHTML = fallbackNote + meta + `<div class="results" style="margin-top:12px">${[...groups.values()].map(groupHtml).join("")}</div>`;
+  }
+
+  const MOMENTS_SHOWN = 3;
+  function momentHtml({ r, i }) {
+    const at = `/video?path=${encodeURIComponent(r.video_path)}&t=${Math.floor(r.start)}`;
+    return `<li class="moment">
+      <button type="button" class="moment-time" data-action="play" data-idx="${i}" aria-label="${t("results.playAt", { t: escHtml(r.timestamp) })}">${icon("play")}${escHtml(r.timestamp)}</button>
+      <span class="tag tag-accent">${t(r.isScenes ? "tag.scene" : "tag.caption")}</span>
+      ${!contentLang && r.lang ? `<span class="tag">${escHtml(r.lang)}</span>` : ""}
+      <div class="moment-text">${r.textHtml || ""}</div>
+      <span class="moment-actions">
+        <a class="btn btn-ghost" href="${at}" aria-label="${t("btn.goto")}: ${escHtml(r.timestamp)}">${icon("external")}${t("btn.goto")}</a>
+        <button type="button" class="btn btn-ghost" data-action="copy" data-idx="${i}">${icon("copy")}${t("btn.copy")}</button>
+      </span></li>`;
+  }
+
+  function groupHtml(list) {
+    const { r, i } = list[0];
+    const vp = encodeURIComponent(r.video_path);
+    const rest = list.slice(MOMENTS_SHOWN);
+    return `<section class="card vgroup">
+      <header class="vgroup-head">
+        <a class="vgroup-thumb" href="/video?path=${vp}" tabindex="-1" aria-hidden="true">${thumb(r.video_path, "rthumb")}</a>
+        <div class="vgroup-title">
+          <h2><a href="/video?path=${vp}">${escHtml(r.video_name)}</a></h2>
+          <p>${escHtml(VFColl.label(r.folder))} · ${t(list.length === 1 ? "results.hereOne" : "results.hereMany", { n: list.length })}</p>
+        </div>
+        <div class="ractions">
+          ${list.some((x) => !x.r.isScenes) ? `<a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>
+          <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>` : ""}
+          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
+        </div>
+      </header>
+      <ul class="moments">${list.slice(0, MOMENTS_SHOWN).map(momentHtml).join("")}</ul>
+      ${rest.length ? `<ul class="moments" hidden>${rest.map(momentHtml).join("")}</ul>
+        <button type="button" class="btn btn-ghost vgroup-more" data-more="${rest.length}" aria-expanded="false">${t("results.more", { n: rest.length })}</button>` : ""}
+    </section>`;
   }
 
   const thumb = (path, cls) => `<img class="vthumb ${cls || ""}" loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(path)}" onerror="this.remove()">`;
   // ── Content delegation (play / copy / recent / vcard) ───────────────────────
   contentEl.addEventListener("click", (e) => {
+    const moreBtn = e.target.closest("[data-more]");
+    if (moreBtn) {
+      const list = moreBtn.previousElementSibling;
+      list.hidden = !list.hidden;
+      moreBtn.setAttribute("aria-expanded", String(!list.hidden));
+      moreBtn.textContent = list.hidden ? t("results.more", { n: moreBtn.dataset.more }) : t("results.less");
+      return;
+    }
     const recent = e.target.closest("[data-recent]");
     if (recent) {
       searchInput.value = recent.dataset.recent;
@@ -980,20 +995,20 @@
     statsData.scenes = d.sceneDocuments ?? 0;
     renderStatsBtn();
     renderNav();
-    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
+    if (activeTab === "geral" && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   Promise.all([fetch("/api/folders").then((r) => r.json()), VFColl.load()]).then(([folders]) => {
     foldersCaptions = folders || [];
     statsData.folders = new Set(foldersCaptions.map(VFColl.key).filter(Boolean)).size;
     buildFolderSelect();
-    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
+    if (activeTab === "geral" && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   fetch("/api/languages").then((r) => r.json()).then((list) => {
     contentLangs = Array.isArray(list) ? list : [];
     buildContentLangSelect();
-    if (contentLang && TEXT_TABS.includes(activeTab) && searchInput.value.trim()) render();
+    if (contentLang && activeTab === "geral" && searchInput.value.trim()) render();
   }).catch(() => buildContentLangSelect());
 
   // Video count for stats (independent of tab load)
@@ -1002,7 +1017,7 @@
     statsData.videos = allVideos.length;
     renderStatsBtn();
     renderNav();
-    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
+    if (activeTab === "geral" && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
@@ -1018,14 +1033,8 @@
     if (inField) return;
     if (e.key === "/") {
       if (activeTab === "videos") { e.preventDefault(); VFLibrary.focusSearch(); }
-      else if (!searchField.classList.contains("hidden")) { e.preventDefault(); searchInput.focus(); }
-    } else if (e.key === "1") goTab("geral");
-    else if (e.key === "2") goTab("legendas");
-    else if (e.key === "3") goTab("cenas");
-    else if (e.key === "4") goTab("videos");
-    else if (e.key === "5") goTab("perguntar");
-    else if (e.key === "6") goTab("receitas");
-    else if (e.key === "7") goTab("downloader");
+      else { e.preventDefault(); searchInput.focus(); }
+    } else if ("123456".includes(e.key)) goTab(["inicio", "geral", "videos", "perguntar", "receitas", "downloader"][+e.key - 1]);
   });
 
   // ── Perguntar ao acervo: o mesmo chat do balão (static/assistant.js) ────────
@@ -1411,12 +1420,15 @@
   VFI18N.applyStatic();
   renderAboutLinks();
   renderNav();
-  document.getElementById("vf-page-tools").append(document.getElementById("stats-btn"));
   // antes de setTab: a primeira leitura da URL traz os filtros do Acervo
+  VFHome.init(document.getElementById("home-body"), { escHtml });
   VFLibrary.init(document.getElementById("library"), { icon, escHtml, fmtBytes, play: openVideoModal, download: openDownloadMenu });
   const start = new URLSearchParams(location.search);
   if (start.get("group")) markCreativeGroup(start.get("group"));
-  setTab(TAB_DEFS.some((d) => d.id === start.get("tab")) ? start.get("tab") : "geral");
+  const wanted = start.get("tab");
+  if (["legendas", "cenas"].includes(start.get("type"))) searchType = start.get("type");
+  if (!["videos", "criar"].includes(wanted) && start.get("q")) searchInput.value = start.get("q");
+  setTab(["legendas", "cenas"].includes(wanted) || TAB_DEFS.some((d) => d.id === wanted) ? wanted : "inicio");
 </script>
 </body>
 </html>
