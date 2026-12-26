@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VidFind · Vídeo</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/upscaling.js"></script>
@@ -16,32 +17,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     /* ── Theme tokens: 5 roles per theme; ramps derived by formula ─────────── */
-    :root, [data-theme="nocturne"] {
-      --color-bg: #161826; --color-surface: #232532; --color-text: #e9e9ed;
-      --color-accent: #9184d9; --color-accent-2: #a7a1db;
-    }
-    [data-theme="ocean"] {
-      --color-bg: #0b0f17; --color-surface: #121826; --color-text: #d4dced;
-      --color-accent: #4fd8c4; --color-accent-2: #5ec2e0;
-    }
-    [data-theme="palenight"] {
-      --color-bg: #1b1e2b; --color-surface: #242840; --color-text: #eae9f5;
-      --color-accent: #c895ea; --color-accent-2: #f07bb0;
-    }
-    [data-theme="onedark"] {
-      --color-bg: #21252b; --color-surface: #282c34; --color-text: #c7ccd6;
-      --color-accent: #61afef; --color-accent-2: #e5c07b;
-    }
     :root {
-      --color-accent-100: color-mix(in srgb, var(--color-accent) 16%, white);
-      --color-accent-800: color-mix(in srgb, var(--color-accent) 40%, black);
-      --color-neutral-700: color-mix(in srgb, var(--color-text) 28%, var(--color-bg));
-      --color-neutral-500: color-mix(in srgb, var(--color-text) 58%, var(--color-bg));
-      --color-neutral-400: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
-      --color-divider: color-mix(in srgb, var(--color-text) 16%, transparent);
-
-      --font-heading: 'Inter', system-ui, sans-serif;
-      --font-body: 'Inter', system-ui, sans-serif;
 
       /* Compatibility aliases so existing component CSS keeps working */
       --bg: var(--color-bg);
@@ -70,35 +46,13 @@
 
     /* ── Shell: header + content + footer, 100vh ─────────────────────────── */
     .shell {
-      height: 100vh;
+      height: calc(100vh - 56px);
       display: grid;
-      grid-template-rows: auto 1fr auto;
+      grid-template-rows: 1fr auto;
       overflow: hidden;
     }
 
-    /* ── Header ───────────────────────────────────────────────────────────── */
-    header {
-      border-bottom: 1px solid var(--border);
-      padding: 0 40px;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      height: 64px;
-      background: var(--bg);
-      flex-shrink: 0;
-    }
-    .logo-wrap { display: flex; align-items: center; }
-    .logo-wrap img { height: 32px; width: auto; }
-    .logo-fallback { font-family: var(--font-heading); font-size: 1.4rem; letter-spacing: 0.12em; color: var(--text); }
-    .header-title { font-family: var(--font-heading); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.16em; color: var(--muted); }
-    .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-    .theme-btn {
-      background: none; border: 1px solid var(--border); border-radius: 2px;
-      color: var(--muted); font-family: var(--font-heading);
-      font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.08em;
-      padding: 5px 12px; cursor: pointer; transition: border-color 0.15s, color 0.15s;
-    }
-    .theme-btn:hover { border-color: var(--accent-dim); color: var(--text); }
+    .header-title { font-family: var(--font-heading); font-size: 16px; font-weight: 600; color: var(--text); }
 
     /* ── Video layout (fills the 1fr row) ────────────────────────────────── */
     .video-layout {
@@ -352,7 +306,8 @@
 
     /* ── Responsive ───────────────────────────────────────────────────────── */
     @media (max-width: 700px) {
-      header, footer { padding: 0 20px; }
+      footer { padding: 0 20px; }
+      .page-head .header-title { display: none; }
       .video-info-bar { padding: 12px 20px; flex-direction: column; align-items: flex-start; height: auto; }
       .detail-tab-bar { padding: 0 16px; }
       .sub-row, .scene-row { grid-template-columns: 80px 1fr; padding: 10px 16px; }
@@ -363,23 +318,19 @@
       .detail-tab-bar { gap: 2px; overflow-x: auto; overflow-y: hidden; }
       .detail-tab { flex: none; padding: 7px 8px; letter-spacing: 0.02em; white-space: nowrap; }
     }
+    .page-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .page-head .header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
   </style>
 </head>
 <body>
+<script src="/static/shell.js" data-page="video"></script>
+  <div class="page-head">
+    <a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Voltar</span></a>
+    <h1 class="header-title hidden" id="header-title"></h1>
+  </div>
+<script>document.getElementById("vf-page-tools").append(document.querySelector(".page-head"));</script>
 <div class="shell">
 
-  <header>
-    <div class="logo-wrap">
-      <img id="header-logo" src="" alt="Logo" style="display:none">
-      <span id="header-logo-fallback" class="logo-fallback">VidFind</span>
-    </div>
-    <span class="header-title hidden" id="header-title"></span>
-    <div class="header-right">
-      <a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Voltar</span></a>
-      <button class="theme-btn" id="lang-toggle">🌐 <span id="lang-code">PT</span></button>
-      <button class="theme-btn" id="theme-toggle">◐ <span data-i18n="video.theme">Tema</span></button>
-    </div>
-  </header>
 
   <div class="video-layout">
 
@@ -441,19 +392,19 @@
       </div>
     </nav>
 
-    <div class="detail-pane" id="pane-subtitles">
+    <div class="detail-pane" id="pane-subtitles" tabindex="0">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
     </div>
 
-    <div class="detail-pane hidden" id="pane-scenes">
+    <div class="detail-pane hidden" id="pane-scenes" tabindex="0">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
     </div>
 
-    <div class="detail-pane hidden" id="pane-metadata">
+    <div class="detail-pane hidden" id="pane-metadata" tabindex="0">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
     </div>
 
-    <div class="detail-pane hidden" id="pane-cuts">
+    <div class="detail-pane hidden" id="pane-cuts" tabindex="0">
       <form class="cut-form" id="suggest-form" hidden>
         <div class="cut-row">
           <input type="text" class="cut-wide" id="suggest-instruction" maxlength="1000" data-i18n-ph="sug.ph">
@@ -541,60 +492,22 @@
     return `<div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>`;
   }
 
-  // ── Theme ─────────────────────────────────────────────────────────────────
-  const THEMES = ["nocturne", "ocean", "palenight", "onedark"];
-  let themeIndex = 0;
-
-  function applyTheme(t) {
-    if (!THEMES.includes(t)) t = "nocturne";
-    document.documentElement.setAttribute("data-theme", t);
-    localStorage.setItem("vf-theme", t);
-    themeIndex = Math.max(0, THEMES.indexOf(t));
-  }
-
-  const savedTheme = localStorage.getItem("vf-theme");
-  if (savedTheme && THEMES.includes(savedTheme)) applyTheme(savedTheme);
-
-  document.getElementById("theme-toggle").addEventListener("click", () => {
-    applyTheme(THEMES[(themeIndex + 1) % THEMES.length]);
-  });
-
   // ── i18n ──────────────────────────────────────────────────────────────────
   VFI18N.init();
-  document.getElementById("lang-code").textContent = VFI18N.lang.toUpperCase();
-  document.getElementById("detail-name").textContent = t("video.loading");
-  VFI18N.applyStatic();
-  document.getElementById("lang-toggle").addEventListener("click", () => {
-    const ids = VFI18N.langs.map(l => l.id);
-    VFI18N.setLang(ids[(ids.indexOf(VFI18N.lang) + 1) % ids.length]);
-  });
   VFI18N.onChange(() => {
     upFields.redraw();
-    document.getElementById("lang-code").textContent = VFI18N.lang.toUpperCase();
     VFI18N.applyStatic();
     pollVideoJob();
     renderCuts();
     renderLineage();
   });
 
+  document.getElementById("detail-name").textContent = t("video.loading");
+  VFI18N.applyStatic();
+
   // ── Config ────────────────────────────────────────────────────────────────
   fetch("/api/config").then(r => r.json()).then(cfg => {
     if (Array.isArray(cfg.hidden_folder_segments)) VFColl.hide(cfg.hidden_folder_segments);
-    if (cfg.logo_url) {
-      const img = document.getElementById("header-logo");
-      img.src = cfg.logo_url;
-      img.style.display = "block";
-      const fallback = document.getElementById("header-logo-fallback");
-      fallback.style.display = "none";
-      img.onerror = () => {
-        img.style.display = "none";
-        fallback.style.display = "block";
-        if (cfg.title) fallback.textContent = cfg.title;
-      };
-    } else if (cfg.title) {
-      document.getElementById("header-logo-fallback").textContent = cfg.title;
-    }
-    if (!savedTheme && cfg.theme && THEMES.includes(cfg.theme)) applyTheme(cfg.theme);
     if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
   }).catch(() => {});
 

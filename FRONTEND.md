@@ -19,9 +19,9 @@ Permite que quem usa o projeto personalize a identidade visual **sem alterar có
 
 ```json
 {
-  "logo_url": "/assets/logo.png",
+  "logo_url": "",
   "title": "VidFind",
-  "theme": "nocturne",
+  "theme": "grafite",
   "lang": "pt",
   "resolutions": ["4k", "1080p", "720p"]
 }
@@ -29,9 +29,9 @@ Permite que quem usa o projeto personalize a identidade visual **sem alterar có
 
 | Campo | Tipo | Descrição |
 |-------|------|-----------|
-| `logo_url` | string ou null | URL/path da logo. `null` exibe o `title` em texto (marca waveform + nome). |
-| `title` | string ou null | Nome exibido no header, tab do browser e footer. |
-| `theme` | `"nocturne"` \| `"ocean"` \| `"palenight"` \| `"onedark"` | Tema padrão (pode ser sobrescrito pelo usuário via seletor). |
+| `logo_url` | string ou null | URL/path da logo. Vazio (padrão) mostra o logo em texto. |
+| `title` | string ou null | Nome exibido no menu lateral (no lugar do logo em texto) e na aba do navegador. |
+| `theme` | `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` | Tema padrão (pode ser sobrescrito pelo usuário via seletor). |
 | `lang` | `"pt"` \| `"en"` \| `"es"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário via seletor). |
 | `resolutions` | string[] | Tokens de resolução para o menu de download, em ordem de exibição. Ver §4.3. |
 
@@ -40,7 +40,9 @@ O frontend carrega via `GET /api/config`. Falhas silenciosas — o sistema funci
 ### Regra de prioridade de tema
 1. `localStorage.getItem("vf-theme")` (escolha do usuário)
 2. `config.json > theme`
-3. Fallback: `"nocturne"`
+3. Fallback: `"grafite"`
+
+Nomes antigos salvos no navegador ou no `config.json` viram o mais próximo: `nocturne` e `onedark` → `grafite`, `ocean` → `lago`, `palenight` → `ameixa`.
 
 ---
 
@@ -52,15 +54,8 @@ Cada tema define **apenas 5 roles**; todas as rampas de cor (100–900), o divid
 sombras **derivam por fórmula** (`color-mix`) desses 5 valores. Assim um tema novo só
 precisa dessas 5 linhas.
 
-```css
-:root, [data-theme="nocturne"] {  /* padrão */
-  --color-bg: #161826; --color-surface: #232532; --color-text: #e9e9ed;
-  --color-accent: #9184d9; --color-accent-2: #a7a1db;
-}
-[data-theme="ocean"]     { --color-bg: #0b0f17; --color-surface: #121826; --color-text: #d4dced; --color-accent: #4fd8c4; --color-accent-2: #5ec2e0; }
-[data-theme="palenight"] { --color-bg: #1b1e2b; --color-surface: #242840; --color-text: #eae9f5; --color-accent: #c895ea; --color-accent-2: #f07bb0; }
-[data-theme="onedark"]   { --color-bg: #21252b; --color-surface: #282c34; --color-text: #c7ccd6; --color-accent: #61afef; --color-accent-2: #e5c07b; }
-```
+Os tokens ficam **só em `web/static/theme.css`** (nenhuma página redefine cores). Temas: `grafite` (padrão),
+`lago`, `ameixa` e `claro`. No tema claro a rampa do destaque é invertida (texto escuro sobre fundo claro).
 
 ### Roles (definidos por tema) + rampas derivadas
 
@@ -77,9 +72,8 @@ precisa dessas 5 linhas.
 
 `<mark>` de busca usa `--color-accent-800` (fundo) + `--color-accent-100` (texto).
 
-O seletor de tema (popover **TEMA** no topo) troca entre os 4 temas, aplica em
-`data-theme` e persiste em `localStorage["vf-theme"]`. A página `/video` compartilha
-a mesma chave (tema segue de uma página pra outra).
+O seletor de tema fica na barra superior (`static/shell.js`, que expõe `VFTheme.set(id, lembrar)`), aplica em
+`data-theme` e persiste em `localStorage["vf-theme"]`.
 
 > **`video.html`** usa uma camada de *aliases* (`--bg`, `--surface`, `--border`,
 > `--accent`, etc. → tokens `--color-*`) para reaproveitar seu CSS existente. Em
@@ -89,7 +83,7 @@ a mesma chave (tema segue de uma página pra outra).
 
 ## 4. Tipografia
 
-Fonte única: **Inter** (Google Fonts), exposta como `--font-heading` e `--font-body`.
+Fonte única: **Schibsted Grotesk** (Google Fonts), exposta como `--font-heading` e `--font-body`.
 
 | Peso | Uso |
 |------|-----|
@@ -133,9 +127,8 @@ API (`window.VFI18N` + global `t`):
 **Nunca** ponha `data-i18n` em elemento cujo texto é dado dinâmico (ex.: `#detail-name`
 recebe o nome do vídeo) — o `applyStatic()` sobrescreveria o dado.
 
-Seletor de idioma: botão + popover ao lado do seletor de tema (index.html); botão que
-cicla PT/EN/ES no header (video.html); `<select>` `VFI18N.switcher()` em Admin, Upload, Login e Perfil. Formatação de número/data segue o idioma
-(`pt-BR`/`en-US`).
+Seletor de idioma: `<select id="ui-lang">` na barra superior (criado pelo `shell.js`) e no login. Formatação de
+número/data segue o idioma (`pt-BR`/`en-US`). `data-i18n-aria` preenche o `aria-label`.
 
 ### Regra de prioridade de idioma
 1. `localStorage.getItem("vf-lang")` (escolha do usuário)
@@ -178,20 +171,20 @@ tocar no código. Tokens não-reconhecidos no 1º segmento de pasta ou paths for
 
 ## 5. Estrutura e componentes (`index.html`)
 
-Layout flex-coluna 100vh: **nav (topo)** / **body (sidebar + main)** / **footer**.
+### Base comum (`static/shell.js` + `theme.css`)
 
-### `.nav` — Barra superior
-Marca (waveform + título) à esquerda. À direita: `.stats-btn` (contadores
-legendas/cenas/vídeos, clicável → diálogo **Dados do sistema**) e o `.theme-wrap`
-(botão + `.theme-pop`, popover de 4 temas com swatches).
+Toda tela inclui `<script src="/static/shell.js" data-page="…">` como primeiro elemento do `<body>`. Ele cria o
+menu lateral (`#vf-side`, com `#nav-list`) e a barra superior (`#vf-top`: seletores de tema e idioma, usuário,
+Sair). Página nova não desenha cabeçalho próprio; o que for só dela vai em `#vf-page-tools`. `data-page="login"` e
+`?embed=1` aplicam apenas o tema.
 
-### `.sidebar` — Navegação vertical redimensionável
-Substitui as antigas abas horizontais. Contém `.nav-item` (Busca geral/Legendas/Cenas/Vídeos/Perguntar/Receitas/Downloader,
-ícone + label + contador), divisória e o bloco **ATALHOS**.
-- Largura inicial `216px`, min `160px`, max `420px`; arrastada via `.resize-handle`,
-  persistida em `localStorage["sidebar-w"]`. Inicializada por `initResize()` (IIFE).
-- Em mobile (`max-width: 700px`): handle oculto, sidebar full-width horizontal.
-- `.nav-item.active`: fundo `--color-accent-800`, texto `--color-accent-100`.
+- Itens que são abas do `index.html` têm `.nav-item[data-tab]` e apontam para `/?tab=<id>`; o `index` intercepta o
+  clique e troca de aba sem recarregar. Os demais são `.vf-link`.
+- Até `820px` o menu vira gaveta (botão **Menu**, fecha com Esc ou clique fora).
+- Acessibilidade: um `h1` e uma região principal por tela, foco visível, `aria-current` no item ativo, rótulo em
+  todo campo, "reduzir movimento" respeitado.
+
+Layout do `index.html`: barra superior do shell, `.stats-btn` em `#vf-page-tools`, conteúdo e rodapé.
 
 ### `.filter-bar` — Barra de filtros (topo do `main`)
 Campo de busca (`.field.grow`, **oculto na aba Vídeos**) + `<select>` de coleção
@@ -315,6 +308,6 @@ Todo estado vive em variáveis module-level no `<script>`:
   `t("chave")` (JS) ou `data-i18n="chave"` (HTML estático).
 - **Novo ícone**: adicionar entrada em `ICONS` e usar `icon("nome")`.
 - **Novo campo no config.json**: ler em `fetch("/api/config").then(...)` e aplicar. Manter retrocompatibilidade (campos opcionais).
-- **Nova aba em index.html**: adicionar `.nav-item[data-tab]` na sidebar, tratar em `setTab()`/`render()`, e um `TAB_DEFS`.
+- **Nova aba em index.html**: adicionar o item em `static/shell.js` (`tab(id, chave)`), tratar em `setTab()`/`render()`, e um `TAB_DEFS`.
 - **Novo botão de ação**: usar classe `.btn`. Adicionar `data-action="..."` e tratar no listener de delegação de `#content`.
 - **Novos campos de vídeo no detalhe**: adicionar na response de `/api/videos` e renderizar em `renderVideos()`.

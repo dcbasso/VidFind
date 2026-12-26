@@ -1,7 +1,7 @@
 {
-  "logo_url": "/assets/logo.png",
+  "logo_url": "",
   "title": "VidFind",
-  "theme": "nocturne",
+  "theme": "grafite",
   "lang": "pt",
   "resolutions": ["4k", "1080p", "720p", "RAW"],
   "hidden_folder_segments": ["STUDIO HEXATA"]

@@ -77,6 +77,7 @@ ad-search/
 - `GET/POST/DELETE /api/video/thumbnail` — miniatura automática (gerada no primeiro pedido) ou própria (imagem enviada ou `time` do player); arquivos ao lado do banco (`shared/thumbs.py`)
 - `POST /api/create/{elements|projects}/<id>/images/from-video` — área Criar com o acervo: `{video_path, time, target}` tira um quadro (na hora); `{video_path, start, end, target:"clip", scene_id}` corta um trecho (fila, `engine=archive`, som original mantido na montagem). A origem fica em `create_images.source_*` e é herdada pelo que for gerado a partir dela. `/api/jobs` traz também `creations` (gerações da pessoa ou compartilhadas com ela). **Todo processo mostra início, término, total e tokens** (`VFJobs.timing`); processo novo precisa gravar `started_at`/`finished_at` e, se chamar modelo, os tokens
 - `GET /api/folders` — valores de `folder` presentes no acervo (o filtro da tela os agrupa por coleção)
+- `GET /api/video/tech?video_path=` — **ficha técnica** gravada (contêiner, vídeo, **todas** as faixas de áudio, legendas embutidas; `status` `ok`|`pending`|`error`). O indexer a preenche numa thread própria (`shared/tech.py`, tabelas `video_tech`, `video_audio_tracks`), para vídeo novo, arquivo alterado e acervo antigo; `/api/jobs` traz `tech: {total, done, errors}`
 - `GET /api/languages` — idiomas de conteúdo do acervo (facet `lang` de legendas + cenas) para o filtro de idioma
 - `GET /api/stats` — estatísticas do índice Meilisearch
 - `GET /api/system` — dados agregados para o diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço em disco)
@@ -97,9 +98,9 @@ Ver **[FRONTEND.md](FRONTEND.md)** para o SDD completo (temas, componentes, APIs
 Resumo operacional:
 - Vanilla JS/CSS, sem framework/build (recriar nesse estilo — não introduzir React/Vue/build tooling)
 - Configuração injetável em `web/config.json` (logo, título, tema e idioma padrão) — não alterar código para personalizar
-- Quatro temas: `nocturne` (padrão) / `ocean` / `palenight` / `onedark` — `data-theme` em `<html>`, 5 roles por tema + rampas por fórmula (`color-mix`)
+- Quatro temas: `grafite` (padrão) / `lago` / `ameixa` / `claro` — `data-theme` em `<html>`, 5 roles por tema + rampas por fórmula (`color-mix`), tokens só em `web/static/theme.css`
 - i18n **só da interface** (não do conteúdo): `web/static/i18n.js` (pt/en/es) em **todas** as páginas (texto novo entra nos três idiomas), seletor de idioma na UI, persistido em `localStorage["vf-lang"]`
-- Navegação: sidebar vertical (Legendas/Cenas/Vídeos) + barra de filtros no topo; sidebar redimensionável por drag (largura em `localStorage`)
+- Navegação: `web/static/shell.js` cria menu lateral e barra superior em todas as telas (tela nova não desenha cabeçalho próprio); meta de acessibilidade WCAG 2.1 AA
 - Rotas frontend: `/` (busca/cenas/vídeos) e `/video?path=&t=` (detalhe)
 - Nunca hardcodar cores (usar CSS variables) nem strings de UI (usar `t()`/`data-i18n`)
 

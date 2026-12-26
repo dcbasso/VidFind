@@ -93,6 +93,7 @@ from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
 from upscale_routes import bp as upscaling_bp
 from shared import tags
+from shared import tech
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -261,7 +262,7 @@ def app_config():
         with open(config_path) as f:
             cfg = json.load(f)
     except Exception:
-        cfg = {"logo_url": None, "title": "VidFind", "theme": "nocturne"}
+        cfg = {"logo_url": None, "title": "VidFind", "theme": "grafite"}
     cfg["languages"] = [{"id": l, "label": LANG_LABELS[l]} for l in SUPPORTED_LANGUAGES]
     return jsonify(cfg)
 
@@ -1453,7 +1454,7 @@ def jobs_collection():
                 "started_at", "finished_at", "prompt_tokens", "completion_tokens")
         creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
                      for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]
-        return jsonify({"jobs": list_jobs(status=status, limit=limit),
+        return jsonify({"jobs": list_jobs(status=status, limit=limit), "tech": tech.progress(),
                         "creations": [c for c in creations if not status or c["status"] == status]})
 
     me = load_current_user()

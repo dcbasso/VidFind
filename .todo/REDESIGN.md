@@ -6,7 +6,7 @@ Protótipo de referência (privado, dados fictícios): https://claude.ai/artifac
 ## Regras para todas as etapas
 
 - Vanilla JS/CSS, sem framework nem build. Nenhuma cor ou texto fixo; texto novo em pt, en e es.
-- Uma branch e um PR por etapa, testada na VM (`llms-env`) antes do merge. O destino do merge está em "Duas interfaces".
+- Uma branch (`redesign-dec-2026-01`, `-02`, …) e um PR por etapa, sempre para `redesign-dec-2026`, testada na VM (`llms-env`) antes do merge. A `main` só muda no aceite.
 - Banco: só mudanças que acrescentam (tabelas e colunas novas). Cópia do `vidfind.db` antes do deploy.
 - Cada etapa sai com explicação na tela, `docs/INSTALL.md`, `scripts/install.sh`, `FRONTEND.md` e OpenAPI atualizados quando afetados.
 - Tela conferida em 1440 px e 390 px, nos quatro temas, e pelos critérios de "Acessibilidade".
@@ -21,9 +21,9 @@ Protótipo de referência (privado, dados fictícios): https://claude.ai/artifac
 - A nova é um segundo container web (`web-next`, em `docker-compose.next.yml`), construído de uma segunda pasta do repositório na VM. Só o web é duplicado.
 - Banco, vídeos, legendas, busca, fila e GPU são os mesmos. O que for enviado, editado ou **apagado na 8090 vale também na 8080**.
 - Mesmo `SECRET_KEY`: um login serve para as duas. Tema e idioma ficam separados por porta.
-- Telas vão para a `redesign-dec-2026`. Mudanças no indexer e nos dados comuns (etapa 1, por exemplo) vão para a `main`, porque há um só indexer; precisam funcionar com a interface atual.
+- Tudo vai para a `redesign-dec-2026`, inclusive indexer e dados. Há um só indexer na VM, construído dessa branch; o que ele mudar precisa funcionar com a interface atual.
 - A tarefa que preenche a ficha técnica também pega o que for enviado pela 8080 e limpa sobras de vídeos apagados.
-- A `main` é trazida para a `redesign-dec-2026` a cada etapa.
+- Se a `main` receber correções, elas são trazidas para a `redesign-dec-2026`.
 
 ### Aceite e troca
 
