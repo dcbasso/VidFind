@@ -113,6 +113,7 @@ window.VFComments = (() => {
       const time = el("comment-timed").checked ? Math.round((ctx.player.currentTime || 0) * 10) / 10 : null;
       if (await change("/api/video/comments", "POST", { video_path: ctx.videoPath, body: body.value, time })) {
         body.value = "";
+        el("comment-timed").checked = true;
         say("cm.sent");
       }
     });
