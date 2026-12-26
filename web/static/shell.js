@@ -34,7 +34,7 @@
 
   const q = new URLSearchParams(location.search);
   const here = location.pathname;
-  const current = here === "/video" ? "videos" : here === "/" ? q.get("tab") || "inicio" : "";
+  const current = here === "/video" ? "videos" : here === "/" ? q.get("tab") || "inicio" : here === "/create" ? "criar" : "";
   const tab = (id, key) =>
     `<a class="nav-item${current === id ? " active" : ""}" data-tab="${id}" href="/?tab=${id}"><span class="nav-label" data-i18n="${key}"></span></a>`;
   const link = (href, key) =>
@@ -51,13 +51,14 @@
     <nav id="nav-list" data-i18n-aria="shell.nav">
       ${tab("inicio", "nav.home")}${tab("geral", "nav.search")}${tab("videos", "nav.videos")}
       <hr>
-      ${tab("perguntar", "nav.ask")}${tab("receitas", "nav.recipes")}
+      ${tab("assistente", "nav.assistant")}
       <hr>
       ${tab("criar", "nav.create")}
-      <div class="nav-sub hidden" id="nav-sub-create">
+      <div class="nav-sub${current === "criar" || current === "receitas" ? "" : " hidden"}" id="nav-sub-create">
         ${sub("projects", "cr.videos")}${sub("images", "cr.images")}${sub("elements", "cr.elements")}
+        <a class="nav-item nav-sub-item${current === "receitas" ? " active" : ""}" data-tab="receitas" href="/?tab=receitas"><span class="nav-label" data-i18n="nav.recipes"></span></a>
       </div>
-      ${tab("downloader", "nav.downloader")}${link("/upload", "nav.upload")}
+      ${link("/upload", "nav.add")}
       <hr>
       <a class="vf-link" href="/admin#collections" data-i18n="coll.title"></a>
       ${link("/admin", "nav.admin")}${link("/profile", "nav.profile")}

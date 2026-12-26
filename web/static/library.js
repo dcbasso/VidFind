@@ -4,14 +4,14 @@
   const t = (k, v) => VFI18N.t(k, v);
   // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
   const MAIN = [["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
-  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"]];
+  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["field", "fld.filter"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
   const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
   const RES = ["4k", "fhd", "hd", "sd", "vertical"];
   const COLUMNS = [["name", "lib.col.name"], [null, "coll.label"], ["duration", "lib.col.duration"], ["resolution", "lib.resolution"],
     [null, "lib.col.codec"], [null, "lib.col.fps"], [null, "lib.col.bitrate"], [null, "lib.audio"], ["size", "lib.col.size"], [null, "lib.status"]];
 
-  let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null;
+  let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null, fieldNames = {};
   const state = { q: "", sort: "name", page: 1 };
   const picked = new Set();
   let view = localStorage.getItem("vf-lib-view") === "table" ? "table" : "grid";
@@ -30,6 +30,10 @@
     if (key === "audio") return t("lib.audio." + value);
     if (key === "status") return t("lib.st." + value);
     if (key === "review") return t("rv." + value);
+    if (key === "field") {                        // "<campo>:<valor>"
+      const id = value.slice(0, value.indexOf(":")), v = value.slice(value.indexOf(":") + 1);
+      return `${fieldNames[id] || "?"}: ${v === "yes" || v === "no" ? t("fld." + v) : v}`;
+    }
     if (key === "vcodec" || key === "acodec") return value.toUpperCase();
     if (key === "alang" || key === "slang" || key === "lang") return langName(value);
     return value;
@@ -98,6 +102,7 @@
       select.innerHTML = `<option value="">${t("lib.any")}</option>` +
         values.map((v) => `<option value="${esc(v)}">${esc(label(key, v))} (${num(counts[v] || 0)})</option>`).join("");
       select.value = state[key] || "";
+      if (key === "field") select.closest("label").hidden = !values.length;   // sem campo de lista, o filtro não aparece
     });
     const extra = MORE.filter(([k]) => state[k]).length;
     $(".lib-more > summary").textContent = t("lib.more") + (extra ? ` (${extra})` : "");
@@ -225,7 +230,9 @@
     const mine = ++seq, p = query();
     history.replaceState(null, "", "/?" + new URLSearchParams([["tab", "videos"], ...p]));
     $(".lib-results").setAttribute("aria-busy", "true");
-    const [r] = await Promise.all([fetch("/api/library?" + p).then((res) => (res.ok ? res.json() : null)).catch(() => null), VFColl.load()]);
+    const [r, defs] = await Promise.all([fetch("/api/library?" + p).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+      fetch("/api/fields").then((res) => (res.ok ? res.json() : null)).catch(() => null), VFColl.load()]);
+    fieldNames = Object.fromEntries(((defs && defs.fields) || []).map((f) => [f.id, f.name]));
     if (mine !== seq || root.hidden) return;
     $(".lib-results").removeAttribute("aria-busy");
     if (!r) { $(".lib-results").innerHTML = `<p class="lib-empty">${t("error.videos")}</p>`; return; }

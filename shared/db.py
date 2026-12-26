@@ -542,6 +542,26 @@ CREATE TABLE IF NOT EXISTS video_reviews (
     updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL
 );
+
+--- campos personalizados definidos pelo admin e preenchidos por vídeo (shared/fields.py)
+CREATE TABLE IF NOT EXISTS custom_fields (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    collection_id INTEGER REFERENCES collections(id) ON DELETE CASCADE,   -- NULL = todas as coleções
+    name TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('text','number','date','choice','boolean')),
+    options_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_field_values (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    field_id INTEGER NOT NULL REFERENCES custom_fields(id) ON DELETE CASCADE,
+    value TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','ai')),   -- 'ai' = sugestão aceita por uma pessoa
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (video_id, field_id)
+);
 """
 
 

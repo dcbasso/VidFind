@@ -13,7 +13,24 @@
   <script src="/static/conversion.js"></script>
   <script src="/static/upscaling.js"></script>
   <script src="/static/collections.js"></script>
+  <link rel="stylesheet" href="/static/fields.css">
+  <script src="/static/fields.js"></script>
   <style>
+    .adm { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .adm-body { min-width: 0; }
+    .adm-body > .card { overflow-x: auto; }
+    .adm-nav { display: flex; flex-direction: column; gap: 14px; }
+    .adm-group h2 { font-size: 12px; font-weight: 600; color: var(--color-neutral-400); padding: 0 10px 4px; }
+    .adm-nav .tab-btn { display: block; width: 100%; min-height: 32px; text-align: left; text-transform: none; letter-spacing: normal;
+      font-size: 14px; font-weight: 400; border: 0; border-radius: var(--radius-sm); padding: 6px 10px; }
+    .adm-nav .tab-btn.hidden { display: none; }
+    .adm-nav .tab-btn.active { background: color-mix(in srgb, var(--color-text) 11%, transparent); color: var(--color-text); font-weight: 600; }
+    .adm-body .btn-sm { min-height: 28px; }
+    .adm-body input[type="checkbox"] { min-width: 18px; min-height: 18px; }
+    @media (max-width: 820px) {
+      .adm { grid-template-columns: minmax(0, 1fr); }
+      .adm-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    }
     .job-card {
       border: 1px solid var(--color-divider); border-radius: var(--radius-md);
       padding: 14px; background: var(--color-bg); margin-bottom: 12px;
@@ -38,18 +55,32 @@
 
     <div id="global-msg" class="alert hidden"></div>
 
-    <div class="tabs">
-      <button class="tab-btn active" data-tab="queue" data-i18n="admin.tab.queue"></button>
-      <button class="tab-btn" data-tab="collections" data-i18n="coll.title"></button>
-      <button class="tab-btn admin-only hidden" data-tab="tags" data-i18n="tags.title"></button>
-      <button class="tab-btn" data-tab="inbox" data-i18n="admin.tab.inbox"></button>
-      <button class="tab-btn" data-tab="keys" data-i18n="admin.tab.keys"></button>
-      <button class="tab-btn admin-only hidden" data-tab="users" data-i18n="admin.tab.users"></button>
-      <button class="tab-btn admin-only hidden" data-tab="ai" data-i18n="admin.tab.ai"></button>
-      <button class="tab-btn admin-only hidden" data-tab="metrics" data-i18n="admin.tab.metrics"></button>
-      <button class="tab-btn admin-only hidden" data-tab="skills" data-i18n="admin.tab.skills"></button>
-      <button class="tab-btn admin-only hidden" data-tab="settings" data-i18n="admin.tab.settings"></button>
-    </div>
+    <div class="adm">
+    <nav class="adm-nav" data-i18n-aria="admin.sections">
+      <div class="adm-group">
+        <h2 data-i18n="admin.g.queue"></h2>
+          <button class="tab-btn active" data-tab="queue" data-i18n="admin.tab.queue"></button>
+      </div>
+      <div class="adm-group">
+        <h2 data-i18n="admin.g.library"></h2>
+          <button class="tab-btn" data-tab="collections" data-i18n="coll.title"></button>
+          <button class="tab-btn admin-only hidden" data-tab="tags" data-i18n="tags.title"></button>
+          <button class="tab-btn admin-only hidden" data-tab="fields" data-i18n="fld.title"></button>
+      </div>
+      <div class="adm-group admin-only hidden">
+        <h2 data-i18n="admin.g.ai"></h2>
+          <button class="tab-btn admin-only hidden" data-tab="ai" data-i18n="admin.tab.ai"></button>
+          <button class="tab-btn admin-only hidden" data-tab="metrics" data-i18n="admin.tab.metrics"></button>
+          <button class="tab-btn admin-only hidden" data-tab="skills" data-i18n="admin.tab.skills"></button>
+      </div>
+      <div class="adm-group">
+        <h2 data-i18n="admin.g.system"></h2>
+          <button class="tab-btn admin-only hidden" data-tab="users" data-i18n="admin.tab.users"></button>
+          <button class="tab-btn" data-tab="keys" data-i18n="admin.tab.keys"></button>
+          <button class="tab-btn admin-only hidden" data-tab="settings" data-i18n="admin.tab.settings"></button>
+      </div>
+    </nav>
+    <div class="adm-body">
 
     <!-- TAB: Queue -->
     <div id="pane-queue" class="card">
@@ -73,67 +104,7 @@
 
     <div id="pane-collections" class="card hidden"></div>
     <div id="pane-tags" class="card hidden"></div>
-
-    <!-- TAB: Samba Inbox -->
-    <div id="pane-inbox" class="card hidden">
-      <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <div>
-          <div class="section-title" style="margin:0" data-i18n="inbox.title"></div>
-          <div class="muted" id="inbox-path-label"></div>
-        </div>
-        <button class="btn" onclick="loadInbox()" data-i18n="inbox.rescan"></button>
-      </div>
-      <div id="inbox-list" style="margin-bottom:16px"></div>
-
-      <div class="section-title" data-i18n="inbox.options"></div>
-      <div class="grid-2">
-        <div class="field">
-          <label for="inbox-folder" data-i18n="inbox.coll"></label>
-          <select class="select" id="inbox-folder"></select>
-        </div>
-        <div class="field">
-          <label for="inbox-primary-lang" data-i18n="lang.primary"></label>
-          <select class="select" id="inbox-primary-lang">
-            <option value="pt-BR">Português (Brasil)</option>
-            <option value="en">English</option>
-            <option value="es">Español</option>
-          </select>
-        </div>
-      </div>
-      <div class="grid-2">
-        <div class="field">
-          <label data-i18n="lang.extra"></label>
-          <div class="chip-group" id="inbox-extra-langs">
-            <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
-            <label class="chip"><input type="checkbox" value="en"> English</label>
-            <label class="chip"><input type="checkbox" value="es"> Español</label>
-          </div>
-        </div>
-        <div class="field">
-          <label data-i18n="conv.title"></label>
-          <div id="inbox-conv"></div>
-        </div>
-      </div>
-      <div class="grid-2">
-        <div class="field">
-          <label><span data-i18n="inbox.interval"></span>: <span id="inbox-interval-val">10s</span></label>
-          <input type="range" id="inbox-interval" min="2" max="10" step="1" value="10" style="accent-color:var(--color-accent)">
-        </div>
-        <div class="field">
-          <label for="inbox-priority" data-i18n="prio.label"></label>
-          <select class="select" id="inbox-priority">
-            <option value="1" data-i18n="prio.low"></option>
-            <option value="5" selected data-i18n="prio.normal"></option>
-            <option value="10" data-i18n="prio.high"></option>
-          </select>
-        </div>
-      </div>
-      <div class="row">
-        <label class="chip"><input type="checkbox" id="inbox-subs" checked> <span data-i18n="inbox.subs"></span></label>
-        <label class="chip"><input type="checkbox" id="inbox-scenes" checked> <span data-i18n="inbox.scenes"></span></label>
-        <button class="btn btn-primary" id="inbox-import-btn" onclick="importInboxSelected()" data-i18n="inbox.import"></button>
-      </div>
-    </div>
+    <div id="pane-fields" class="card hidden"></div>
 
     <!-- TAB: API Keys -->
     <div id="pane-keys" class="card hidden">
@@ -315,6 +286,8 @@
       <div id="up-box" style="max-width:520px;margin-top:24px"></div>
       <div id="ck-box" style="max-width:520px;margin-top:24px"></div>
     </div>
+    </div>
+    </div>
   </div>
 
   <script>
@@ -352,7 +325,6 @@
       }
 
       await VFColl.load();
-      fillInboxColl();
       openHash();
       loadJobs();
       setInterval(() => { if (activeTab === "queue") loadJobs(); }, 3000);
@@ -360,8 +332,7 @@
 
     function renderUser() {
     }
-    const fillInboxColl = () => VFColl.fill(document.getElementById("inbox-folder"), { empty: "inbox.keepSub" });
-    const loadCollections = () => VFColl.manager(document.getElementById("pane-collections"), flash).then(fillInboxColl);
+    const loadCollections = () => VFColl.manager(document.getElementById("pane-collections"), flash);
     async function loadTags() {
       const box = document.getElementById("pane-tags");
       const list = (await (await fetch("/api/tags")).json()).tags;
@@ -386,6 +357,7 @@
       box.append(table);
     }
     function openHash() {
+      if (location.hash === "#inbox") return location.replace("/upload?src=folder");   // endereço antigo
       const b = location.hash && document.querySelector(`.tab-btn[data-tab="${CSS.escape(location.hash.slice(1))}"]:not(.hidden)`);
       if (b) b.click();
     }
@@ -396,13 +368,13 @@
       btn.addEventListener("click", () => {
         activeTab = btn.dataset.tab;
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-        ["queue", "collections", "tags", "inbox", "keys", "users", "ai", "metrics", "skills", "settings"].forEach(t => {
+        ["queue", "collections", "tags", "fields", "keys", "users", "ai", "metrics", "skills", "settings"].forEach(t => {
           document.getElementById("pane-" + t).classList.toggle("hidden", t !== activeTab);
         });
         if (activeTab === "queue") loadJobs();
         if (activeTab === "collections") loadCollections();
         if (activeTab === "tags") loadTags();
-        if (activeTab === "inbox") { fillInboxColl(); loadInbox(); if (!inboxConv) VFConv.picker(document.getElementById("inbox-conv")).then(c => { inboxConv = c; }); }
+        if (activeTab === "fields") VFFields.manager(document.getElementById("pane-fields"), flash);
         if (activeTab === "keys") loadKeys();
         if (activeTab === "users") loadUsers();
         if (activeTab === "ai") loadAI();
@@ -495,61 +467,6 @@
         body: JSON.stringify({ priority: parseInt(priority, 10) }),
       });
       loadJobs();
-    }
-
-    // Samba Inbox
-    document.getElementById("inbox-interval").addEventListener("input", (e) => {
-      document.getElementById("inbox-interval-val").textContent = e.target.value + "s";
-    });
-    async function loadInbox() {
-      const data = await fetch("/api/inbox").then(r => r.json());
-      document.getElementById("inbox-path-label").textContent = t("inbox.path", { path: data.inbox_path });
-      const list = document.getElementById("inbox-list");
-      if (!data.files || !data.files.length) {
-        list.innerHTML = `<div class="muted">${t("inbox.none", { dir: "<code>" + esc(data.inbox_subdir) + "</code>" })}</div>`;
-        return;
-      }
-      list.innerHTML = `<table class="table">
-        <thead><tr><th></th><th>${t("inbox.file")}</th><th>${t("inbox.sub")}</th><th>${t("inbox.size")}</th><th>${t("common.status")}</th></tr></thead>
-        <tbody>${data.files.map(f => `
-          <tr>
-            <td><input type="checkbox" class="inbox-cb" value="${esc(f.rel_path)}" ${f.status === "ready" ? "" : "disabled"}></td>
-            <td>${esc(f.name)}</td>
-            <td class="muted">${esc(f.subfolder || "—")}</td>
-            <td>${fmtBytes(f.size)}</td>
-            <td><span class="badge ${f.status === "ready" ? "badge-completed" : "badge-paused"}">${t(f.status === "ready" ? "inbox.ready" : "inbox.copying")}</span></td>
-          </tr>`).join("")}
-        </tbody></table>`;
-    }
-
-    let inboxConv = null;
-    async function importInboxSelected() {
-      if (!inboxConv) return;
-      const files = [...document.querySelectorAll(".inbox-cb:checked")].map(el => el.value);
-      if (!files.length) { flash(t("inbox.pick"), true); return; }
-      const primary_lang = document.getElementById("inbox-primary-lang").value;
-      const extra_langs = [...document.querySelectorAll("#inbox-extra-langs input:checked")].map(el => el.value).filter(l => l !== primary_lang);
-
-      const r = await fetch("/api/inbox/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          files,
-          folder: document.getElementById("inbox-folder").value,
-          primary_lang,
-          extra_langs,
-          profile_ids: inboxConv.selected(),
-          timebox_interval: parseInt(document.getElementById("inbox-interval").value, 10),
-          priority: parseInt(document.getElementById("inbox-priority").value, 10),
-          generate_subtitles: document.getElementById("inbox-subs").checked,
-          generate_scenes: document.getElementById("inbox-scenes").checked,
-        }),
-      });
-      const data = await r.json();
-      if (!r.ok) { flash(t("inbox.error", { error: data.error || "" }), true); return; }
-      flash(t("inbox.done", { n: data.jobs.length }), false);
-      VFJobs.message(document.getElementById("global-msg"), t("inbox.done", { n: data.jobs.length }) + " " + data.jobs.map(j => "#" + j.id).join(" "));
-      loadInbox();
     }
 
     // API Keys
@@ -984,8 +901,7 @@
     }
     VFI18N.init();
     VFI18N.onChange(() => {
-      renderStatic(); renderUser(); fillInboxColl(); if (!document.getElementById("pane-settings").classList.contains("hidden")) loadUpscaling();
-      inboxConv = null;   // o seletor de perfis é montado de novo na língua escolhida
+      renderStatic(); renderUser(); if (!document.getElementById("pane-settings").classList.contains("hidden")) loadUpscaling();
       document.querySelector(".tab-btn.active").click();
     });
     renderStatic();

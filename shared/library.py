@@ -12,11 +12,11 @@ import json
 import requests
 
 from shared import collections_registry as collections
-from shared import review, tags, tech
+from shared import fields, review, tags, tech
 from shared.db import get_db, list_catalog_videos
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
-FILTERS = ("folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review")
+FILTERS = ("folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
 
@@ -44,7 +44,7 @@ def listing(url: str, headers: dict, indexes: tuple[str, str] = ("videos", "vide
     def legacy(h: dict) -> dict:
         return {"video_id": None, "video_path": h["video_path"], "raw_path": None, "video_name": h.get("video_name"),
                 "folder": h.get("folder"), "primary_lang": "pt-BR", "segment_count": 0, "tags": [], "langs": [],
-                "review": None, "open_comments": 0, "created_at": None, "job_id": None, "job_status": "completed", "job_progress": 100.0, "job_step": None}
+                "review": None, "open_comments": 0, "fields": [], "created_at": None, "job_id": None, "job_status": "completed", "job_progress": 100.0, "job_step": None}
 
     try:                                    # o catálogo faz o vídeo recém-enviado aparecer na hora
         tagged = tags.by_video()
@@ -54,7 +54,7 @@ def listing(url: str, headers: dict, indexes: tuple[str, str] = ("videos", "vide
                 "video_id": v["id"], "video_path": vp, "raw_path": v["raw_path"], "video_name": v["name"],
                 "folder": v["folder"], "primary_lang": v["primary_lang"], "segment_count": 0,
                 "tags": tagged.get(v["id"], []), "langs": [],
-                "review": None, "open_comments": 0, "created_at": v["created_at"],
+                "review": None, "open_comments": 0, "fields": [], "created_at": v["created_at"],
                 "job_id": v.get("latest_job_id"), "job_status": v.get("job_status"),
                 "job_progress": v.get("job_progress"), "job_step": v.get("job_current_step"),
             }
@@ -65,6 +65,13 @@ def listing(url: str, headers: dict, indexes: tuple[str, str] = ("videos", "vide
         statuses, opened = review.by_video()
         for item in seen.values():
             item["review"], item["open_comments"] = statuses.get(item["video_id"]), opened.get(item["video_id"], 0)
+    except Exception:
+        pass
+
+    try:                                    # idem para os campos personalizados
+        filled = fields.by_video()
+        for item in seen.values():
+            item["fields"] = filled.get(item["video_id"], [])
     except Exception:
         pass
 
@@ -132,6 +139,8 @@ def _values(video: dict, key: str) -> set[str]:
         return {video.get("review") or "none"}
     if key == "lang":
         return set(video.get("langs") or [])
+    if key == "field":                      # só escolha e sim/não viram filtro: "<campo>:<valor>"
+        return {f"{f['id']}:{f['value']}" for f in video.get("fields") or [] if f["type"] in ("choice", "boolean")}
     if not info:
         return set()
     if key == "resolution":
@@ -166,11 +175,18 @@ def _order(videos: list[dict], sort: str) -> list[dict]:
     return known + [v for v in by_name if value(v) is None]      # sem o dado vai para o fim
 
 
+def _searchable(video: dict) -> str:
+    """Onde a busca por texto do Acervo procura: nome do vídeo e valores dos campos personalizados."""
+    words = [str(video.get("video_name") or "")]
+    words += [str(f["value"]) for f in video.get("fields") or [] if f["type"] != "boolean"]
+    return "\n".join(words).casefold()
+
+
 def query(videos: list[dict], params: dict) -> dict:
     """`videos` já passou por attach_tech. Devolve a página e, por filtro, quantos vídeos há em cada opção."""
     text = str(params.get("q") or "").strip().casefold()
     wanted = {k: str(params.get(k)) for k in FILTERS if params.get(k) not in (None, "")}
-    base = [v for v in videos if text in str(v.get("video_name") or "").casefold()]
+    base = [v for v in videos if text in _searchable(v)]
     values = [{k: _values(v, k) for k in FILTERS} for v in base]
 
     def passes(have: dict, skip: str | None = None) -> bool:

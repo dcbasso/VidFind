@@ -103,6 +103,21 @@ Nothing to install. **Home** is the first screen: videos waiting for review, ope
 the system totals. The search box at the top is on every screen (`/` focuses it). Results are grouped by video, and
 "Search in" limits them to speech or scenes (the old `?tab=legendas` and `?tab=cenas` addresses still work).
 
+## Add videos (new interface)
+
+**Add** in the menu has three tabs: upload a file, paste links (needs the `downloader` service, see
+[DOWNLOADER.md](DOWNLOADER.md)) and import from the network folder (files copied to the inbox folder by Samba). The
+old addresses `/?tab=downloader` and `/admin#inbox` lead there.
+
+## Custom fields (new interface)
+
+Nothing to install: two new tables (`custom_fields`, `video_field_values`) are created when the web container starts.
+Copy `vidfind.db` first. In **Admin > Fields**, create a field (text, number, date, choice list or yes/no) for one
+collection or for all. Fill it under **Details** on the video page. Values are found by the search box and the Library
+text filter; choice and yes/no fields also become a Library filter. **Suggest with AI** needs a model in Admin > AI
+models and a video with transcript or scenes; nothing is stored until a person saves. Deleting a field deletes its
+values.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps

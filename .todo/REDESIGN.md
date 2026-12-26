@@ -156,11 +156,16 @@ Legendas e Cenas viraram o filtro "Onde buscar".
 
 ### 8. Demais telas
 
+Feita na branch `redesign-dec-2026-08`, junto com a 9: Adicionar (arquivo, link e pasta de rede), menu com Assistente
+e Criar (Receitas dentro), Admin em Fila, Acervo, IA e Sistema, perfil em duas colunas.
+
 - **Adicionar**: upload, link e pasta de rede juntos.
 - Criar (vídeos, imagens, elementos, receitas), Admin em quatro grupos, perfil e login.
 - Perguntar passa a ser o Assistente; os endereços antigos redirecionam.
 
 ### 9. Campos personalizados
+
+Feita na branch `redesign-dec-2026-08`. Não há lista pronta: o admin cria os campos que quiser em Admin > Campos.
 
 - Campos definidos pelo admin por coleção, pesquisáveis.
 - Sugestão de preenchimento pela IA, sempre revisada por uma pessoa.

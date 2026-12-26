@@ -221,7 +221,7 @@ VER VÍDEO, faz `currentTime = start` no `loadedmetadata`, mostra "saltou para
 HH:MM:SS" e link "abrir página completa" → `/video`. Fecha por X, clique fora e `Esc`.
 
 ### Atalhos de teclado
-`/` foca a busca; `1·2·3·4` trocam de aba (geral/legendas/cenas/vídeos); `Esc` fecha modal/diálogo/popover.
+`/` foca a busca; `1`–`6` trocam de tela (seção 5.1); `Esc` fecha modal/diálogo/popover.
 Ignorados quando o foco está num campo (exceto `Esc`).
 
 ---
@@ -232,7 +232,14 @@ Ignorados quando o foco está num campo (exceto `Esc`).
 - Busca: campo único na barra do topo (`#vf-q`, criado por `shell.js`). Na Busca procura ao digitar; nas outras telas, Enter abre a Busca. `/` foca o campo (no Acervo, o filtro por nome)
 - A URL guarda `q` e `type` (voltar do vídeo restaura os resultados)
 - Resultados agrupados por vídeo, na ordem do melhor trecho; 3 trechos visíveis e "Mostrar mais"
-- Atalhos 1–6: Início, Busca, Vídeos, Perguntar, Receitas, Downloader
+- Atalhos 1–6: Início, Busca, Vídeos, Assistente, Criar, Adicionar
+- Abaixo da Busca, "Encontrado nos campos" (`#field-hits`, `GET /api/fields/search`)
+
+## 5.2 Adicionar (`/upload`) e Admin
+
+- `/upload?src=file|link|folder`: enviar arquivo (no próprio template), de um link (`static/add_link.js`) e pasta de rede (`static/add_folder.js`); estilo em `add.css`. `/?tab=downloader` e `/admin#inbox` redirecionam
+- Admin em quatro grupos (`.adm-nav`): Fila; Acervo (Coleções, Tags, Campos); IA (Modelos, Medições, Skills); Sistema (Usuários, API Keys, Configurações)
+- Campos personalizados: `static/fields.js` + `fields.css` (`VFFields.video`, `.manager`, `.showHits`). Sugestão da IA nunca é gravada sem a pessoa salvar
 
 ---
 

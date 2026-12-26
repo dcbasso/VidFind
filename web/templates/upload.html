@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title data-i18n="up.pageTitle">VidFind — Upload de Vídeo</title>
+  <title data-i18n="add.pageTitle">VidFind — Adicionar</title>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
@@ -12,8 +12,10 @@
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
+  <link rel="stylesheet" href="/static/add.css">
   <style>
     .dropzone {
+      display: block; width: 100%; background: transparent; color: inherit; font: inherit;
       border: 2px dashed var(--color-divider); border-radius: var(--radius-lg);
       padding: 36px 20px; text-align: center; cursor: pointer;
       transition: border-color .15s, background .15s;
@@ -30,11 +32,18 @@
 <body>
   <script src="/static/shell.js" data-page="upload"></script>
   <div class="container">
-    <h1 class="page-title" data-i18n="up.title"></h1>
-    <p class="muted" style="margin-bottom:18px" data-i18n-html="up.intro"></p>
+    <h1 class="page-title" data-i18n="add.title"></h1>
+    <p class="muted" style="margin-bottom:12px" data-i18n="add.intro"></p>
+    <div class="tabs add-tabs" role="tablist" data-i18n-aria="add.sources">
+      <button type="button" class="tab-btn" role="tab" id="src-file" data-src="file" aria-controls="add-file" data-i18n="add.src.file"></button>
+      <button type="button" class="tab-btn" role="tab" id="src-link" data-src="link" aria-controls="add-link" data-i18n="add.src.link"></button>
+      <button type="button" class="tab-btn" role="tab" id="src-folder" data-src="folder" aria-controls="add-folder" data-i18n="add.src.folder"></button>
+    </div>
 
-    <div id="msg-box" class="alert hidden"></div>
+    <div id="msg-box" class="alert hidden" role="status"></div>
 
+    <div id="add-file" role="tabpanel" aria-labelledby="src-file" hidden>
+    <p class="muted" style="margin-bottom:14px" data-i18n-html="up.intro"></p>
     <!-- Step 1: Select file & folder + resumable upload -->
     <div class="card" id="step-upload">
       <div class="section-title" data-i18n="up.step1"></div>
@@ -49,11 +58,11 @@
         </div>
       </div>
 
-      <div class="dropzone" id="dropzone">
-        <div style="font-size:15px;font-weight:500;margin-bottom:6px" data-i18n="up.drop"></div>
-        <div class="muted" data-i18n="up.formats"></div>
-        <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,.mpg,.mpeg,.vob,.ts,.m2ts,.mts,.avi,video/*" class="hidden">
-      </div>
+      <button type="button" class="dropzone" id="dropzone">
+        <span style="display:block;font-size:15px;font-weight:500;margin-bottom:6px" data-i18n="up.drop"></span>
+        <span class="muted" data-i18n="up.formats"></span>
+      </button>
+      <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,.mpg,.mpeg,.vob,.ts,.m2ts,.mts,.avi,video/*" class="hidden">
 
       <div id="upload-progress-wrap" class="hidden" style="margin-top:16px">
         <div class="row" style="justify-content:space-between;margin-bottom:6px">
@@ -142,8 +151,74 @@
         <button class="btn" onclick="window.location.reload()" data-i18n="up.another"></button>
       </div>
     </div>
+    </div>
+    <div id="add-link" role="tabpanel" aria-labelledby="src-link" hidden></div>
+    <div id="add-folder" role="tabpanel" aria-labelledby="src-folder" hidden>
+    
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <div>
+          <div class="section-title" style="margin:0" data-i18n="inbox.title"></div>
+          <div class="muted" id="inbox-path-label"></div>
+        </div>
+        <button type="button" class="btn" id="inbox-rescan" data-i18n="inbox.rescan"></button>
+      </div>
+      <div id="inbox-list" style="margin-bottom:16px"></div>
+
+      <div class="section-title" data-i18n="inbox.options"></div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="inbox-folder" data-i18n="inbox.coll"></label>
+          <select class="select" id="inbox-folder"></select>
+        </div>
+        <div class="field">
+          <label for="inbox-primary-lang" data-i18n="lang.primary"></label>
+          <select class="select" id="inbox-primary-lang">
+            <option value="pt-BR">Português (Brasil)</option>
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label data-i18n="lang.extra"></label>
+          <div class="chip-group" id="inbox-extra-langs">
+            <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
+            <label class="chip"><input type="checkbox" value="en"> English</label>
+            <label class="chip"><input type="checkbox" value="es"> Español</label>
+          </div>
+        </div>
+        <div class="field">
+          <label data-i18n="conv.title"></label>
+          <div id="inbox-conv"></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label><span data-i18n="inbox.interval"></span>: <span id="inbox-interval-val">10s</span></label>
+          <input type="range" id="inbox-interval" min="2" max="10" step="1" value="10" style="accent-color:var(--color-accent)">
+        </div>
+        <div class="field">
+          <label for="inbox-priority" data-i18n="prio.label"></label>
+          <select class="select" id="inbox-priority">
+            <option value="1" data-i18n="prio.low"></option>
+            <option value="5" selected data-i18n="prio.normal"></option>
+            <option value="10" data-i18n="prio.high"></option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <label class="chip"><input type="checkbox" id="inbox-subs" checked> <span data-i18n="inbox.subs"></span></label>
+        <label class="chip"><input type="checkbox" id="inbox-scenes" checked> <span data-i18n="inbox.scenes"></span></label>
+        <button class="btn btn-primary" id="inbox-import-btn" data-i18n="inbox.import"></button>
+      </div>
+    </div>
+    </div>
   </div>
 
+  <script src="/static/add_link.js"></script>
+  <script src="/static/add_folder.js"></script>
   <script>
 
     let selectedFile = null;
@@ -378,16 +453,44 @@
     function renderStatic() {
       VFI18N.applyStatic();
     }
+
+    // ── Origem: arquivo, link ou pasta de rede (?src=) ──
+    const SOURCES = ["file", "link", "folder"];
+    const srcTabs = [...document.querySelectorAll(".add-tabs .tab-btn")];
+    let source = null;
+    function showSource(id, focus) {
+      source = SOURCES.includes(id) ? id : "file";
+      srcTabs.forEach((b) => {
+        const on = b.dataset.src === source;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+        document.getElementById("add-" + b.dataset.src).hidden = !on;
+        if (on && focus) b.focus();
+      });
+      document.getElementById("msg-box").classList.add("hidden");
+      history.replaceState(null, "", source === "file" ? "/upload" : "/upload?src=" + source);
+      if (source === "link") VFAddLink.show(document.getElementById("add-link")); else VFAddLink.hide();
+      if (source === "folder") VFAddFolder.show();
+    }
+    srcTabs.forEach((b) => b.addEventListener("click", () => showSource(b.dataset.src)));
+    document.querySelector(".add-tabs").addEventListener("keydown", (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      showSource(SOURCES[(SOURCES.indexOf(source) + step + SOURCES.length) % SOURCES.length], true);
+    });
     VFI18N.init();
     VFI18N.onChange(async () => {
-      renderStatic(); fillColl(); updateFrameEstimate();
+      renderStatic(); fillColl(); updateFrameEstimate(); VFAddLink.relabel();
+      if (source === "folder") VFAddFolder.relabel();
       if (conv) {   // remonta o seletor de perfis sem perder o que foi marcado
         const chosen = conv.selected();
         conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe, selected: chosen });
       }
     });
     renderStatic();
-    init();
+    init().then(() => showSource(new URLSearchParams(location.search).get("src")));
   </script>
 </body>
 </html>

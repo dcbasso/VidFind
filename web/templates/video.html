@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="/static/assistant.css">
   <link rel="stylesheet" href="/static/video.css">
   <script src="/static/comments.js"></script>
+  <link rel="stylesheet" href="/static/fields.css">
+  <script src="/static/fields.js"></script>
   <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/upscaling.js"></script>
@@ -626,10 +628,12 @@
     let variants = [];
     try { variants = await fetchResolutionVariants(); } catch (e) { /* sem versões */ }
     const list = variants.length ? variants : [{ label: t("video.dlVideo"), path: videoPath }];
-    pane.innerHTML = techHtml()
+    pane.innerHTML = `<div class="meta-group" id="fields-box"></div>`
+      + techHtml()
       + group("vp.tech.indexed", rows([["vp.tl.speech", String(speech.length)], ["vp.tl.scenes", String(sceneList.length)]]))
       + group("vp.tech.versions", list.map(v => `<details class="version" data-path="${escHtml(v.path)}"><summary>${escHtml(versionName(v))}
           <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></summary><div></div></details>`).join(""));
+    VFFields.video(pane.querySelector("#fields-box"), videoPath);
     pane.querySelectorAll("details.version").forEach(d => d.addEventListener("toggle", async () => {
       const body = d.querySelector("div");
       if (!d.open || body.innerHTML) return;

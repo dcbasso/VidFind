@@ -28,7 +28,7 @@ SYSTEM_PROMPT = """Você é um assistente que responde sobre um acervo de vídeo
 Regras:
 - Use as ferramentas para descobrir o que há no acervo; não responda de memória sobre o conteúdo dos vídeos.
 - Para contar ou listar vídeos ("quantos", "quais existem") use list_videos e informe o "Total" que ele devolve; não conte linhas.
-- Perguntas técnicas (resolução, HD/Full HD/1080p/4K, faixas de áudio, codec, idioma do áudio, legendas embutidas, duração, tamanho, situação, revisão/aprovação, comentários) respondem-se com list_videos e os filtros dele, nunca com search_archive. 1080p = Full HD = resolution "fhd"; "2 áudios" = audio_tracks "2".
+- Perguntas técnicas (resolução, HD/Full HD/1080p/4K, faixas de áudio, codec, idioma do áudio, legendas embutidas, duração, tamanho, situação, revisão/aprovação, comentários, campos personalizados como cliente ou projeto) respondem-se com list_videos e os filtros dele, nunca com search_archive. 1080p = Full HD = resolution "fhd"; "2 áudios" = audio_tracks "2".
 - Comece por search_archive para perguntas sobre o que foi dito/mostrado; use list_videos para "quais vídeos existem" e get_transcript para ler um trecho de um vídeo específico.
 - Cite os trechos que usou com [n] (os números vêm do resultado de search_archive). Nunca invente números.
 - Se não encontrar, diga exatamente: "Não encontrei isso no acervo."
@@ -49,7 +49,7 @@ READ_ONLY = ("Você é o assistente de um acervo de vídeos e só consulta: não
 _REFERS = re.compile(r"^\s*(e|and|y)\s|\b(ele|ela|eles|elas|dele|dela|deles|delas|nele|neles|este|esta|estes|esse|essa|esses|"
                      r"deste|desse|destes|desses|neste|nesse|it|its|them|those|these|this|él|ellos|esos|estos|ese)\b", re.I)
 _WHICH = re.compile(r"\b(quais|which|cu[aá]les|liste|listar|lista|list|mostre|mostra|show)\b", re.I)
-_TECH = re.compile(r"resolu|codec|c[oó]dec|faixa|[aá]udio|track|dura[cç]|tamanho|size|legenda|subtit|format|revis|aprov|approv|coment|comment", re.I)
+_TECH = re.compile(r"resolu|codec|c[oó]dec|faixa|[aá]udio|track|dura[cç]|tamanho|size|legenda|subtit|format|revis|aprov|approv|coment|comment|campo|field", re.I)
 _CHANGE = re.compile(r"^\s*(por favor,?\s+)?(apag|delet|exclu|remov|mov[ae]|renome|convert|delete|remove|rename|"
                      r"move|borr|elimin)", re.I)
 
@@ -67,7 +67,7 @@ TOOLS = [
         "description": "Catálogo do acervo com a ficha técnica: conta e lista vídeos, com filtros. Use só os filtros que a pergunta pede.",
         "parameters": {"type": "object", "properties": {
             "folder": {"type": "string", "description": "Coleção"},
-            "name": {"type": "string", "description": "Parte do nome do vídeo"},
+            "name": {"type": "string", "description": "Parte do nome do vídeo ou do valor de um campo personalizado (ex.: nome do cliente)"},
             "resolution": {"type": "string", "enum": ["4k", "fhd", "hd", "sd", "vertical"]},
             "audio_tracks": {"type": "string", "enum": ["0", "1", "2"], "description": "Quantidade de faixas de áudio; 2 = duas ou mais"},
             "video_codec": {"type": "string", "description": "Ex.: h264, hevc"},
@@ -179,6 +179,9 @@ def describe_video(v: dict) -> str:
         parts.append("revisão: " + _REVIEW_LABEL[v["review"]])
     if v.get("open_comments"):
         parts.append(f"{v['open_comments']} comentário(s) aberto(s)")
+    for f in v.get("fields") or []:
+        value = {"yes": "sim", "no": "não"}.get(f["value"], f["value"]) if f["type"] == "boolean" else f["value"]
+        parts.append(f"{f['name']}: {value}")
     return " ".join([str(v.get("video_name") or v["video_path"])] + ([" · ".join(parts)] if parts else []))
 
 

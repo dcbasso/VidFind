@@ -297,7 +297,7 @@
         ${btn("vfa-convs", t("asst.conversations"), "☰", 'aria-expanded="false"')}
         <h2 class="vfa-title">${esc(t("asst.title"))}</h2>
         ${btn("vfa-new", t("asst.new"), "＋")}
-        <a class="vfa-icon vfa-expand" href="/?tab=perguntar" aria-label="${esc(t("asst.expand"))}" title="${esc(t("asst.expand"))}">⤢</a>
+        <a class="vfa-icon vfa-expand" href="/?tab=assistente" aria-label="${esc(t("asst.expand"))}" title="${esc(t("asst.expand"))}">⤢</a>
         ${btn("vfa-min", t("asst.minimize"), "–")}
         ${btn("vfa-end", t("asst.close"), "×")}
       </div>

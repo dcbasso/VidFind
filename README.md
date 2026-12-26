@@ -157,6 +157,9 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |
 | Home | Videos to review, open comments and recently added videos on the first screen |
 | One search | A search box on every screen for speech and scenes, with results grouped by video and each moment playable |
+| Add videos | File upload, links and the network folder on one screen (`/upload`) |
+| Administration | Grouped as Queue, Library, AI and System |
+| Custom fields | The admin defines fields per collection (client, project, date…); they are searchable, filterable in the Library and known to the assistant. AI can suggest values, and a person checks them before saving |
 | Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |
 
 ---

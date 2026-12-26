@@ -388,6 +388,23 @@ def build_openapi_spec(server_url: str = "") -> dict:
             },
             "/api/video/review": {"put": {"summary": "Status de revisão: {video_path, status: review|changes|approved|''}",
                                           "responses": {"200": {"description": "Lista atualizada"}}}},
+            "/api/fields": {
+                "get": {"summary": "Campos personalizados definidos", "responses": {"200": {"description": "Lista"}}},
+                "post": {"summary": "Criar campo (admin): {name, type: text|number|date|choice|boolean, options?, collection_id?}",
+                         "responses": {"201": {"description": "Criado"}, "409": {"description": "Nome repetido ou limite"}}},
+            },
+            "/api/fields/{id}": {
+                "patch": {"summary": "Renomear ou mudar opções (admin): {name?, options?}", "responses": {"200": {"description": "Campo"}}},
+                "delete": {"summary": "Apagar o campo e os valores (admin)", "responses": {"200": {"description": "Apagado"}}},
+            },
+            "/api/fields/search": {"get": {"summary": "Vídeos com o texto (q, mín. 2 letras; folder?) em algum campo", "responses": {"200": {"description": "Lista"}}}},
+            "/api/video/fields": {
+                "get": {"summary": "Campos do vídeo, com valores (video_path)", "responses": {"200": {"description": "Lista"}}},
+                "put": {"summary": "Gravar valores: {video_path, values: {id: valor}, from_ai?: [id]}; vazio apaga",
+                        "responses": {"200": {"description": "Lista"}, "400": {"description": "Valor não cabe no tipo"}}},
+            },
+            "/api/video/fields/suggest": {"post": {"summary": "IA sugere valores a partir da transcrição e das cenas; não grava: {video_path, model_id?}",
+                                                   "responses": {"200": {"description": "Sugestões"}, "422": {"description": "Sem conteúdo ou resposta ilegível"}}}},
             "/api/tags": {"get": {"summary": "Tags do acervo, com contagem", "responses": {"200": {"description": "Lista"}}}},
             "/api/tags/{id}": {"delete": {"summary": "Apagar uma tag de todos os vídeos (admin)", "responses": {"200": {"description": "Apagada"}}}},
             "/api/video/tags": {
