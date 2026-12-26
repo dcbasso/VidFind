@@ -3,7 +3,7 @@
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
-  const MAIN = [["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"]];
+  const MAIN = [["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
   const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
   const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
@@ -29,6 +29,7 @@
     if (key === "resolution") return t("lib.res." + value);
     if (key === "audio") return t("lib.audio." + value);
     if (key === "status") return t("lib.st." + value);
+    if (key === "review") return t("rv." + value);
     if (key === "vcodec" || key === "acodec") return value.toUpperCase();
     if (key === "alang" || key === "slang" || key === "lang") return langName(value);
     return value;
@@ -103,6 +104,12 @@
   }
 
   // ── resultados ──
+  function reviewHtml(v) {
+    const parts = [v.review ? `<span class="lib-review" data-status="${v.review}">${t("rv." + v.review)}</span>` : "",
+      v.open_comments ? `<a href="${href(v)}">${t("cm.open", { n: v.open_comments })}</a>` : ""].filter(Boolean);
+    return parts.length ? `<p class="lib-facts lib-reviewline">${parts.join(" ")}</p>` : "";
+  }
+
   function card(v, i) {
     const tc = v.tech;
     const facts = tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
@@ -117,6 +124,7 @@
         <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
         <p class="lib-facts">${esc(VFColl.label(v.folder))} · ${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</p>
         ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
+        ${reviewHtml(v)}
         ${statusHtml(v)}
         <div class="lib-actions">
           <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t("btn.play")}</button>
@@ -140,7 +148,7 @@
       <td>${rate(tc.bit_rate) || "—"}</td>
       <td>${v.tech ? esc(audioText(tc)) : "—"}</td>
       <td>${tc.size ? h.fmtBytes(tc.size) : "—"}</td>
-      <td>${statusHtml(v) || t("lib.st.ready")}</td>
+      <td>${statusHtml(v) || t("lib.st.ready")}${reviewHtml(v)}</td>
       <td class="lib-rowactions">
         <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t("btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
         <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t("btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>

@@ -55,3 +55,10 @@
   .lib-field .input { max-width: none; min-width: 0; width: 100%; }
   .lib-spacer { display: none; }
 }
+
+.lib-reviewline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lib-review { padding: 1px 8px; border: 1px solid var(--color-divider); border-left-width: 4px; border-radius: var(--radius-sm); color: var(--color-text); }
+.lib-review[data-status="review"] { border-left-color: var(--color-accent); }
+.lib-review[data-status="changes"] { border-left-color: var(--color-accent-2); }
+.lib-review[data-status="approved"] { border-left-color: var(--color-ok, var(--color-accent)); }
+.lib-reviewline a { color: var(--color-accent); text-decoration: underline; }

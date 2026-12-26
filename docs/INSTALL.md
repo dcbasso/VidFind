@@ -88,6 +88,15 @@ Nothing to install. "Captions on video" turns the subtitles on in the player (th
 browser) using `GET /api/subtitle?video_path=...&format=vtt`. The **Details** tab needs the technical data above;
 while a file is still being read it says so.
 
+## Comments and review status (new interface)
+
+Nothing to install: two new tables (`video_comments`, `video_reviews`) are created when the web container starts.
+As with any update, copy `vidfind.db` first. On the video page, the **Comments** tab keeps notes tied to a moment of
+the video (with replies, resolve and "Cut from here"), and **Review** marks the video as *In review*, *Needs
+changes* or *Approved*. The Library filters by that status. Only signed-in users can see or write comments; only the
+author or an admin deletes one. The current interface (port 8080) does not show them, and deleting a video there
+removes its comments too.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps

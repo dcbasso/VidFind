@@ -137,6 +137,9 @@ acompanha a navegação, agente sempre ligado com a ficha técnica e espera comp
 
 ### 6. Comentários e status de revisão
 
+Feita na branch `redesign-dec-2026-06`: comentários com instante, respostas e resolver; marcadores na linha do tempo;
+"criar corte daqui"; status no vídeo, filtro e selo no Acervo e no assistente.
+
 - Comentário com o instante do vídeo, respostas e resolver; marcadores na linha do tempo; "criar corte daqui".
 - Status: em revisão, ajustar, aprovado.
 - Só usuários com login. Link para gente de fora fica para depois.

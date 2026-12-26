@@ -28,7 +28,7 @@ SYSTEM_PROMPT = """Você é um assistente que responde sobre um acervo de vídeo
 Regras:
 - Use as ferramentas para descobrir o que há no acervo; não responda de memória sobre o conteúdo dos vídeos.
 - Para contar ou listar vídeos ("quantos", "quais existem") use list_videos e informe o "Total" que ele devolve; não conte linhas.
-- Perguntas técnicas (resolução, HD/Full HD/1080p/4K, faixas de áudio, codec, idioma do áudio, legendas embutidas, duração, tamanho, situação) respondem-se com list_videos e os filtros dele, nunca com search_archive. 1080p = Full HD = resolution "fhd"; "2 áudios" = audio_tracks "2".
+- Perguntas técnicas (resolução, HD/Full HD/1080p/4K, faixas de áudio, codec, idioma do áudio, legendas embutidas, duração, tamanho, situação, revisão/aprovação, comentários) respondem-se com list_videos e os filtros dele, nunca com search_archive. 1080p = Full HD = resolution "fhd"; "2 áudios" = audio_tracks "2".
 - Comece por search_archive para perguntas sobre o que foi dito/mostrado; use list_videos para "quais vídeos existem" e get_transcript para ler um trecho de um vídeo específico.
 - Cite os trechos que usou com [n] (os números vêm do resultado de search_archive). Nunca invente números.
 - Se não encontrar, diga exatamente: "Não encontrei isso no acervo."
@@ -49,7 +49,7 @@ READ_ONLY = ("Você é o assistente de um acervo de vídeos e só consulta: não
 _REFERS = re.compile(r"^\s*(e|and|y)\s|\b(ele|ela|eles|elas|dele|dela|deles|delas|nele|neles|este|esta|estes|esse|essa|esses|"
                      r"deste|desse|destes|desses|neste|nesse|it|its|them|those|these|this|él|ellos|esos|estos|ese)\b", re.I)
 _WHICH = re.compile(r"\b(quais|which|cu[aá]les|liste|listar|lista|list|mostre|mostra|show)\b", re.I)
-_TECH = re.compile(r"resolu|codec|c[oó]dec|faixa|[aá]udio|track|dura[cç]|tamanho|size|legenda|subtit|format", re.I)
+_TECH = re.compile(r"resolu|codec|c[oó]dec|faixa|[aá]udio|track|dura[cç]|tamanho|size|legenda|subtit|format|revis|aprov|approv|coment|comment", re.I)
 _CHANGE = re.compile(r"^\s*(por favor,?\s+)?(apag|delet|exclu|remov|mov[ae]|renome|convert|delete|remove|rename|"
                      r"move|borr|elimin)", re.I)
 
@@ -75,6 +75,8 @@ TOOLS = [
             "audio_language": {"type": "string", "description": "Código de 3 letras, ex.: por, eng"},
             "subtitle_language": {"type": "string", "description": "Legenda embutida no arquivo"},
             "status": {"type": "string", "enum": ["ready", "processing", "failed"]},
+            "review_status": {"type": "string", "enum": ["review", "changes", "approved", "none"],
+                              "description": "Revisão: review = em revisão, changes = precisa de ajuste, approved = aprovado, none = sem status"},
             "tag": {"type": "string"},
             "sort": {"type": "string", "enum": ["name", "-created", "-duration", "-size", "-resolution"]}}}}},
     {"type": "function", "function": {
@@ -139,7 +141,7 @@ def _tool_search(ctx: Context, args: dict) -> str:
 # nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
 _LIBRARY_ARGS = {"name": "q", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
                  "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
-                 "status": "status", "tag": "tag", "sort": "sort"}
+                 "status": "status", "review_status": "review", "tag": "tag", "sort": "sort"}
 
 
 def _catalog(ctx: Context) -> list[dict]:
@@ -150,6 +152,9 @@ def _catalog(ctx: Context) -> list[dict]:
         for v in videos:
             v["tech"], v["status"] = None, library.status_of(v.get("job_status"))
         return videos
+
+
+_REVIEW_LABEL = {"review": "em revisão", "changes": "precisa de ajuste", "approved": "aprovado"}
 
 
 def describe_video(v: dict) -> str:
@@ -170,6 +175,10 @@ def describe_video(v: dict) -> str:
         parts.append(f"{len(info['audio'])} faixa(s) de áudio" + (f" ({tracks})" if tracks else ""))
         if info.get("subtitle_languages"):
             parts.append("legendas embutidas: " + ", ".join(info["subtitle_languages"]))
+    if v.get("review"):
+        parts.append("revisão: " + _REVIEW_LABEL[v["review"]])
+    if v.get("open_comments"):
+        parts.append(f"{v['open_comments']} comentário(s) aberto(s)")
     return " ".join([str(v.get("video_name") or v["video_path"])] + ([" · ".join(parts)] if parts else []))
 
 
@@ -190,7 +199,7 @@ def _tool_list_videos(ctx: Context, args: dict) -> str:
     transcribed = sum(1 for v in result["items"] if v.get("segment_count"))
     head = f"Total: {result['total']} vídeos"
     head += f" ({transcribed} com transcrição indexada)." if result["total"] == len(lines) else "."
-    if result["without_tech"] and set(params) - {"q", "folder", "tag", "status", "sort"}:
+    if result["without_tech"] and set(params) - {"q", "folder", "tag", "status", "review", "sort"}:
         head += f"\n{result['without_tech']} vídeo(s) ainda sem ficha técnica ficaram de fora."
     extra = f"\n(+{result['total'] - len(lines)} vídeos não listados)" if result["total"] > len(lines) else ""
     if ctx.listed.get("videos"):

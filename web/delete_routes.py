@@ -59,7 +59,7 @@ def delete_preview():
         "name": video["name"], "busy": plan["busy"], "bytes": plan["bytes"],
         "files": len(plan["files"]), "subtitles": len(plan["subtitles"]),
         "cuts": len(plan["cuts"]), "other_users_cuts": sum(c["user_id"] != me["id"] for c in plan["cuts"]),
-        "derived": [d["name"] for d in plan["derived"]],
+        "derived": [d["name"] for d in plan["derived"]], "comments": plan["comments"],
     })
 
 

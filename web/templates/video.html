@@ -11,6 +11,7 @@
   <script src="/static/i18n.js"></script>
   <link rel="stylesheet" href="/static/assistant.css">
   <link rel="stylesheet" href="/static/video.css">
+  <script src="/static/comments.js"></script>
   <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/upscaling.js"></script>
@@ -115,6 +116,7 @@
           <span class="tl-label" data-i18n="vp.tl.speech">Falas</span><span class="tl-track" id="tl-speech"></span>
           <span class="tl-label" data-i18n="vp.tl.scenes">Cenas</span><span class="tl-track" id="tl-scenes"></span>
           <span class="tl-label" data-i18n="vp.tl.cuts">Cortes</span><span class="tl-track" id="tl-cuts"></span>
+          <span class="tl-label" data-i18n="vp.tl.comments">Comentários</span><span class="tl-track" id="tl-comments"></span>
           <span class="tl-head" id="tl-head" aria-hidden="true"></span>
         </div>
         <div class="vp-under">
@@ -131,6 +133,13 @@
           <div class="tag-row" id="head-tags"></div>
           <div class="cut-note" id="detail-source"></div>
         </div>
+        <label class="vp-review" id="review-wrap" hidden><span data-i18n="rv.label">Revisão</span>
+          <select id="review-status" class="select">
+            <option value="" data-i18n="rv.none">Sem status</option>
+            <option value="review" data-i18n="rv.review">Em revisão</option>
+            <option value="changes" data-i18n="rv.changes">Ajustar</option>
+            <option value="approved" data-i18n="rv.approved">Aprovado</option>
+          </select></label>
         <button type="button" class="action-btn" id="manage-open" aria-haspopup="dialog" data-i18n="vp.manage">Gerenciar</button>
       </div>
 
@@ -155,6 +164,7 @@
           <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Cenas</button>
           <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-comments" data-pane="comments" aria-controls="pane-comments" aria-selected="false" tabindex="-1"><span data-i18n="cm.tab">Comentários</span> <span class="tab-count" id="comments-count" hidden></span></button>
         </div>
       </div>
       <div class="vp-tools">
@@ -224,6 +234,19 @@
       </form>
       <div id="cut-list"></div>
       <div id="cut-derived"></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-comments" role="tabpanel" aria-labelledby="tab-comments" tabindex="0">
+        <form class="cm-form" id="comment-form">
+          <textarea id="comment-body" rows="3" maxlength="2000" data-i18n-ph="cm.ph" data-i18n-aria="cm.ph"></textarea>
+          <div class="cut-row">
+            <label><input type="checkbox" id="comment-timed" checked> <span id="comment-at"></span></label>
+            <button type="submit" class="action-btn" data-i18n="cm.send">Comentar</button>
+          </div>
+          <p class="cut-note" data-i18n="cm.hint">Ctrl+Enter envia. Todos com login veem.</p>
+        </form>
+        <label class="cm-filter cut-note"><input type="checkbox" id="comment-resolved"> <span id="comment-resolved-label"></span></label>
+        <p class="cut-note cm-msg" id="comment-msg" role="status"></p>
+        <ul class="cm-list" id="comment-list"></ul>
       </div>
     </section>
   </div>
@@ -296,6 +319,7 @@
     renderLineage();
     showHeadline();
     drawTimeline();
+    VFComments.redraw();
     if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
   });
 
@@ -398,6 +422,7 @@
     });
     if (tab.dataset.pane === "details") loadDetails();
     if (tab.dataset.pane === "cuts") loadCuts();
+    if (tab.dataset.pane === "comments") VFComments.load();
   }
   tabs.forEach(x => x.addEventListener("click", () => showTab(x)));
   document.querySelector(".detail-tab-bar").addEventListener("keydown", e => {
@@ -496,6 +521,7 @@
     // cada cena vale até a próxima começar
     document.getElementById("tl-scenes").innerHTML = spans(sceneList.map((s, i) => ({ start: s.start, end: sceneList[i + 1] ? sceneList[i + 1].start : d })));
     document.getElementById("tl-cuts").innerHTML = spans(cutSpans());
+    document.getElementById("tl-comments").innerHTML = !d ? "" : VFComments.marks().map(c => `<i data-comment="${c.id}" style="left:${Math.min(99, c.time / d * 100)}%"></i>`).join("");
     syncPosition();
   }
   let activeRows = "";
@@ -521,6 +547,8 @@
   player.addEventListener("timeupdate", syncPosition);
   player.addEventListener("loadedmetadata", drawTimeline);
   tl.addEventListener("click", e => {
+    const mark = e.target.closest("[data-comment]");
+    if (mark) { showTab(document.getElementById("tab-comments")); VFComments.open(Number(mark.dataset.comment)); return; }
     const track = document.getElementById("tl-speech").getBoundingClientRect();
     if (duration() && e.clientX >= track.left) seek((e.clientX - track.left) / track.width * duration());
   });
@@ -884,6 +912,7 @@
     const size = p.bytes >= 1048576 ? `${(p.bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(p.bytes / 1024)} KB`;
     const items = [t("del.files", { n: p.files, size }), t("del.subs", { n: p.subtitles }), t("del.index")];
     if (p.cuts) items.push(t("del.cuts", { n: p.cuts }) + (p.other_users_cuts ? " " + t("del.otherCuts", { n: p.other_users_cuts }) : ""));
+    if (p.comments) items.push(t("del.comments", { n: p.comments }));
     cutEl("del-title").textContent = t("del.title", { name: p.name });
     cutEl("del-body").innerHTML = `<p>${t("del.intro")}</p><ul>${items.map(i => `<li>${escHtml(i)}</li>`).join("")}</ul>`
       + (p.derived.length ? `<p>${escHtml(t("del.derived", { names: p.derived.join(", ") }))}</p>` : "")
@@ -1127,6 +1156,19 @@
     pollVideoJob();
     loadLineage();
   }
+  VFComments.init({
+    videoPath, player, seek, clock: cutClock, redrawn: drawTimeline,
+    cutFrom(c) {                       // abre os Cortes já preenchidos a partir do comentário
+      const end = duration() ? Math.min(duration(), c.time + 30) : c.time + 30;
+      showTab(document.getElementById("tab-cuts"));
+      cutEl("cut-start").value = cutClock(c.time);
+      cutEl("cut-end").value = cutClock(end);
+      cutEl("cut-title").value = c.body.split("\n")[0].slice(0, 80);
+      showCutLength();
+      cutEl("pane-cuts").scrollTop = 0;
+      cutEl("cut-end").focus();
+    },
+  });
 </script>
 </body>
 </html>

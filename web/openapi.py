@@ -373,6 +373,19 @@ def build_openapi_spec(server_url: str = "") -> dict:
                            "responses": {"200": {"description": "Apagado"}, "409": {"description": "Job em execução"},
                                          "503": {"description": "Busca fora do ar; nada foi apagado"}}},
             },
+            "/api/video/comments": {
+                "get": {"summary": "Comentários (com respostas), abertos e status de revisão de um vídeo",
+                        "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "comments, open, review"}}},
+                "post": {"summary": "Comentar: {video_path, body, time? (segundos), parent_id? (resposta)}",
+                         "responses": {"201": {"description": "Lista atualizada"}, "400": {"description": "Texto ou instante inválido"}}},
+            },
+            "/api/video/comments/{id}": {
+                "patch": {"summary": "Resolver ou reabrir: {resolved}", "responses": {"200": {"description": "Lista atualizada"}}},
+                "delete": {"summary": "Apagar comentário e respostas (autor ou admin)", "responses": {"200": {"description": "Lista atualizada"}, "403": {"description": "Não é o autor"}}},
+            },
+            "/api/video/review": {"put": {"summary": "Status de revisão: {video_path, status: review|changes|approved|''}",
+                                          "responses": {"200": {"description": "Lista atualizada"}}}},
             "/api/tags": {"get": {"summary": "Tags do acervo, com contagem", "responses": {"200": {"description": "Lista"}}}},
             "/api/tags/{id}": {"delete": {"summary": "Apagar uma tag de todos os vídeos (admin)", "responses": {"200": {"description": "Apagada"}}}},
             "/api/video/tags": {

@@ -521,6 +521,27 @@ CREATE TABLE IF NOT EXISTS video_tags (
     created_at TEXT NOT NULL,
     PRIMARY KEY (video_id, tag_id)
 );
+
+-- comentários no instante do vídeo e status de revisão (shared/review.py)
+CREATE TABLE IF NOT EXISTS video_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    parent_id INTEGER REFERENCES video_comments(id) ON DELETE CASCADE,   -- resposta (um nível só)
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    time REAL,                     -- instante em segundos; NULL = sobre o vídeo todo
+    body TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_comments_video ON video_comments(video_id);
+
+CREATE TABLE IF NOT EXISTS video_reviews (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('review','changes','approved')),
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 

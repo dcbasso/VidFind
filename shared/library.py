@@ -12,11 +12,11 @@ import json
 import requests
 
 from shared import collections_registry as collections
-from shared import tags, tech
+from shared import review, tags, tech
 from shared.db import get_db, list_catalog_videos
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
-FILTERS = ("folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status")
+FILTERS = ("folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
 
@@ -44,7 +44,7 @@ def listing(url: str, headers: dict, indexes: tuple[str, str] = ("videos", "vide
     def legacy(h: dict) -> dict:
         return {"video_id": None, "video_path": h["video_path"], "raw_path": None, "video_name": h.get("video_name"),
                 "folder": h.get("folder"), "primary_lang": "pt-BR", "segment_count": 0, "tags": [], "langs": [],
-                "created_at": None, "job_id": None, "job_status": "completed", "job_progress": 100.0, "job_step": None}
+                "review": None, "open_comments": 0, "created_at": None, "job_id": None, "job_status": "completed", "job_progress": 100.0, "job_step": None}
 
     try:                                    # o catálogo faz o vídeo recém-enviado aparecer na hora
         tagged = tags.by_video()
@@ -53,12 +53,20 @@ def listing(url: str, headers: dict, indexes: tuple[str, str] = ("videos", "vide
             seen[vp] = {
                 "video_id": v["id"], "video_path": vp, "raw_path": v["raw_path"], "video_name": v["name"],
                 "folder": v["folder"], "primary_lang": v["primary_lang"], "segment_count": 0,
-                "tags": tagged.get(v["id"], []), "langs": [], "created_at": v["created_at"],
+                "tags": tagged.get(v["id"], []), "langs": [],
+                "review": None, "open_comments": 0, "created_at": v["created_at"],
                 "job_id": v.get("latest_job_id"), "job_status": v.get("job_status"),
                 "job_progress": v.get("job_progress"), "job_step": v.get("job_current_step"),
             }
     except Exception:
         seen = {}
+
+    try:                                    # separado: sem os comentários o catálogo continua inteiro
+        statuses, opened = review.by_video()
+        for item in seen.values():
+            item["review"], item["open_comments"] = statuses.get(item["video_id"]), opened.get(item["video_id"], 0)
+    except Exception:
+        pass
 
     for index in indexes:
         try:
@@ -120,6 +128,8 @@ def _values(video: dict, key: str) -> set[str]:
         return set(video.get("tags") or [])
     if key == "status":
         return {video["status"]}
+    if key == "review":
+        return {video.get("review") or "none"}
     if key == "lang":
         return set(video.get("langs") or [])
     if not info:

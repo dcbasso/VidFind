@@ -235,7 +235,7 @@ Ignorados quando o foco está num campo (exceto `Esc`).
 ### Layout (`web/static/video.css`)
 Duas colunas quando o conteúdo tem 900 px ou mais (container query: conta o menu e o assistente aberto):
 à esquerda player, linha do tempo, nome/ficha resumida, **Gerenciar** e o andamento do job; à direita o painel com
-abas Transcrição, Cenas, Detalhes e Cortes (botão "Ampliar painel"). Abaixo disso vira uma coluna que rola.
+abas Transcrição, Cenas, Detalhes, Cortes e Comentários (botão "Ampliar painel"). Abaixo disso vira uma coluna que rola.
 
 ### Comportamento
 - Legenda no player: `<track kind="captions">` de `/api/subtitle?...&format=vtt`, no idioma escolhido; liga/desliga em `localStorage["vf-captions"]`
@@ -244,6 +244,8 @@ abas Transcrição, Cenas, Detalhes e Cortes (botão "Ampliar painel"). Abaixo d
 - Detalhes: `GET /api/video/tech` (todas as faixas) + versões com `/api/metadata` sob demanda
 - Gerenciar (`<dialog>`): SRT, TXT, cenas, versões do vídeo, coleção, miniatura, tags e apagar
 - Com mais de um idioma, abre no idioma original do vídeo
+- Comentários (`static/comments.js`, `/api/video/comments`): lista na ordem do vídeo (gerais no fim), respostas em um nível, resolver, "Criar corte daqui"; marcadores na quarta trilha da linha do tempo (só abertos); começar a escrever pausa o vídeo; Ctrl+Enter envia; o foco volta ao botão usado
+- Revisão: `<select>` no título (`PUT /api/video/review`), com cor **e** texto; no Acervo vira filtro e selo
 - Download de cenas → `GET /api/scenes/txt?video_path=...`
 - Botão voltar: `history.back()` se `document.referrer` for a mesma origem, senão `/`
 
@@ -254,6 +256,7 @@ abas Transcrição, Cenas, Detalhes e Cortes (botão "Ampliar painel"). Abaixo d
 | Método | Rota | Usado em |
 |--------|------|----------|
 | `GET` | `/api/config` | Toda página — logo, título, tema |
+| `GET/POST/PATCH/DELETE` | `/api/video/comments[/<id>]`, `PUT /api/video/review` | Página do vídeo: comentários e status de revisão |
 | `GET` | `/api/stats` | Header — contagem de legendas/cenas |
 | `GET` | `/api/system` | Diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço) |
 | `GET` | `/api/search/all` | Aba Busca geral (falas + cenas, `mode`) |
