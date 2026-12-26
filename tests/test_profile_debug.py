@@ -42,7 +42,7 @@ def test_debug_is_per_user_and_off_by_default(env, monkeypatch):
     m = _setup_model(db)
     c = app_mod.app.test_client()
     _login(c, db, "ed@x.com", "editor")
-    assert c.get("/api/me/prefs").get_json()["prefs"] == {"debug": False, "assistant": True}
+    assert c.get("/api/me/prefs").get_json()["prefs"] == {"debug": False, "assistant": True, "theme": None, "lang": None}
     done = _ask(c, routes, monkeypatch, m)[-1][1]
     assert done["debug"] is None and done["metrics"]["total_ms"] >= 0      # sem debug nada técnico vaza
 
@@ -118,3 +118,15 @@ def test_metrics_endpoint_summary_and_csv(env):
     csv = adm.get("/api/ai/metrics?format=csv")
     assert csv.mimetype == "text/csv" and "qwen" in csv.get_data(as_text=True)
     assert adm.get("/api/ai/metrics?since=2999-01-01T00:00:00Z").get_json()["items"] == []
+
+
+def test_theme_and_language_are_saved_in_the_account(env):
+    # tema e idioma acompanham a conta; valor fora da lista é recusado
+    app_mod, db, _ = env
+    c = app_mod.app.test_client()
+    _login(c, db, "ed@x.com", "editor")
+    r = c.patch("/api/me/prefs", json={"theme": "papel", "lang": "es"})
+    assert r.get_json()["prefs"]["theme"] == "papel"
+    assert c.get("/api/me/prefs").get_json()["prefs"]["lang"] == "es"
+    for bad in ({"theme": "neon"}, {"lang": "fr"}, {"theme": True}, {"debug": "papel"}):
+        assert c.patch("/api/me/prefs", json=bad).status_code == 400

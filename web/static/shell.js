@@ -10,6 +10,9 @@
   const t = (k, v) => VFI18N.t(k, v);
   const known = (id) => (THEMES.includes(id) ? id : OLD[id] || null);
   const saved = known(localStorage.getItem("vf-theme"));
+  // lido antes de qualquer página gravar o idioma padrão do config.json
+  const hadLang = VFI18N.hasSaved();
+  let fromAccount = false;
   // "auto" é a escolha; em data-theme vai sempre um tema de verdade (claro ou grafite, como o sistema)
   const light = matchMedia("(prefers-color-scheme: light)");
   const resolve = (id) => (id === "auto" ? (light.matches ? "claro" : "grafite") : id);
@@ -30,7 +33,7 @@
   // config.json: nome, logo próprio, tema e idioma padrão (a escolha da pessoa vale mais)
   function config(apply) {
     fetch("/api/config").then((r) => r.json()).then((cfg) => {
-      if (!saved && cfg.theme) setTheme(cfg.theme);
+      if (!saved && !fromAccount && cfg.theme) setTheme(cfg.theme);
       if (cfg.lang && !VFI18N.hasSaved()) VFI18N.setLang(cfg.lang);
       apply(cfg);
     }).catch(() => {});
@@ -108,8 +111,19 @@
     if (e.key === "Escape" && document.body.classList.contains("vf-open")) { showMenu(false); menu.focus(); }
   });
 
+  // tema e idioma ficam na conta (valem em qualquer aparelho); o localStorage é só a cópia deste navegador
+  const touched = {};
+  const savePref = (prefs) => fetch("/api/me/prefs", {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(prefs),
+  }).catch(() => {});
+  function choose(key, value) {
+    touched[key] = true;
+    savePref({ [key]: value });
+  }
+
   setTheme(choice);
-  top.querySelector("#vf-theme-sel").addEventListener("change", (e) => setTheme(e.target.value, true));
+  top.querySelector("#vf-theme-sel").addEventListener("change", (e) => { setTheme(e.target.value, true); choose("theme", choice); });
+  top.querySelector("#ui-lang").addEventListener("change", (e) => choose("lang", e.target.value));
   top.querySelector("#logout-btn").addEventListener("click", async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     location.href = "/login";
@@ -132,6 +146,20 @@
   VFI18N.switcher(top.querySelector("#ui-lang"));
   VFI18N.onChange(render);
   render();
+  fetch("/api/me/prefs").then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d) return;
+    const { theme, lang } = d.prefs;
+    const upload = {};      // conta ainda sem escolha: leva a que já estava neste navegador
+    if (!touched.theme) {
+      if (theme) { fromAccount = true; setTheme(theme, true); }
+      else if (saved) upload.theme = saved;
+    }
+    if (!touched.lang) {
+      if (lang) { VFI18N.setLang(lang); top.querySelector("#ui-lang").value = lang; }
+      else if (hadLang) upload.lang = VFI18N.lang;
+    }
+    if (Object.keys(upload).length) savePref(upload);
+  }).catch(() => {});
   document.addEventListener("DOMContentLoaded", () => {
     const main = document.querySelector("main, .container, [role=main]");
     if (main) {

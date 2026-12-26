@@ -1246,7 +1246,18 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
-USER_PREF_KEYS = ("debug", "assistant")     # preferências aceitas (valores "0"/"1")
+USER_PREF_KEYS = ("debug", "assistant")     # ligado/desligado (valores "0"/"1")
+# escolhas de lista fechada; os temas são os de THEMES em web/static/shell.js e os idiomas os do i18n.js
+USER_PREF_CHOICES = {
+    "theme": ("auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"),
+    "lang": ("pt", "en", "es"),
+}
+
+
+def valid_user_pref(key: str, value) -> bool:
+    if key in USER_PREF_KEYS:
+        return isinstance(value, bool)
+    return value in USER_PREF_CHOICES.get(key, ())
 
 
 def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
@@ -1254,20 +1265,21 @@ def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
     try:
         rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
         saved = {r["key"]: r["value"] for r in rows}
-        return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0"}
+        return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0",
+                **{k: saved.get(k) for k in USER_PREF_CHOICES}}      # None = a pessoa nunca escolheu
     finally:
         conn.close()
 
 
-def set_user_pref(user_id: int, key: str, value: bool, db_path: str | None = None) -> None:
-    if key not in USER_PREF_KEYS:
+def set_user_pref(user_id: int, key: str, value: bool | str, db_path: str | None = None) -> None:
+    if not valid_user_pref(key, value):
         raise ValueError("invalid pref")
     conn = get_db(db_path)
     try:
         conn.execute(
             "INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?) "
             "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
-            (user_id, key, "1" if value else "0"),
+            (user_id, key, value if key in USER_PREF_CHOICES else "1" if value else "0"),
         )
     finally:
         conn.close()

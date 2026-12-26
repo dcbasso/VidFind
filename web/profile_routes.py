@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Perfil do usuário: dados da conta, troca de senha e preferências (ex.: modo debug)."""
+"""Perfil do usuário: dados da conta, troca de senha e preferências (modo debug, assistente, tema e idioma)."""
 
 from flask import Blueprint, jsonify, render_template, request
 
-from shared.db import USER_PREF_KEYS, authenticate_user, get_user_prefs, set_user_pref, update_user
+from shared.db import authenticate_user, get_user_prefs, set_user_pref, update_user, valid_user_pref
 from auth import load_current_user, login_required
 
 bp = Blueprint("profile", __name__)
@@ -30,7 +30,7 @@ def prefs_patch():
     me = load_current_user()
     d = request.get_json(silent=True) or {}
     for k, v in d.items():
-        if k not in USER_PREF_KEYS or not isinstance(v, bool):
+        if not valid_user_pref(k, v):
             return jsonify({"error": "invalid_pref"}), 400
     for k, v in d.items():
         set_user_pref(me["id"], k, v)

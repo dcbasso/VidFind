@@ -77,6 +77,8 @@ Nomes na tela: Core, Data Hub, Linhagem, Staging, Baseline, Validação, Legado 
 
 O seletor de tema fica na barra superior (`static/shell.js`, que expõe `VFTheme.set(id, lembrar)`), aplica em
 `data-theme` e persiste em `localStorage["vf-theme"]`.
+Tema e idioma também ficam na conta (`PATCH /api/me/prefs` `{theme, lang}`): a conta vale mais que o navegador, e
+quem só tinha a escolha local a leva para a conta no primeiro acesso.
 
 > **`video.html`** usa uma camada de *aliases* (`--bg`, `--surface`, `--border`,
 > `--accent`, etc. → tokens `--color-*`) para reaproveitar seu CSS existente. Em
