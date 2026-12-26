@@ -54,7 +54,7 @@
     rank(a.status) - rank(b.status) || String(b.created_at).localeCompare(String(a.created_at)));
 
   let creations = [];
-  let tab, panel, jobs = [], selected = null, extra = null, timer = null;
+  let tab, panel, jobs = [], selected = null, extra = null, timer = null, tech = null;
   const expanded = new Set();
 
   const link = (id, text) => `<button type="button" class="vfj-link" data-job="${Number(id)}">${esc(text || "#" + id)}</button>`;
@@ -72,6 +72,7 @@
       if (data) {
         jobs = data.jobs || [];
         creations = data.creations || [];
+        tech = data.tech || null;
         // job antigo, fora da lista recente: busca só ele
         extra = null;
         if (selected && !jobs.some((j) => j.id === selected)) {
@@ -124,6 +125,14 @@
     </div>`;
   }
 
+  // leitura da ficha técnica em andamento (acervo novo ou antigo)
+  function techLine() {
+    if (!tech || tech.done >= tech.total) return "";
+    return `<div class="vfj-item"><div>${esc(t("jobs.tech", { done: tech.done, total: tech.total }))}</div>
+      <div class="vfj-bar"><i style="width:${Math.round(100 * tech.done / tech.total)}%"></i></div>
+      ${tech.errors ? `<div class="vfj-muted">${esc(t("jobs.techErrors", { errors: tech.errors }))}</div>` : ""}</div>`;
+  }
+
   function render() {
     const active = [...jobs, ...creations].filter((j) => ACTIVE.includes(j.status)).length;
     tab.innerHTML = `${esc(t("jobs.tab"))}${active ? ` <b>${active}</b>` : ""}`;
@@ -133,6 +142,7 @@
     const top = panel.scrollTop;
     panel.innerHTML = `<div class="vfj-head"><b>${esc(t("jobs.title"))}</b>
         <button type="button" class="vfj-btn" data-act="close">${esc(t("jobs.close"))}</button></div>
+      ${techLine()}
       ${list.length ? list.map((x) => x.creation ? creationItem(x) : item(x)).join("") : `<div class="vfj-muted">${esc(t("q.none"))}</div>`}`;
     panel.scrollTop = top;
   }

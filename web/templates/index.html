@@ -1,68 +1,20 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VidFind</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/library.css">
   <script src="/static/i18n.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
+  <script src="/static/library.js"></script>
   <style>
-    /* ── Theme tokens: 5 roles per theme; ramps derived by formula ─────────── */
-    :root, [data-theme="nocturne"] {
-      --color-bg: #161826;
-      --color-surface: #232532;
-      --color-text: #e9e9ed;
-      --color-accent: #9184d9;
-      --color-accent-2: #a7a1db;
-    }
-    [data-theme="ocean"] {
-      --color-bg: #0b0f17; --color-surface: #121826; --color-text: #d4dced;
-      --color-accent: #4fd8c4; --color-accent-2: #5ec2e0;
-    }
-    [data-theme="palenight"] {
-      --color-bg: #1b1e2b; --color-surface: #242840; --color-text: #eae9f5;
-      --color-accent: #c895ea; --color-accent-2: #f07bb0;
-    }
-    [data-theme="onedark"] {
-      --color-bg: #21252b; --color-surface: #282c34; --color-text: #c7ccd6;
-      --color-accent: #61afef; --color-accent-2: #e5c07b;
-    }
-    :root {
-      --color-accent-100: color-mix(in srgb, var(--color-accent) 16%, white);
-      --color-accent-200: color-mix(in srgb, var(--color-accent) 34%, white);
-      --color-accent-300: color-mix(in srgb, var(--color-accent) 55%, white);
-      --color-accent-400: color-mix(in srgb, var(--color-accent) 76%, white);
-      --color-accent-500: var(--color-accent);
-      --color-accent-600: color-mix(in srgb, var(--color-accent) 82%, black);
-      --color-accent-700: color-mix(in srgb, var(--color-accent) 62%, black);
-      --color-accent-800: color-mix(in srgb, var(--color-accent) 40%, black);
-      --color-accent-900: color-mix(in srgb, var(--color-accent) 25%, black);
-
-      --color-neutral-900: var(--color-bg);
-      --color-neutral-800: var(--color-surface);
-      --color-neutral-700: color-mix(in srgb, var(--color-text) 28%, var(--color-bg));
-      --color-neutral-600: color-mix(in srgb, var(--color-text) 44%, var(--color-bg));
-      --color-neutral-500: color-mix(in srgb, var(--color-text) 58%, var(--color-bg));
-      --color-neutral-400: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
-      --color-neutral-300: color-mix(in srgb, var(--color-text) 84%, var(--color-bg));
-      --color-neutral-200: color-mix(in srgb, var(--color-text) 92%, var(--color-bg));
-      --color-neutral-100: var(--color-text);
-
-      --color-divider: color-mix(in srgb, var(--color-text) 16%, transparent);
-      --shadow-sm: 0 0 0 1px var(--color-neutral-800);
-      --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(0,0,0,0.55);
-      --shadow-lg: 0 0 0 1px var(--color-neutral-500), 0 16px 40px rgba(0,0,0,0.65);
-
-      --font-heading: 'Inter', system-ui, sans-serif;
-      --font-body: 'Inter', system-ui, sans-serif;
-      --radius-sm: 4px; --radius-md: 8px; --radius-lg: 14px;
-    }
-
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     @keyframes vf-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes vf-modal-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
@@ -86,26 +38,7 @@
     }
 
     /* ── App shell ─────────────────────────────────────────────────────────── */
-    .app { min-height: 100vh; display: flex; flex-direction: column; }
-
-    /* ── Nav (top) ─────────────────────────────────────────────────────────── */
-    .nav {
-      display: flex; align-items: center; gap: 16px;
-      padding: 12px 24px; border-bottom: 1px solid var(--color-divider); flex: none;
-    }
-    .brand {
-      display: flex; align-items: center; gap: 9px;
-      font-family: var(--font-heading); font-weight: 500; font-size: 17px;
-    }
-    .brand-mark {
-      width: 28px; height: 28px; border-radius: var(--radius-md);
-      background: color-mix(in srgb, var(--color-accent) 18%, transparent);
-      display: grid; place-items: center; color: var(--color-accent); flex: none;
-    }
-    .brand-mark svg { width: 16px; height: 16px; }
-    .brand img { height: 28px; width: auto; display: block; }
-    .brand-sub { font-size: 10px; letter-spacing: .08em; color: var(--color-neutral-500); font-weight: 400; margin-left: 4px; }
-    .nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+    .app { min-height: calc(100vh - 56px); display: flex; flex-direction: column; }
 
     .stats-btn {
       display: flex; align-items: center; gap: 6px;
@@ -117,35 +50,6 @@
     .stats-btn .dot-sep { opacity: .4; }
     .stats-btn .info-i { color: var(--color-accent); margin-left: 2px; }
     .stats-btn:hover { border-color: var(--color-neutral-600); }
-
-    .theme-wrap { position: relative; }
-    .theme-swatch {
-      width: 12px; height: 12px; border-radius: 50%;
-      background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
-      display: inline-block; box-shadow: 0 0 0 1px var(--color-divider);
-    }
-    .theme-pop {
-      position: absolute; right: 0; top: calc(100% + 8px); width: 210px;
-      background: var(--color-surface); border-radius: var(--radius-md);
-      box-shadow: var(--shadow-lg); padding: 6px; z-index: 40; animation: vf-fade-in .15s ease-out;
-    }
-    .cfg-pop { width: 220px; }
-    .cfg-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
-      color: var(--color-neutral-500); padding: 8px 8px 4px; }
-    .theme-opt {
-      width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px;
-      border-radius: var(--radius-sm); border: none; background: transparent;
-      cursor: pointer; font: inherit; color: var(--color-text); text-align: left;
-    }
-    .theme-opt:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
-    .theme-opt .sw {
-      width: 20px; height: 20px; border-radius: 6px; flex: none;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), 0 0 0 1px var(--color-divider);
-      position: relative; overflow: hidden;
-    }
-    .theme-opt .sw span { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-top-left-radius: 5px; }
-    .theme-opt .lbl { flex: 1; font-size: 13px; }
-    .theme-opt svg { width: 15px; height: 15px; color: var(--color-accent); }
 
     /* ── Download resolution menu (floating) ───────────────────────────────── */
     .dl-menu {
@@ -234,55 +138,10 @@
     #dl-list { display: flex; flex-direction: column; gap: 10px; }
     .ask-form { display: flex; gap: 8px; align-items: flex-end; }
     .ask-form textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; font: inherit; }
-    /* ── Body: sidebar + main ──────────────────────────────────────────────── */
+    /* ── Conteúdo ──────────────────────────────────────────────────────────── */
     .body { display: flex; flex: 1; min-height: 0; }
 
-    .sidebar {
-      position: relative; width: 216px; min-width: 160px; max-width: 420px; flex: none;
-      border-right: 1px solid var(--color-divider); padding: 18px 12px;
-      overflow-y: auto; display: flex; flex-direction: column; gap: 18px;
-    }
-    .resize-handle {
-      position: absolute; right: -4px; top: 0; bottom: 0; width: 8px;
-      cursor: col-resize; z-index: 20; background: transparent; transition: background .15s;
-    }
-    .resize-handle:hover, .resize-handle.dragging { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
-
-    .nav-list { display: flex; flex-direction: column; gap: 2px; }
-    .nav-item {
-      display: flex; align-items: center; gap: 10px; padding: 9px 10px;
-      border-radius: var(--radius-sm); border: none; cursor: pointer; font: inherit;
-      font-family: var(--font-heading); font-size: 13px; letter-spacing: .02em;
-      color: var(--color-neutral-400); background: transparent; text-align: left;
-    }
-    .nav-item svg { width: 15px; height: 15px; flex: none; }
-    .nav-item .nav-label { flex: 1; }
-    .nav-item .nav-count { font-size: 10px; color: var(--color-neutral-500); font-weight: 400; }
-    .nav-item:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-    .nav-item.active { color: var(--color-accent-100); background: var(--color-accent-800); }
-    .nav-item.active .nav-count { color: var(--color-accent-200); }
-
-    /* submenu: aparece com o item de cima ativo */
-    .nav-sub { display: flex; flex-direction: column; gap: 2px; margin-left: 17px; padding-left: 9px; border-left: 1px solid var(--color-divider); }
-    .nav-sub.hidden { display: none; }
-    .nav-sub-item {
-      padding: 7px 10px; border-radius: var(--radius-sm); border: none; cursor: pointer; text-align: left;
-      font: inherit; font-family: var(--font-heading); font-size: 12px; color: var(--color-neutral-400); background: transparent;
-    }
-    .nav-sub-item:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-    .nav-sub-item.active { color: var(--color-accent); }
-
-    .hr { height: 1px; background: var(--color-divider); }
-
-    .shortcuts { display: flex; flex-direction: column; gap: 8px; }
-    .shortcuts label {
-      font-family: var(--font-heading); letter-spacing: .06em; font-size: 11px; color: var(--color-neutral-400);
-    }
-    .shortcuts .rows { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--color-neutral-500); }
-    .shortcuts .row { display: flex; justify-content: space-between; align-items: center; }
-    .shortcuts kbd { background: var(--color-neutral-800); padding: 2px 6px; border-radius: 4px; font-size: 10px; }
-
-    .main { flex: 1; padding: 24px 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
+    .main { flex: 1; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
 
     /* ── Filter bar ────────────────────────────────────────────────────────── */
     /* Área criativa: página própria dentro do quadro, na altura do conteúdo (rola a tela, não o quadro) */
@@ -296,8 +155,6 @@
     }
     .field.grow { flex: 1; min-width: 260px; max-width: 440px; }
     .field.folder { width: 240px; }
-    .nav-link { display: block; padding: 8px 10px; font-size: 13px; color: var(--color-neutral-300); text-decoration: none; }
-    .nav-link:hover { color: var(--color-accent); }
     .input {
       width: 100%; background: var(--color-surface); border: 1px solid var(--color-divider);
       border-radius: var(--radius-sm); color: var(--color-text); font-family: var(--font-body);
@@ -377,18 +234,8 @@
     .no-results svg { width: 30px; height: 30px; display: block; margin: 0 auto 12px; }
     .no-results div { font-family: var(--font-heading); font-size: 14px; }
 
-    /* ── Video grid ────────────────────────────────────────────────────────── */
     .vthumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-md); }
     .rthumb { width: 100%; }
-    .vpick { margin-left: auto; accent-color: var(--color-accent); cursor: pointer; }
-    .move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
-    .move-bar select { width: auto; min-width: 180px; }
-    .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-    .vcard { gap: 10px; cursor: pointer; }
-    .vcard .vpath { font-size: 11px; color: var(--color-neutral-500); display: flex; align-items: center; gap: 6px; }
-    .vcard .vpath svg { width: 12px; height: 12px; }
-    .vcard-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-    .folder-header { font-family: var(--font-heading); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-neutral-500); margin: 8px 0 2px; }
 
     /* ── Loading ───────────────────────────────────────────────────────────── */
     .loading { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 80px; }
@@ -401,10 +248,10 @@
     .footer {
       display: flex; justify-content: space-between; align-items: center;
       padding: 8px 24px; border-top: 1px solid var(--color-divider);
-      font-size: 11px; color: var(--color-neutral-600); flex: none;
+      font-size: 11px; color: var(--color-neutral-400); flex: none;
     }
     .footer a { color: var(--color-accent); text-decoration: none; }
-    .footer .about-btn { background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--color-neutral-600); }
+    .footer .about-btn { background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--color-neutral-400); }
     .footer .about-btn:hover { color: var(--color-accent); }
 
     /* ── Dialogs ───────────────────────────────────────────────────────────── */
@@ -439,30 +286,15 @@
 
     /* ── Responsive ────────────────────────────────────────────────────────── */
     @media (max-width: 700px) {
+      .footer { padding: 8px 16px; }
+      .stats-btn { padding: 5px 8px; }
       .body { flex-direction: column; }
-      .sidebar { width: 100% !important; max-width: none; border-right: none; border-bottom: 1px solid var(--color-divider); }
-      .resize-handle { display: none; }
-      .nav, .footer { padding: 8px 16px; }
       .main { padding: 16px; }
-      .brand-sub { display: none; }
       .stats-btn .lbl-full { display: none; }
       /* cabe na largura do celular: topo quebra linha e o menu vira botões lado a lado */
-      .nav, .nav-right { flex-wrap: wrap; gap: 8px; }
-      .sidebar { padding: 10px 12px; gap: 8px; flex: none; }
-      .nav-list { flex-direction: row; flex-wrap: wrap; gap: 4px; }
-      .nav-item { width: auto; }
-      .nav-item .nav-label { flex: none; }
-      .nav-sub { order: 1; width: 100%; flex-direction: row; flex-wrap: wrap; margin: 0; padding: 4px 0 0; border: 0; border-top: 1px solid var(--color-divider); }
-      .sidebar .shortcuts, .sidebar .hr { display: none; }
       .main { overflow: visible; min-width: 0; }
       /* topo, menu e filtros compactos: o conteúdo precisa caber na primeira tela */
-      .nav-right .btn, .stats-btn { padding: 5px 8px; }
       .stats-btn > :not(.info-i) { display: none; }
-      .nav-list, .nav-sub { flex-wrap: nowrap; overflow-x: auto; }
-      .nav-list { scrollbar-width: none; }
-      .nav-item, .nav-sub-item { flex: none; white-space: nowrap; }
-      .nav-sub { order: 0; width: auto; flex: none; border-top: 0; padding: 0; }
-      .sidebar .nav-link { padding-top: 0; padding-bottom: 0; }
       .filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .filter-bar .field { width: auto; min-width: 0; }
       .filter-bar .field.grow { grid-column: 1 / -1; min-width: 0; max-width: none; }
@@ -471,74 +303,22 @@
       .rcard .rthumb { order: 1; margin: 0; }
       .rcard .rbody { width: 100%; }
     }
-    #tag-field[hidden] { display: none; }
     .vtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .vtags span { font-size: 11px; color: var(--color-accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; }
+    .card { border: 0; }
+    .card + .card { margin-top: 0; }
+    .field { margin-bottom: 0; gap: 0; }
   </style>
 </head>
 <body>
+<script src="/static/shell.js" data-page="index"></script>
+<button class="stats-btn" id="stats-btn"></button>
 <div class="app">
-
-  <!-- ═══ Nav ═══ -->
-  <div class="nav">
-    <div class="brand" id="brand">
-      <span class="brand-mark" id="brand-mark"></span>
-      <span id="brand-title">VidFind</span>
-      <span class="brand-sub" data-i18n="brand.sub">MEDIA INDEX</span>
-    </div>
-    <div class="nav-right">
-      <button class="stats-btn" id="stats-btn"></button>
-      <a class="btn btn-primary" href="/upload" data-i18n="nav.upload">+ Enviar Vídeo</a>
-      <a class="btn btn-secondary" href="/admin" data-i18n="nav.admin">Fila &amp; Admin</a>
-      <div class="theme-wrap">
-        <button class="btn btn-secondary" id="cfg-btn" aria-haspopup="true">
-          <span id="cfg-icon"></span>
-          <span data-i18n="nav.config">Config</span>
-        </button>
-        <div class="theme-pop cfg-pop hidden" id="cfg-pop">
-          <div class="cfg-h" data-i18n="cfg.language">Idioma</div>
-          <div id="lang-pop"></div>
-          <div class="cfg-h" data-i18n="cfg.theme">Tema</div>
-          <div id="theme-pop"></div>
-        </div>
-      </div>
-      <a class="btn btn-secondary" href="/profile" data-i18n="nav.profile">Perfil</a>
-      <button class="btn btn-secondary" id="logout-btn" data-i18n="nav.logout">Sair</button>
-    </div>
-  </div>
 
   <!-- ═══ Body ═══ -->
   <div class="body">
-    <aside class="sidebar" id="sidebar">
-      <div class="nav-list" id="nav-list">
-        <button class="nav-item active" data-tab="geral"></button>
-        <button class="nav-item" data-tab="legendas"></button>
-        <button class="nav-item" data-tab="cenas"></button>
-        <button class="nav-item" data-tab="videos"></button>
-        <button class="nav-item" data-tab="perguntar"></button>
-        <button class="nav-item" data-tab="receitas"></button>
-        <button class="nav-item" data-tab="criar" aria-controls="nav-sub-create"></button>
-        <div class="nav-sub hidden" id="nav-sub-create">
-          <button class="nav-sub-item active" data-group="projects" data-i18n="cr.videos"></button>
-          <button class="nav-sub-item" data-group="images" data-i18n="cr.images"></button>
-          <button class="nav-sub-item" data-group="elements" data-i18n="cr.elements"></button>
-        </div>
-        <button class="nav-item" data-tab="downloader"></button>
-      </div>
-      <a class="nav-link" href="/admin#collections" data-i18n="coll.title">Coleções</a>
-      <div class="hr"></div>
-      <div class="shortcuts">
-        <label data-i18n="shortcuts.title">ATALHOS</label>
-        <div class="rows">
-          <div class="row"><span data-i18n="shortcuts.search">Buscar</span><kbd>/</kbd></div>
-          <div class="row"><span data-i18n="shortcuts.switchTab">Trocar aba</span><kbd>1·2·3·4·5·6·7</kbd></div>
-          <div class="row"><span data-i18n="shortcuts.closePlayer">Fechar player</span><kbd>Esc</kbd></div>
-        </div>
-      </div>
-      <div class="resize-handle"></div>
-    </aside>
-
     <main class="main">
+      <h1 class="vf-sr" id="page-h1"></h1>
       <div class="filter-bar">
         <div class="field grow" id="search-field">
           <label id="search-label">BUSCAR FALA</label>
@@ -549,11 +329,11 @@
         </div>
         <div class="field folder" id="lang-field">
           <label data-i18n="filter.lang">IDIOMA</label>
-          <select class="input" id="content-lang-select"></select>
+          <select class="input" id="content-lang-select" data-i18n-aria="filter.lang"></select>
         </div>
         <div class="field folder" id="mode-field">
           <label data-i18n="filter.mode">MODO DE BUSCA</label>
-          <select class="input" id="mode-select">
+          <select class="input" id="mode-select" data-i18n-aria="filter.mode">
             <option value="hybrid" data-i18n="mode.hybrid">Inteligente (híbrida)</option>
             <option value="keyword" data-i18n="mode.keyword">Palavra exata</option>
             <option value="semantic" data-i18n="mode.semantic">Por significado</option>
@@ -561,14 +341,11 @@
         </div>
         <div class="field folder" id="folder-field">
           <label data-i18n="filter.folder">FILTRAR COLEÇÃO</label>
-          <select class="input" id="folder-select"></select>
-        </div>
-        <div class="field folder" id="tag-field" hidden>
-          <label data-i18n="tags.filter">FILTRAR TAG</label>
-          <select class="input" id="tag-select"></select>
+          <select class="input" id="folder-select" data-i18n-aria="filter.folder"></select>
         </div>
       </div>
       <div id="content"></div>
+      <section id="library" hidden></section>
       <iframe id="creative" class="hidden" data-i18n-title="nav.create"></iframe>
     </main>
   </div>
@@ -690,76 +467,18 @@
   }
   const num = (n) => Number(n || 0).toLocaleString(locale());
 
-  // ── Theme ───────────────────────────────────────────────────────────────────
-  const THEME_DEFS = [
-    { id: "nocturne", label: "Nocturne", bg: "#161826", accent: "#9184d9", divider: "#3f424d" },
-    { id: "ocean", label: "Ocean", bg: "#0b0f17", accent: "#4fd8c4", divider: "#1c2433" },
-    { id: "palenight", label: "Palenight", bg: "#1b1e2b", accent: "#c895ea", divider: "#333752" },
-    { id: "onedark", label: "One Dark", bg: "#21252b", accent: "#61afef", divider: "#3a3f47" },
-  ];
-  const THEMES = THEME_DEFS.map((t) => t.id);
-  let currentTheme = "nocturne";
-
-  function applyTheme(t) {
-    if (!THEMES.includes(t)) t = "nocturne";
-    currentTheme = t;
-    document.documentElement.setAttribute("data-theme", t);
-    localStorage.setItem("vf-theme", t);
-    renderThemePop();
-  }
-  function renderThemePop() {
-    document.getElementById("theme-pop").innerHTML = THEME_DEFS.map((t) => `
-      <button class="theme-opt" data-theme-id="${t.id}">
-        <span class="sw" style="background:${t.bg}"><span style="background:${t.accent}"></span></span>
-        <span class="lbl">${t.label}</span>
-        ${t.id === currentTheme ? icon("check") : ""}
-      </button>`).join("");
-  }
-  const savedTheme = localStorage.getItem("vf-theme");
-  if (savedTheme && THEMES.includes(savedTheme)) applyTheme(savedTheme);
-  else applyTheme("nocturne");
-
-  // Menu único "Config": idioma e tema
-  const cfgPop = document.getElementById("cfg-pop");
-  document.getElementById("cfg-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    cfgPop.classList.toggle("hidden");
-  });
-  cfgPop.addEventListener("click", (e) => e.stopPropagation());
-  document.addEventListener("click", () => cfgPop.classList.add("hidden"));
-  document.getElementById("theme-pop").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-theme-id]");
-    if (b) applyTheme(b.dataset.themeId);       // o menu fica aberto: dá para ver o tema mudar
-  });
-
   // ── Static icon injection ───────────────────────────────────────────────────
-  document.getElementById("brand-mark").innerHTML = icon("waveform");
   document.getElementById("about-mark").innerHTML = icon("waveform");
   document.getElementById("search-icon").innerHTML = icon("search");
   document.getElementById("about-x").innerHTML = icon("x");
   document.getElementById("about-repo-icon").innerHTML = icon("external");
-  document.getElementById("cfg-icon").innerHTML = icon("gear");
-
-  // ── Language selector ───────────────────────────────────────────────────────
-  function renderLangPop() {
-    document.getElementById("lang-pop").innerHTML = VFI18N.langs.map((l) => `
-      <button class="theme-opt" data-lang-id="${l.id}">
-        <span class="lbl">${l.label}</span>
-        ${l.id === VFI18N.lang ? icon("check") : ""}
-      </button>`).join("");
-  }
-  renderLangPop();
-  document.getElementById("lang-pop").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-lang-id]");
-    if (b) VFI18N.setLang(b.dataset.langId);
-  });
 
   function refreshI18n() {
-    renderLangPop();
     VFI18N.applyStatic();
     renderNav();
     renderStatsBtn();
     renderAboutLinks();
+    VFLibrary.relabel();
     if (!searchField.classList.contains("hidden")) {
       applySearchLabels(activeTab);
     }
@@ -772,21 +491,6 @@
 
   // ── Config ──────────────────────────────────────────────────────────────────
   fetch("/api/config").then((r) => r.json()).then((cfg) => {
-    if (cfg.title) {
-      document.getElementById("brand-title").textContent = cfg.title;
-      document.title = cfg.title;
-    }
-    if (cfg.logo_url) {
-      const img = new Image();
-      img.src = cfg.logo_url;
-      img.alt = cfg.title || "Logo";
-      img.onload = () => {
-        const brand = document.getElementById("brand");
-        brand.querySelector(".brand-mark").replaceWith(img);
-        document.getElementById("brand-title").classList.add("hidden");
-      };
-    }
-    if (!savedTheme && cfg.theme && THEMES.includes(cfg.theme)) applyTheme(cfg.theme);
     if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
     if (Array.isArray(cfg.hidden_folder_segments)) VFColl.hide(cfg.hidden_folder_segments);
   }).catch(() => {});
@@ -797,8 +501,7 @@
   let activeTab = "geral";
   let foldersCaptions = [];
   let allVideos = [];
-  let videosLoaded = false;
-  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "", downloader: "" };
+  const folderByTab = { geral: "", legendas: "", cenas: "", perguntar: "", receitas: "", downloader: "" };
   const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader", "criar"]; // abas com tela própria
   const TEXT_TABS = ["geral", "legendas", "cenas"];
   const SEARCH_LABELS = {
@@ -811,7 +514,6 @@
   const statsData = { captions: 0, scenes: 0, videos: 0, folders: 0 };
   let searchDebounce = null;
   let lastResults = [];
-  let lastVideos = [];
 
   const contentEl = document.getElementById("content");
   const searchField = document.getElementById("search-field");
@@ -882,27 +584,35 @@
 
   // ── Sidebar nav ─────────────────────────────────────────────────────────────
   function renderNav() {
-    document.querySelectorAll(".nav-item").forEach((b) => {
-      const def = TAB_DEFS.find((t) => t.id === b.dataset.tab);
+    document.querySelectorAll("#nav-list .nav-item").forEach((b) => {
       const tab = b.dataset.tab;
+      const def = TAB_DEFS.find((t) => t.id === tab);
       const count = tab === "geral" ? statsData.captions + statsData.scenes
         : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : NO_SEARCH_TABS.includes(tab) ? 0 : statsData.videos;
-      b.classList.toggle("active", b.dataset.tab === activeTab);
-      b.innerHTML = `${icon(def.icon)}<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
+      const active = tab === activeTab;
+      b.classList.toggle("active", active);
+      if (active) { b.setAttribute("aria-current", "page"); document.getElementById("page-h1").textContent = t(def.labelKey); }
+      else b.removeAttribute("aria-current");
+      b.innerHTML = `<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
     });
+  }
+  // troca de aba sem recarregar; com Ctrl/⌘ o link abre em outra aba do navegador
+  function goTab(tab) {
+    history.replaceState(null, "", "/?tab=" + tab);
+    setTab(tab);
   }
   document.getElementById("nav-list").addEventListener("click", (e) => {
     const b = e.target.closest(".nav-item");
-    if (!b) return;
-    setTab(b.dataset.tab);
+    if (!b || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    goTab(b.dataset.tab);
   });
 
   // ── Folder select ───────────────────────────────────────────────────────────
   // o valor do filtro é a coleção; "." = sem coleção ("" é "todas")
   const collOf = (folder) => VFColl.key(folder) || ".";
   function buildFolderSelect() {
-    const folders = activeTab === "videos" ? allVideos.map((v) => v.folder).filter(Boolean) : foldersCaptions;
-    const opts = [...new Set(folders.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
+    const opts = [...new Set(foldersCaptions.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
     folderSelect.innerHTML =
       `<option value="">${t("filter.allFolders")}</option>` +
       opts.map((f) => `<option value="${escHtml(f)}">${escHtml(VFColl.label(f))}</option>`).join("");
@@ -913,19 +623,6 @@
     if (NO_SEARCH_TABS.includes(activeTab)) return; // nada a refazer ao trocar a pasta
     render();
   });
-
-  // ── Filtro por tag (só na aba Vídeos) ───────────────────────────────────────
-  const tagSelect = document.getElementById("tag-select");
-  let tagFilter = "";
-  function buildTagSelect() {
-    const names = [...new Set(allVideos.flatMap((v) => v.tags || []))].sort((a, b) => a.localeCompare(b));
-    if (!names.includes(tagFilter)) tagFilter = "";
-    tagSelect.innerHTML = `<option value="">${t("tags.all")}</option>` +
-      names.map((n) => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("");
-    tagSelect.value = tagFilter;
-    document.getElementById("tag-field").hidden = activeTab !== "videos" || !names.length;
-  }
-  tagSelect.addEventListener("change", () => { tagFilter = tagSelect.value; renderVideos(); });
 
   // ── Tab switching ───────────────────────────────────────────────────────────
   // ── Área criativa ───────────────────────────────────────────────────────────
@@ -940,6 +637,7 @@
   subCreate.addEventListener("click", (e) => {
     const b = e.target.closest(".nav-sub-item");
     if (!b) return;
+    e.preventDefault();
     const page = creative.contentWindow;
     // o quadro pode recusar (texto não salvo) e ainda pode estar carregando
     if (page && page.VFCreate) { if (page.VFCreate.setGroup(b.dataset.group)) markCreativeGroup(b.dataset.group); }
@@ -953,7 +651,6 @@
     creative.classList.toggle("hidden", !on);
     contentEl.classList.toggle("hidden", on);
     subCreate.classList.toggle("hidden", !on);
-    document.querySelector(".filter-bar").classList.toggle("hidden", on);
     if (on && !creative.getAttribute("src")) creative.src = "/create?embed=1";
   }
   creative.addEventListener("load", () => {
@@ -977,7 +674,10 @@
   function setTab(tab) {
     activeTab = tab;
     showCreative(tab === "criar");
-    document.getElementById("tag-field").hidden = true;
+    const isLibrary = tab === "videos";
+    contentEl.classList.toggle("hidden", isLibrary || tab === "criar");
+    document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar");
+    if (!isLibrary) VFLibrary.hide();
     renderNav();
     searchInput.value = "";
     const isText = TEXT_TABS.includes(tab);
@@ -987,14 +687,13 @@
     if (isText) applySearchLabels(tab);
     document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas" || tab === "downloader");
     buildFolderSelect();
-    if (tab === "videos" && !videosLoaded) loadVideos();
-    else render();
+    render();
   }
 
   // ── Render router ───────────────────────────────────────────────────────────
   function render() {
     if (activeTab === "criar") return;
-    if (activeTab === "videos") return renderVideos();
+    if (activeTab === "videos") return VFLibrary.show();
     if (activeTab === "perguntar") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
     if (activeTab === "downloader") return renderDownloader();
@@ -1113,106 +812,7 @@
     contentEl.innerHTML = fallbackNote + meta + `<div class="results" style="margin-top:12px">${cards}</div>`;
   }
 
-  // ── Videos ──────────────────────────────────────────────────────────────────
-  function loadVideos() {
-    contentEl.innerHTML = loading();
-    fetch("/api/videos")
-      .then((r) => r.json())
-      .then((list) => {
-        allVideos = list || [];
-        videosLoaded = true;
-        statsData.videos = allVideos.length;
-        renderNav();
-        buildFolderSelect();
-        buildTagSelect();
-        renderVideos();
-      })
-      .catch(() => {
-        contentEl.innerHTML = `<div class="no-results">${icon("info")}<div>${t("error.videos")}</div></div>`;
-      });
-  }
-
   const thumb = (path, cls) => `<img class="vthumb ${cls || ""}" loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(path)}" onerror="this.remove()">`;
-  const picked = new Set();      // vídeos marcados para mudar de coleção
-
-  async function renderMoveBar(msg) {
-    const bar = document.getElementById("move-bar");
-    if (!bar) return;
-    bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("mv.all")}</button>`
-      + (picked.size ? `<span>${t("mv.selected", { n: picked.size })}</span><select class="input" id="move-to" aria-label="${t("mv.to")}"></select>
-        <button type="button" class="btn btn-primary" data-move="go">${t("mv.move")}</button>
-        <button type="button" class="btn btn-ghost" data-move="clear">${t("mv.clear")}</button>` : `<span>${t("mv.hint")}</span>`)
-      + `<span role="status">${escHtml(msg || "")}</span>`;
-    if (!picked.size) return;
-    await VFColl.load();
-    if (document.getElementById("move-to")) VFColl.fill(document.getElementById("move-to"), { empty: "coll.none" });
-  }
-
-  async function moveBarClick(what) {
-    if (what === "clear") picked.clear();
-    if (what === "all") lastVideos.forEach((v) => picked.add(v.video_path));
-    if (what !== "go") return renderVideos();
-    const folder = document.getElementById("move-to").value, target = (await VFColl.load()).find((c) => c.folder === folder);
-    const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_paths: [...picked], collection_id: target.id }) }).catch(() => null);
-    if (!r || !r.ok) return renderMoveBar(t(r && r.status === 409 ? "mv.busy" : "mv.failed"));
-    picked.clear();
-    loadVideos();
-  }
-
-  function renderVideos() {
-    const folder = folderByTab.videos;
-    const filtered = allVideos.filter((v) => (!folder || collOf(v.folder) === folder) && (!tagFilter || (v.tags || []).includes(tagFilter)));
-    if (filtered.length === 0) {
-      contentEl.innerHTML = `<div class="no-results">${icon("film")}<div>${t("videos.none")}</div></div>`;
-      return;
-    }
-    lastVideos = filtered;
-    [...picked].forEach((p) => { if (!allVideos.some((v) => v.video_path === p)) picked.delete(p); });
-    const groups = {};
-    filtered.forEach((v) => {
-      const key = collOf(v.folder);
-      (groups[key] = groups[key] || []).push(v);
-    });
-    const showHeaders = Object.keys(groups).length > 1;
-    let html = `<div class="result-count"><strong>${filtered.length}</strong> ${t(filtered.length === 1 ? "videos.one" : "videos.many")}</div>`;
-    html += `<div class="move-bar" id="move-bar"></div>`;
-    let idx = 0;
-    Object.entries(groups).sort(([a], [b]) => VFColl.label(a).localeCompare(VFColl.label(b))).forEach(([g, vids]) => {
-      if (showHeaders) html += `<div class="folder-header">${escHtml(VFColl.label(g))}</div>`;
-      html += `<div class="video-grid">`;
-      vids.forEach((v) => {
-        const i = allVideos.indexOf(v);
-        const vp = encodeURIComponent(v.video_path);
-        const g2 = escHtml(VFColl.label(v.folder));
-        const jobBadge = (v.job_status && v.job_status !== "completed")
-          ? `<div style="margin-top:6px;font-size:11px;color:var(--color-accent);display:flex;align-items:center;gap:6px">
-               <span>● ${escHtml(t("job.st." + v.job_status).toUpperCase())} (${Math.round(v.job_progress || 0)}%) ${v.job_id ? VFJobs.link(v.job_id) : ""}</span>
-               ${v.job_step ? `<span style="color:var(--color-neutral-500)">${escHtml(VFI18N.stepLabel({ label: v.job_step }))}</span>` : ""}
-             </div>`
-          : "";
-        html += `
-          <div class="card vcard" data-video-idx="${i}">
-            ${thumb(v.video_path)}
-            <div class="vpath">${icon("folder")}${g2}${v.video_id ? `<input type="checkbox" class="vpick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}" ${picked.has(v.video_path) ? "checked" : ""}>` : ""}</div>
-            <div class="card-title" title="${escHtml(v.video_name)}">${escHtml(v.video_name)}</div>
-            <div class="card-meta">${icon("clock")}${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</div>
-            ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${escHtml(n)}</span>`).join("")}</div>` : ""}
-            ${jobBadge}
-            <div class="vcard-actions">
-              <button class="btn btn-primary" data-action="play" data-src="v" data-idx="${i}">${icon("play")}${t("btn.play")}</button>
-              <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>
-              <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>
-              <button class="btn btn-secondary" data-action="download" data-src="v" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
-            </div>
-          </div>`;
-      });
-      html += `</div>`;
-    });
-    contentEl.innerHTML = html;
-    renderMoveBar();
-  }
-
   // ── Content delegation (play / copy / recent / vcard) ───────────────────────
   contentEl.addEventListener("click", (e) => {
     const recent = e.target.closest("[data-recent]");
@@ -1222,29 +822,15 @@
       render();
       return;
     }
-    const pick = e.target.closest("[data-pick]");
-    if (pick) {
-      const path = allVideos[+pick.dataset.pick].video_path;
-      if (pick.checked) picked.add(path); else picked.delete(path);
-      renderMoveBar();
-      return;
-    }
-    const moveBtn = e.target.closest("[data-move]");
-    if (moveBtn) return void moveBarClick(moveBtn.dataset.move);
     const actionBtn = e.target.closest("[data-action]");
     if (actionBtn) {
-      const { action, src, idx } = actionBtn.dataset;
-      const item = src === "v" ? allVideos[+idx] : lastResults[+idx];
+      const { action, idx } = actionBtn.dataset;
+      const item = lastResults[+idx];
       if (!item) return;
       if (action === "play") openVideoModal(item);
       if (action === "copy") copyItem(actionBtn, item);
       if (action === "download") openDownloadMenu(actionBtn, item);
       return;
-    }
-    const vcard = e.target.closest(".vcard");
-    if (vcard && !e.target.closest(".vcard-actions")) {
-      const v = allVideos[+vcard.dataset.videoIdx];
-      if (v) window.location.href = `/video?path=${encodeURIComponent(v.video_path)}`;
     }
   });
 
@@ -1429,14 +1015,14 @@
     statsData.scenes = d.sceneDocuments ?? 0;
     renderStatsBtn();
     renderNav();
-    if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
+    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   Promise.all([fetch("/api/folders").then((r) => r.json()), VFColl.load()]).then(([folders]) => {
     foldersCaptions = folders || [];
     statsData.folders = new Set(foldersCaptions.map(VFColl.key).filter(Boolean)).size;
-    if (activeTab !== "videos") buildFolderSelect();
-    if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
+    buildFolderSelect();
+    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   fetch("/api/languages").then((r) => r.json()).then((list) => {
@@ -1447,36 +1033,12 @@
 
   // Video count for stats (independent of tab load)
   fetch("/api/videos").then((r) => r.json()).then((list) => {
-    if (!videosLoaded) {
-      allVideos = list || [];
-      statsData.videos = allVideos.length;
-      renderStatsBtn();
-      renderNav();
-      if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
-    }
+    allVideos = list || [];
+    statsData.videos = allVideos.length;
+    renderStatsBtn();
+    renderNav();
+    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
-
-  // ── Sidebar resize ──────────────────────────────────────────────────────────
-  (function initResize() {
-    const sidebar = document.getElementById("sidebar");
-    const handle = sidebar.querySelector(".resize-handle");
-    const saved = localStorage.getItem("sidebar-w");
-    if (saved) sidebar.style.width = saved;
-    let dragging = false, startX = 0, startW = 0;
-    handle.addEventListener("mousedown", (e) => {
-      dragging = true; startX = e.clientX; startW = sidebar.offsetWidth;
-      handle.classList.add("dragging"); document.body.classList.add("resizing"); e.preventDefault();
-    });
-    document.addEventListener("mousemove", (e) => {
-      if (!dragging) return;
-      sidebar.style.width = Math.max(160, Math.min(420, startW + e.clientX - startX)) + "px";
-    });
-    document.addEventListener("mouseup", () => {
-      if (!dragging) return;
-      dragging = false; handle.classList.remove("dragging"); document.body.classList.remove("resizing");
-      localStorage.setItem("sidebar-w", sidebar.style.width);
-    });
-  })();
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
   document.addEventListener("keydown", (e) => {
@@ -1484,21 +1046,21 @@
       if (dlMenuEl) return closeDownloadMenu();
       if (!videoModal.classList.contains("hidden")) return closeVideoModal();
       document.querySelectorAll(".dialog-backdrop:not(.hidden)").forEach((d) => d.classList.add("hidden"));
-      cfgPop.classList.add("hidden");
       return;
     }
     const tag = (e.target.tagName || "").toLowerCase();
     const inField = tag === "input" || tag === "textarea" || tag === "select";
     if (inField) return;
     if (e.key === "/") {
-      if (!searchField.classList.contains("hidden")) { e.preventDefault(); searchInput.focus(); }
-    } else if (e.key === "1") setTab("geral");
-    else if (e.key === "2") setTab("legendas");
-    else if (e.key === "3") setTab("cenas");
-    else if (e.key === "4") setTab("videos");
-    else if (e.key === "5") setTab("perguntar");
-    else if (e.key === "6") setTab("receitas");
-    else if (e.key === "7") setTab("downloader");
+      if (activeTab === "videos") { e.preventDefault(); VFLibrary.focusSearch(); }
+      else if (!searchField.classList.contains("hidden")) { e.preventDefault(); searchInput.focus(); }
+    } else if (e.key === "1") goTab("geral");
+    else if (e.key === "2") goTab("legendas");
+    else if (e.key === "3") goTab("cenas");
+    else if (e.key === "4") goTab("videos");
+    else if (e.key === "5") goTab("perguntar");
+    else if (e.key === "6") goTab("receitas");
+    else if (e.key === "7") goTab("downloader");
   });
 
   // ── Perguntar ao acervo (RAG + SSE) ─────────────────────────────────────────
@@ -2037,7 +1599,6 @@
     if (activeTab !== "downloader" || !box) return;
     const list = (dl.data && dl.data.downloads) || [];
     box.innerHTML = list.length ? list.map(dlRowHtml).join("") : `<div class="empty-hint">${icon("download")}<div>${t("dl.empty")}</div></div>`;
-    if (list.some((d) => d.videos.length)) videosLoaded = false;   // a aba Vídeos recarrega com os novos
     clearTimeout(dl.poll);
     if (list.some(dlActive)) dl.poll = setTimeout(dlRefresh, 2000);
     else if (list.some((d) => dlState(d).active)) dl.poll = setTimeout(dlRefresh, 4000);
@@ -2121,20 +1682,16 @@
     dlRefresh();
   }
 
-  // ── Logout ──────────────────────────────────────────────────────────────────
-  const logoutBtn = document.getElementById("logout-btn");
-  if (logoutBtn) {
-    logoutBtn.addEventListener("click", async () => {
-      await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
-    });
-  }
-
   // ── Init ────────────────────────────────────────────────────────────────────
   VFI18N.applyStatic();
   renderAboutLinks();
   renderNav();
-  setTab(new URLSearchParams(location.search).get("tab") === "criar" ? "criar" : "geral");
+  document.getElementById("vf-page-tools").append(document.getElementById("stats-btn"));
+  // antes de setTab: a primeira leitura da URL traz os filtros do Acervo
+  VFLibrary.init(document.getElementById("library"), { icon, escHtml, fmtBytes, play: openVideoModal, download: openDownloadMenu });
+  const start = new URLSearchParams(location.search);
+  if (start.get("group")) markCreativeGroup(start.get("group"));
+  setTab(TAB_DEFS.some((d) => d.id === start.get("tab")) ? start.get("tab") : "geral");
 </script>
 </body>
 </html>

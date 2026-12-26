@@ -173,6 +173,44 @@ CREATE TABLE IF NOT EXISTS videos (
     source_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL     -- de qual vídeo este nasceu
 );
 
+-- ficha técnica (shared/tech.py): campos de filtro em colunas, o resto no JSON do ffprobe
+CREATE TABLE IF NOT EXISTS video_tech (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime REAL,
+    probed_at TEXT NOT NULL,
+    error TEXT,
+    container TEXT,
+    duration REAL,
+    bit_rate INTEGER,
+    video_codec TEXT,
+    width INTEGER,                 -- já com a rotação aplicada
+    height INTEGER,
+    fps REAL,
+    video_bit_rate INTEGER,
+    pix_fmt TEXT,
+    resolution TEXT,               -- 4k | fhd | hd | sd
+    orientation TEXT,              -- horizontal | vertical | square
+    audio_tracks INTEGER,
+    subtitle_tracks INTEGER,
+    probe_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS video_audio_tracks (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,     -- 1 = primeira faixa de áudio
+    codec TEXT,
+    channels INTEGER,
+    channel_layout TEXT,
+    sample_rate INTEGER,
+    bit_rate INTEGER,
+    language TEXT,
+    title TEXT,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (video_id, position)
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
