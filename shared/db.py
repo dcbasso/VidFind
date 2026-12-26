@@ -173,6 +173,44 @@ CREATE TABLE IF NOT EXISTS videos (
     source_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL     -- de qual vídeo este nasceu
 );
 
+-- ficha técnica (shared/tech.py): campos de filtro em colunas, o resto no JSON do ffprobe
+CREATE TABLE IF NOT EXISTS video_tech (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime REAL,
+    probed_at TEXT NOT NULL,
+    error TEXT,
+    container TEXT,
+    duration REAL,
+    bit_rate INTEGER,
+    video_codec TEXT,
+    width INTEGER,                 -- já com a rotação aplicada
+    height INTEGER,
+    fps REAL,
+    video_bit_rate INTEGER,
+    pix_fmt TEXT,
+    resolution TEXT,               -- 4k | fhd | hd | sd
+    orientation TEXT,              -- horizontal | vertical | square
+    audio_tracks INTEGER,
+    subtitle_tracks INTEGER,
+    probe_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS video_audio_tracks (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,     -- 1 = primeira faixa de áudio
+    codec TEXT,
+    channels INTEGER,
+    channel_layout TEXT,
+    sample_rate INTEGER,
+    bit_rate INTEGER,
+    language TEXT,
+    title TEXT,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (video_id, position)
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -482,6 +520,47 @@ CREATE TABLE IF NOT EXISTS video_tags (
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     PRIMARY KEY (video_id, tag_id)
+);
+
+-- comentários no instante do vídeo e status de revisão (shared/review.py)
+CREATE TABLE IF NOT EXISTS video_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    parent_id INTEGER REFERENCES video_comments(id) ON DELETE CASCADE,   -- resposta (um nível só)
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    time REAL,                     -- instante em segundos; NULL = sobre o vídeo todo
+    body TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_comments_video ON video_comments(video_id);
+
+CREATE TABLE IF NOT EXISTS video_reviews (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('review','changes','approved')),
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
+
+--- campos personalizados definidos pelo admin e preenchidos por vídeo (shared/fields.py)
+CREATE TABLE IF NOT EXISTS custom_fields (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    collection_id INTEGER REFERENCES collections(id) ON DELETE CASCADE,   -- NULL = todas as coleções
+    name TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('text','number','date','choice','boolean')),
+    options_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_field_values (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    field_id INTEGER NOT NULL REFERENCES custom_fields(id) ON DELETE CASCADE,
+    value TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','ai')),   -- 'ai' = sugestão aceita por uma pessoa
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (video_id, field_id)
 );
 """
 
@@ -1167,7 +1246,7 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
-USER_PREF_KEYS = ("debug",)     # preferências aceitas (valores "0"/"1")
+USER_PREF_KEYS = ("debug", "assistant")     # preferências aceitas (valores "0"/"1")
 
 
 def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
@@ -1175,7 +1254,7 @@ def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
     try:
         rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
         saved = {r["key"]: r["value"] for r in rows}
-        return {"debug": saved.get("debug") == "1"}
+        return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0"}
     finally:
         conn.close()
 

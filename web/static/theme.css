@@ -1,42 +1,61 @@
-/* VidFind v3.0 — Shared Theme Tokens & Base UI Components
-   Follows FRONTEND.md: 4 themes (nocturne, ocean, palenight, onedark),
-   5 roles per theme + color-mix ramps, Inter font, zero build tooling. */
+/* VidFind — tokens de tema, base das telas e componentes comuns (ver FRONTEND.md).
+   8 temas (grafite, lago, ameixa, claro, estudio, contraste, sepia, papel), 5 papéis por tema + rampas por color-mix, sem build. */
 
-:root, [data-theme="nocturne"] {
-  --color-bg: #161826;
-  --color-surface: #232532;
-  --color-text: #e9e9ed;
-  --color-accent: #9184d9;
-  --color-accent-2: #a7a1db;
+:root, [data-theme="grafite"] {
+  --color-bg: #1b1d22; --color-surface: #24272e; --color-text: #eceef2;
+  --color-accent: #6f9bff; --color-accent-2: #ffc857;
+  color-scheme: dark;
 }
-[data-theme="ocean"] {
-  --color-bg: #0b0f17; --color-surface: #121826; --color-text: #d4dced;
-  --color-accent: #4fd8c4; --color-accent-2: #5ec2e0;
+[data-theme="lago"] {
+  --color-bg: #0f1b21; --color-surface: #16262e; --color-text: #e8f0f0;
+  --color-accent: #4fd8c4; --color-accent-2: #f2c14e;
 }
-[data-theme="palenight"] {
-  --color-bg: #1b1e2b; --color-surface: #242840; --color-text: #eae9f5;
-  --color-accent: #c895ea; --color-accent-2: #f07bb0;
+[data-theme="ameixa"] {
+  --color-bg: #1e1927; --color-surface: #292235; --color-text: #f0ecf7;
+  --color-accent: #c2a5ff; --color-accent-2: #ff9f7a;
 }
-[data-theme="onedark"] {
-  --color-bg: #21252b; --color-surface: #282c34; --color-text: #c7ccd6;
-  --color-accent: #61afef; --color-accent-2: #e5c07b;
+[data-theme="claro"] {
+  --color-bg: #eef1f5; --color-surface: #ffffff; --color-text: #18212d;
+  --color-accent: #2456d6; --color-accent-2: #8a5200;
+  color-scheme: light;
+}
+/* cinza sem matiz, para não influenciar a percepção das cores do vídeo */
+[data-theme="estudio"] {
+  --color-bg: #1c1c1c; --color-surface: #262626; --color-text: #ececec;
+  --color-accent: #d4d4d4; --color-accent-2: #f0b84a;
+}
+[data-theme="contraste"] {
+  --color-bg: #000000; --color-surface: #101010; --color-text: #ffffff;
+  --color-accent: #ffd60a; --color-accent-2: #5ce1ff;
+}
+[data-theme="sepia"] {
+  --color-bg: #1f1a16; --color-surface: #2a241f; --color-text: #f1e9df;
+  --color-accent: #e3a857; --color-accent-2: #8fbf9f;
+}
+[data-theme="papel"] {
+  --color-bg: #f4f1ea; --color-surface: #fdfcf8; --color-text: #24201a;
+  --color-accent: #1f6f5f; --color-accent-2: #8a4b00;
+  color-scheme: light;
 }
 
-:root {
+:root, [data-theme] {
   --color-accent-100: color-mix(in srgb, var(--color-accent) 16%, white);
   --color-accent-200: color-mix(in srgb, var(--color-accent) 34%, white);
   --color-accent-300: color-mix(in srgb, var(--color-accent) 55%, white);
+  --color-accent-400: color-mix(in srgb, var(--color-accent) 76%, white);
   --color-accent-500: var(--color-accent);
+  --color-accent-600: color-mix(in srgb, var(--color-accent) 82%, black);
   --color-accent-700: color-mix(in srgb, var(--color-accent) 62%, black);
   --color-accent-800: color-mix(in srgb, var(--color-accent) 40%, black);
 
   --color-neutral-900: var(--color-bg);
   --color-neutral-800: var(--color-surface);
   --color-neutral-700: color-mix(in srgb, var(--color-text) 28%, var(--color-bg));
-  --color-neutral-600: color-mix(in srgb, var(--color-text) 44%, var(--color-bg));
-  --color-neutral-500: color-mix(in srgb, var(--color-text) 58%, var(--color-bg));
-  --color-neutral-400: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
+  --color-neutral-600: color-mix(in srgb, var(--color-text) 56%, var(--color-bg));
+  --color-neutral-500: color-mix(in srgb, var(--color-text) 66%, var(--color-bg));
+  --color-neutral-400: color-mix(in srgb, var(--color-text) 74%, var(--color-bg));
   --color-neutral-300: color-mix(in srgb, var(--color-text) 84%, var(--color-bg));
+  --color-neutral-200: color-mix(in srgb, var(--color-text) 92%, var(--color-bg));
   --color-neutral-100: var(--color-text);
 
   --color-divider: color-mix(in srgb, var(--color-text) 16%, transparent);
@@ -45,9 +64,35 @@
   --color-err: #f87171;
   --shadow-sm: 0 0 0 1px var(--color-neutral-800);
   --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(0,0,0,0.45);
-  --font-heading: 'Inter', system-ui, sans-serif;
-  --font-body: 'Inter', system-ui, sans-serif;
-  --radius-sm: 5px; --radius-md: 8px; --radius-lg: 12px;
+  --shadow-lg: 0 0 0 1px var(--color-neutral-700), 0 12px 32px rgba(0,0,0,0.5);
+  --font-heading: 'Schibsted Grotesk', system-ui, sans-serif;
+  --font-body: 'Schibsted Grotesk', system-ui, sans-serif;
+  --radius-sm: 6px; --radius-md: 9px; --radius-lg: 12px;
+}
+
+/* temas claros: a rampa do destaque inverte (texto escuro sobre fundo claro) */
+[data-theme="claro"], [data-theme="papel"] {
+  --color-accent-100: color-mix(in srgb, var(--color-accent) 60%, black);
+  --color-accent-200: color-mix(in srgb, var(--color-accent) 74%, black);
+  --color-accent-300: color-mix(in srgb, var(--color-accent) 88%, black);
+  --color-accent-400: var(--color-accent);
+  --color-accent-600: color-mix(in srgb, var(--color-accent) 70%, white);
+  --color-accent-700: color-mix(in srgb, var(--color-accent) 34%, white);
+  --color-accent-800: color-mix(in srgb, var(--color-accent) 15%, white);
+  --color-ok: #0c5a2d;
+  --color-warn: #724400;
+  --color-err: #97141f;
+  --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(20,30,50,0.16);
+  --shadow-lg: 0 0 0 1px var(--color-neutral-700), 0 12px 32px rgba(20,30,50,0.2);
+}
+
+/* alto contraste: linhas e textos secundários quase brancos */
+[data-theme="contraste"] {
+  --color-neutral-700: color-mix(in srgb, var(--color-text) 55%, var(--color-bg));
+  --color-neutral-600: color-mix(in srgb, var(--color-text) 80%, var(--color-bg));
+  --color-neutral-500: color-mix(in srgb, var(--color-text) 84%, var(--color-bg));
+  --color-neutral-400: color-mix(in srgb, var(--color-text) 90%, var(--color-bg));
+  --color-divider: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -83,7 +128,7 @@ a { color: inherit; text-decoration: none; }
   letter-spacing: .07em; color: var(--color-neutral-400); margin-bottom: 14px;
 }
 .page-title { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
-.muted { color: var(--color-neutral-500); font-size: 13px; }
+.muted { color: var(--color-neutral-500); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -112,7 +157,7 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid var(--color-divider); border-radius: var(--radius-sm);
   padding: 8px 11px; font-family: inherit; font-size: 13px; width: 100%;
 }
-.input:focus, .select:focus { outline: none; border-color: var(--color-accent); }
+.input:focus, .select:focus { border-color: var(--color-accent); }
 
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -176,3 +221,70 @@ a { color: inherit; text-decoration: none; }
 }
 .chip input { accent-color: var(--color-accent); }
 .chip.disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── Base comum (static/shell.js): menu lateral e barra superior ───────────── */
+body.vf-shell { padding-left: 216px; }
+#vf-side {
+  position: fixed; inset: 0 auto 0 0; width: 216px; overflow-y: auto; z-index: 30;
+  background: var(--color-surface); border-right: 1px solid var(--color-divider); padding: 12px 10px;
+}
+.vf-logo { display: block; font-weight: 700; font-size: 18px; padding: 2px 10px 14px; text-decoration: none; }
+.vf-logo b { color: var(--color-accent); }
+.vf-logo img { max-width: 100%; height: 28px; display: block; }
+#nav-list { display: flex; flex-direction: column; gap: 2px; }
+#nav-list hr { border: 0; height: 1px; background: var(--color-divider); margin: 8px 6px; }
+#nav-list a {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px; border-radius: var(--radius-sm);
+  color: var(--color-neutral-400); text-decoration: none; font-size: 14px;
+}
+#nav-list a:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--color-text); }
+#nav-list a.active { background: color-mix(in srgb, var(--color-text) 11%, transparent); color: var(--color-text); font-weight: 600; }
+#nav-list .nav-label { flex: 1; }
+#nav-list .nav-count { font-size: 11px; font-weight: 400; color: var(--color-neutral-500); font-variant-numeric: tabular-nums; }
+#nav-list a.active .nav-count { color: var(--color-neutral-300); }
+#nav-list .nav-sub { display: flex; flex-direction: column; gap: 2px; margin-left: 16px; }
+#nav-list .nav-sub.hidden { display: none; }
+#nav-list .nav-sub a { font-size: 13px; }
+.vf-keys { margin: 14px 10px 0; font-size: 12px; color: var(--color-neutral-500); }
+.vf-keys div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.vf-keys kbd { font-family: inherit; font-size: 11px; background: var(--color-bg); border-radius: 4px; padding: 0 6px; }
+#vf-top {
+  position: sticky; top: 0; z-index: 25; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 20px;
+  background: var(--color-bg); border-bottom: 1px solid var(--color-divider);
+}
+#vf-page-tools { display: flex; min-width: 0; }
+#vf-search { flex: 1; min-width: 0; max-width: 520px; }
+#vf-search .input { width: 100%; }
+#vf-top .vf-right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+#vf-top .select { width: auto; }
+#vf-menu { display: none; }
+.vf-skip { position: absolute; left: -999px; }
+.vf-skip:focus { left: 8px; top: 8px; z-index: 200; background: var(--color-surface); color: var(--color-text); padding: 8px 12px; border-radius: var(--radius-sm); }
+.vf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 820px) {
+  body.vf-shell { padding-left: 0; }
+  #vf-menu { display: inline-flex; }
+  #vf-side { transform: translateX(-100%); visibility: hidden; }
+  .vf-open #vf-side { transform: none; visibility: visible; box-shadow: var(--shadow-lg); }
+  body.vf-shell #vf-top { padding: 8px 10px 0; gap: 6px; height: auto; flex-wrap: wrap; }
+  #vf-search { order: 9; flex: 1 0 100%; max-width: none; padding-bottom: 8px; }
+  #vf-top .btn, #vf-top .select { margin-bottom: 0; }
+  #vf-top .vf-right { gap: 6px; }
+  #vf-top .select { max-width: 92px; padding-left: 6px; padding-right: 2px; }
+  #user-pill, .vf-keys { display: none; }
+}
+
+@media (max-width: 360px) {
+  #vf-top .select { max-width: 74px; }
+  #vf-top .btn { padding-left: 8px; padding-right: 8px; }
+}
+
+/* ── Acessibilidade ────────────────────────────────────────────────────────── */
+:focus-visible { outline: 2px solid var(--color-accent) !important; outline-offset: 2px; }
+.btn, .btn-sm, .select, .input, select, button.tab-btn { min-height: 28px; }
+footer a, .footer a { text-decoration: underline !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

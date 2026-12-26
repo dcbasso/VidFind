@@ -84,6 +84,28 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Lista de vídeos com status do job mais recente"}},
                 }
             },
+            "/api/library": {
+                "get": {
+                    "summary": "Acervo com ficha técnica: filtra, ordena e pagina no servidor",
+                    "parameters": [
+                        {"name": "q", "in": "query", "schema": {"type": "string"}, "description": "Parte do nome"},
+                        {"name": "folder", "in": "query", "schema": {"type": "string"}, "description": "Pasta da coleção; . = sem coleção"},
+                        {"name": "tag", "in": "query", "schema": {"type": "string"}, "description": "Nome da tag"},
+                        {"name": "resolution", "in": "query", "schema": {"type": "string"}, "description": "4k | fhd | hd | sd | vertical"},
+                        {"name": "audio", "in": "query", "schema": {"type": "string"}, "description": "Faixas de áudio: 0, 1 ou 2 (2 ou mais)"},
+                        {"name": "vcodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de vídeo (h264, hevc…)"},
+                        {"name": "acodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de áudio"},
+                        {"name": "alang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de faixa de áudio; und = não informado"},
+                        {"name": "slang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de legenda embutida"},
+                        {"name": "lang", "in": "query", "schema": {"type": "string"}, "description": "Idioma do conteúdo (legendas e cenas)"},
+                        {"name": "status", "in": "query", "schema": {"type": "string"}, "description": "ready | processing | failed"},
+                        {"name": "sort", "in": "query", "schema": {"type": "string"}, "description": "name | created | duration | size | resolution; com - inverte"},
+                        {"name": "page", "in": "query", "schema": {"type": "string"}, "description": "Página (1…)"},
+                        {"name": "per_page", "in": "query", "schema": {"type": "string"}, "description": "Até 200; padrão 48"},
+                    ],
+                    "responses": {"200": {"description": "{items, total, page, pages, per_page, facets, without_tech}"}},
+                }
+            },
             "/api/transcript": {
                 "get": {
                     "summary": "Retorna todos os segmentos de legenda de um vídeo",
@@ -111,6 +133,15 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
                     ],
                     "responses": {"200": {"description": "Resolução, codec, duração, fps, áudio"}},
+                }
+            },
+            "/api/video/tech": {
+                "get": {
+                    "summary": "Ficha técnica gravada: contêiner, vídeo, todas as faixas de áudio e legendas embutidas",
+                    "parameters": [
+                        {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "status ok | pending | error"}, "404": {"description": "Vídeo fora do catálogo"}},
                 }
             },
             "/api/jobs": {
@@ -342,6 +373,38 @@ def build_openapi_spec(server_url: str = "") -> dict:
                            "responses": {"200": {"description": "Apagado"}, "409": {"description": "Job em execução"},
                                          "503": {"description": "Busca fora do ar; nada foi apagado"}}},
             },
+            "/api/home": {"get": {"summary": "Tela Início: vídeos para revisar, comentários abertos e adicionados há pouco",
+                                  "responses": {"200": {"description": "to_review, comments, recent e totais"}}}},
+            "/api/video/comments": {
+                "get": {"summary": "Comentários (com respostas), abertos e status de revisão de um vídeo",
+                        "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "comments, open, review"}}},
+                "post": {"summary": "Comentar: {video_path, body, time? (segundos), parent_id? (resposta)}",
+                         "responses": {"201": {"description": "Lista atualizada"}, "400": {"description": "Texto ou instante inválido"}}},
+            },
+            "/api/video/comments/{id}": {
+                "patch": {"summary": "Resolver ou reabrir: {resolved}", "responses": {"200": {"description": "Lista atualizada"}}},
+                "delete": {"summary": "Apagar comentário e respostas (autor ou admin)", "responses": {"200": {"description": "Lista atualizada"}, "403": {"description": "Não é o autor"}}},
+            },
+            "/api/video/review": {"put": {"summary": "Status de revisão: {video_path, status: review|changes|approved|''}",
+                                          "responses": {"200": {"description": "Lista atualizada"}}}},
+            "/api/fields": {
+                "get": {"summary": "Campos personalizados definidos", "responses": {"200": {"description": "Lista"}}},
+                "post": {"summary": "Criar campo (admin): {name, type: text|number|date|choice|boolean, options?, collection_id?}",
+                         "responses": {"201": {"description": "Criado"}, "409": {"description": "Nome repetido ou limite"}}},
+            },
+            "/api/fields/{id}": {
+                "patch": {"summary": "Renomear ou mudar opções (admin): {name?, options?}", "responses": {"200": {"description": "Campo"}}},
+                "delete": {"summary": "Apagar o campo e os valores (admin)", "responses": {"200": {"description": "Apagado"}}},
+            },
+            "/api/fields/search": {"get": {"summary": "Vídeos com o texto (q, mín. 2 letras; folder?) em algum campo", "responses": {"200": {"description": "Lista"}}}},
+            "/api/video/fields": {
+                "get": {"summary": "Campos do vídeo, com valores (video_path)", "responses": {"200": {"description": "Lista"}}},
+                "put": {"summary": "Gravar valores: {video_path, values: {id: valor}, from_ai?: [id]}; vazio apaga",
+                        "responses": {"200": {"description": "Lista"}, "400": {"description": "Valor não cabe no tipo"}}},
+            },
+            "/api/video/fields/suggest": {"post": {"summary": "IA sugere valores a partir da transcrição e das cenas; não grava: {video_path, model_id?}",
+                                                   "responses": {"200": {"description": "Sugestões"}, "422": {"description": "Sem conteúdo ou resposta ilegível"}}}},
             "/api/tags": {"get": {"summary": "Tags do acervo, com contagem", "responses": {"200": {"description": "Lista"}}}},
             "/api/tags/{id}": {"delete": {"summary": "Apagar uma tag de todos os vídeos (admin)", "responses": {"200": {"description": "Apagada"}}}},
             "/api/video/tags": {

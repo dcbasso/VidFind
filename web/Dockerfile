@@ -21,6 +21,8 @@ COPY web/edit_routes.py .
 COPY web/download_routes.py .
 COPY web/delete_routes.py .
 COPY web/tag_routes.py .
+COPY web/comment_routes.py .
+COPY web/field_routes.py .
 COPY web/video_routes.py .
 COPY web/upscale_routes.py .
 COPY web/conversion_routes.py .

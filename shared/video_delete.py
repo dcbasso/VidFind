@@ -93,6 +93,7 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str) -> dict:
     derived = _rows(conn, "SELECT id, name, play_path FROM videos WHERE source_video_id = ? ORDER BY name", vid)
     index_paths = [p for p in dict.fromkeys([video["play_path"], video["raw_path"]]) if str(Path(p).resolve()) not in used]
     return {"files": files, "subtitles": subtitles, "cuts": cuts, "derived": derived, "index_paths": index_paths,
+            "comments": conn.execute("SELECT COUNT(*) FROM video_comments WHERE video_id = ?", (vid,)).fetchone()[0],
             "bytes": sum(f.stat().st_size for f in files), "busy": _running(conn, vid)}
 
 

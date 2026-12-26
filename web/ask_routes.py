@@ -8,7 +8,7 @@ import time
 
 from flask import Blueprint, Response, jsonify, request
 
-from shared import agent as agent_mod, ai, rag
+from shared import agent as agent_mod, ai, chat_runs, rag
 from shared.ai_metrics import Meter
 from shared.db import (
     add_ai_message,
@@ -44,6 +44,17 @@ def _pick_model(me: dict, model_id):
     return next((m for m in allowed if m["id"] == model_id), None)
 
 
+def stream_run(conv_id: int, events=None):
+    """Começa (com `events`) ou reata a resposta de uma conversa, em SSE."""
+    if events is not None and not chat_runs.start(conv_id, events):
+        return jsonify({"error": "busy"}), 409
+    stream = chat_runs.follow(conv_id)
+    if stream is None:
+        return jsonify({"error": "not_running"}), 404
+    return Response(stream, mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 @bp.post("/api/ask")
 @login_required
 def ask():
@@ -68,7 +79,10 @@ def ask():
     else:
         conv = create_ai_conversation(me["id"], question)
         conv["messages"] = []
+    if chat_runs.is_running(conv["id"]):
+        return jsonify({"error": "busy"}), 409
     history = conv["messages"]
+    video_path = str(d.get("video_path") or "").strip()[:500]
     full = get_ai_model(model["id"])
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
     is_local = full["provider_kind"] == "local"
@@ -90,7 +104,6 @@ def ask():
             "conversation_id": conv["id"], "agent": True, "queue_busy": busy,
             "model": {"id": model["id"], "label": model.get("label"), "kind": full["provider_kind"]},
         })
-        add_ai_message(conv["id"], "user", question)
         ctx = agent_mod.Context(MEILI_URL, MEILI_KEY, folder)
         meter = Meter("agent", me["id"], model["id"], full["model"], conv["id"], busy)
 
@@ -102,7 +115,8 @@ def ask():
         text = ""
         tools_used = []
         try:
-            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question, params["ai_agent_max_steps"]):
+            seen = agent_mod.video_context(ctx, video_path) if video_path else ""
+            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question, params["ai_agent_max_steps"], seen):
                 if kind == "tool":
                     tools_used.append(payload.get("name"))
                     yield _sse("tool", payload)
@@ -110,9 +124,14 @@ def ask():
                     text = payload
         except Exception:
             meter.finish("error")
-            yield _sse("error", {"error": "model_failed"})
+            if tools_used:
+                yield _sse("error", {"error": "model_failed"})
+            else:
+                yield from generate()            # modelo sem suporte a ferramentas: busca simples
             return
-        answer, cited = rag.validate_citations(text, ctx.pool)
+        answer, cited = rag.validate_citations(agent_mod.drop_listed_names(text, ctx.listed), ctx.pool)
+        if ctx.listed:
+            cited = cited + [ctx.listed]
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)
         m = meter.finish()
         yield _sse("done", {"answer": answer, "sources": cited, "metrics": m,
@@ -133,7 +152,6 @@ def ask():
             return
         search_ms = int((time.perf_counter() - t_search) * 1000)
         yield _sse("sources", {"sources": snippets})
-        add_ai_message(conv["id"], "user", question)
 
         parts: list[str] = []
         meter = Meter("ask", me["id"], model["id"], full["model"], conv["id"], busy)
@@ -160,8 +178,8 @@ def ask():
                             "debug": debug_info(m, search_ms=search_ms, snippets=len(snippets), queries=trace,
                                                 cited=len(cited))})
 
-    return Response(generate_agent() if use_agent else generate(), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    add_ai_message(conv["id"], "user", question)          # gravada já: aparece em qualquer tela
+    return stream_run(conv["id"], generate_agent() if use_agent else generate())
 
 
 @bp.get("/api/ai/conversations")
@@ -176,7 +194,15 @@ def conversation_get(conv_id: int):
     conv = get_ai_conversation(conv_id, load_current_user()["id"])
     if not conv:
         return jsonify({"error": "not_found"}), 404
-    return jsonify({"conversation": conv})
+    return jsonify({"conversation": {**conv, "running": chat_runs.is_running(conv_id)}})
+
+
+@bp.get("/api/ai/conversations/<int:conv_id>/stream")
+@login_required
+def conversation_stream(conv_id: int):
+    if not get_ai_conversation(conv_id, load_current_user()["id"]):
+        return jsonify({"error": "not_found"}), 404
+    return stream_run(conv_id)
 
 
 @bp.delete("/api/ai/conversations/<int:conv_id>")
@@ -184,4 +210,5 @@ def conversation_get(conv_id: int):
 def conversation_delete(conv_id: int):
     if not delete_ai_conversation(conv_id, load_current_user()["id"]):
         return jsonify({"error": "not_found"}), 404
+    chat_runs.forget(conv_id)
     return jsonify({"ok": True})

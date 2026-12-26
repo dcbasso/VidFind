@@ -121,35 +121,108 @@ def test_route_agent_mode_emits_tool_events(env, monkeypatch):
     assert got["tools"] == [True, True]
 
 
+def _fake_index(monkeypatch, paths):
+    from shared import library
+    monkeypatch.setattr(library, "_index_docs", lambda url, headers, index: (
+        [{"video_path": p, "video_name": p.split("/")[-1], "folder": p.split("/")[0], "lang": "pt-BR"} for p in paths]
+        if index == "videos" else []))
+    return library
+
+
 def test_list_videos_merges_catalog_and_index(monkeypatch):
-    from shared import agent
     """A contagem tem de bater com a tela: vídeo sem fala ou ainda processando também conta."""
-    class R:
-        def raise_for_status(self): pass
-        def json(self): return {"hits": [{"video_path": "a/a.mp4", "video_name": "a.mp4"},
-                                         {"video_path": "a/a.mp4", "video_name": "a.mp4"}]}
-    monkeypatch.setattr(agent.requests, "post", lambda *a, **k: R())
-    import shared.db as db
-    monkeypatch.setattr(db, "list_catalog_videos", lambda: [
-        {"play_path": "a/a.mp4", "name": "a.mp4", "folder": "a", "job_status": "completed"},
-        {"play_path": "b/mudo.mp4", "name": "mudo.mp4", "folder": "b", "job_status": "completed"},
-        {"play_path": "b/novo.mp4", "name": "novo.mp4", "folder": "b", "job_status": "running"}])
-    out = agent._tool_list_videos(agent.Context("http://m", "k"), {})
+    from shared import agent
+    library = _fake_index(monkeypatch, ["a/a.mp4", "a/a.mp4"])
+    monkeypatch.setattr(library.tags, "by_video", lambda: {})
+    monkeypatch.setattr(library, "list_catalog_videos", lambda: [
+        {"id": i, "play_path": p, "raw_path": p, "name": p.split("/")[-1], "folder": p.split("/")[0],
+         "primary_lang": "pt-BR", "created_at": "2026-01-01", "job_status": s}
+        for i, (p, s) in enumerate([("a/a.mp4", "completed"), ("b/mudo.mp4", "completed"), ("b/novo.mp4", "running")])])
+    monkeypatch.setattr(library, "attach_tech", lambda videos: [
+        {**v, "status": library.status_of(v["job_status"]), "tech": {
+            "width": 1920, "height": 1080, "video_codec": "h264", "duration": 65, "resolution": "fhd",
+            "orientation": "horizontal", "size": 1, "subtitle_languages": [],
+            "audio": [{"codec": "aac", "language": "por"}] * (2 if v["video_path"] == "b/mudo.mp4" else 1)}}
+        for v in videos])
+    ctx = agent.Context("http://m", "k")
+    out = agent._tool_list_videos(ctx, {})
     assert out.startswith("Total: 3 vídeos (1 com transcrição indexada).")
     assert "mudo.mp4 [sem fala indexada]" in out and "novo.mp4 [em processamento]" in out
-    sent = {}
-    monkeypatch.setattr(agent.requests, "post", lambda *a, **k: (sent.update(k["json"]), R())[1])
-    only_b = agent._tool_list_videos(agent.Context("http://m", "k"), {"folder": "b"})
-    assert sent["filter"] == 'folder IN ["b", "RAW/b", "4k/b", "1080p/b", "720p/b", "CONVERTED/b"]'          # o índice é filtrado; o catálogo também (a.mp4 do mock não conta p/ o catálogo)
-    assert "mudo.mp4" in only_b and "novo.mp4" in only_b
+    two = agent._tool_list_videos(ctx, {"audio_tracks": "2"})
+    assert two.startswith("Total: 1 vídeos") and "2 faixa(s) de áudio" in two
+    assert ctx.listed == {"type": "library", "total": 1, "query": "audio=2"}
+    only_b = agent._tool_list_videos(ctx, {"folder": "b"})
+    assert "mudo.mp4" in only_b and "novo.mp4" in only_b and "a.mp4 " not in only_b
+    assert "este vídeo" in agent.video_context(ctx, "b/mudo.mp4") and agent.video_context(ctx, "x") == ""
 
 
 def test_list_videos_survives_catalog_failure(monkeypatch):
     from shared import agent
-    class R:
-        def raise_for_status(self): pass
-        def json(self): return {"hits": [{"video_path": "a/a.mp4", "video_name": "a.mp4"}]}
-    monkeypatch.setattr(agent.requests, "post", lambda *a, **k: R())
-    import shared.db as db
-    monkeypatch.setattr(db, "list_catalog_videos", lambda: (_ for _ in ()).throw(RuntimeError("db")))
+    library = _fake_index(monkeypatch, ["a/a.mp4"])
+    def boom(*a, **k):
+        raise RuntimeError("db")
+    monkeypatch.setattr(library, "list_catalog_videos", boom)
+    monkeypatch.setattr(library, "attach_tech", boom)
     assert agent._tool_list_videos(agent.Context("http://m", "k"), {}).startswith("Total: 1 vídeos")
+
+
+def test_answer_without_consulting_is_not_accepted(monkeypatch):
+    """O modelo respondia de cabeça (e inventava): pede de novo e, se insistir, o servidor busca."""
+    from shared import agent
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP)])
+    replies = iter([_resp("São 5 vídeos."), _resp("São 5 vídeos."), _resp("Aparece em [1].")])
+    ev = list(agent.run_agent(lambda m, t: next(replies), agent.Context("u", "k"), [], "quantos têm gato?"))
+    assert ev == [("tool", {"name": "search_archive", "args": {"query": "quantos têm gato?"}}), ("final", "Aparece em [1].")]
+
+
+def test_old_answers_are_not_replayed_and_cited_video_is_read_again(monkeypatch):
+    from shared import agent
+    monkeypatch.setattr(agent, "_catalog", lambda ctx: [{"video_path": "/a.mp4", "video_name": "a", "segment_count": 1, "tech": {
+        "width": 720, "height": 576, "video_codec": "mpeg2video", "audio": [{"codec": "ac3", "language": None}]}}])
+    history = [{"role": "user", "content": "tem gato?"},
+               {"role": "assistant", "content": "RESPOSTA ANTIGA", "sources": [dict(SNIP)]}]
+    seen = []
+
+    def chat_fn(messages, tools):
+        seen.append((json.dumps(messages, ensure_ascii=False), tools))
+        return _resp("720x576")
+    ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), history, "e desse, qual é o codec?"))
+    assert ev == [("final", "720x576")] and len(seen) == 1
+    sent, tools = seen[0]
+    assert tools is None and "720x576 mpeg2video" in sent and "tem gato?" in sent and "RESPOSTA ANTIGA" not in sent
+
+
+def test_change_request_gets_read_only_reply_without_tools():
+    from shared import agent
+    seen = []
+
+    def chat_fn(messages, tools):
+        seen.append((messages[0]["content"], tools))
+        return _resp("Eu só consulto.")
+    ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague os vídeos sem áudio."))
+    assert ev == [("final", "Eu só consulto.")] and seen == [(agent.READ_ONLY, None)]
+
+
+def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
+    """A busca por significado traz o "mais parecido"; o modelo afirmava que a frase tinha sido dita."""
+    from shared import agent
+    ctx = agent.Context("u", "k")
+    ctx.phrases = ["Bom dia"]
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Tanto pra continuar vendo.")])
+    assert agent._tool_search(ctx, {"query": "Bom dia"}) == '(nenhum trecho contém a frase "Bom dia")' and not ctx.pool
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Então, bom dia!")])
+    assert "bom dia!" in agent._tool_search(ctx, {"query": "Bom dia"}) and len(ctx.pool) == 1
+
+
+def test_which_question_takes_the_full_list_from_the_library(monkeypatch):
+    """O modelo pequeno omitia itens (12 de 14): a lista vai pronta e a dele sai da resposta."""
+    from shared import agent
+    monkeypatch.setattr(agent, "_catalog", lambda ctx: [
+        {"video_path": f"/{n}.mp4", "video_name": n, "folder": "", "tags": [], "status": "ready", "tech": None}
+        for n in ("a", "b", "c")])
+    ctx = agent.Context("u", "k")
+    ctx.show_names = True
+    assert "não os escreva" in agent._tool_list_videos(ctx, {})
+    assert [v["name"] for v in ctx.listed["videos"]] == ["a", "b", "c"]
+    assert agent.drop_listed_names("São 3 vídeos:\n\n- a\n- b", ctx.listed) == "São 3 vídeos:"
+    assert agent.drop_listed_names("É a.", None) == "É a."
