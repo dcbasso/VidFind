@@ -164,3 +164,40 @@ def test_list_videos_survives_catalog_failure(monkeypatch):
     monkeypatch.setattr(library, "list_catalog_videos", boom)
     monkeypatch.setattr(library, "attach_tech", boom)
     assert agent._tool_list_videos(agent.Context("http://m", "k"), {}).startswith("Total: 1 vídeos")
+
+
+def test_answer_without_consulting_is_not_accepted(monkeypatch):
+    """O modelo respondia de cabeça (e inventava): pede de novo e, se insistir, o servidor busca."""
+    from shared import agent
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP)])
+    replies = iter([_resp("São 5 vídeos."), _resp("São 5 vídeos."), _resp("Aparece em [1].")])
+    ev = list(agent.run_agent(lambda m, t: next(replies), agent.Context("u", "k"), [], "quantos têm gato?"))
+    assert ev == [("tool", {"name": "search_archive", "args": {"query": "quantos têm gato?"}}), ("final", "Aparece em [1].")]
+
+
+def test_old_answers_are_not_replayed_and_cited_video_is_read_again(monkeypatch):
+    from shared import agent
+    monkeypatch.setattr(agent, "_catalog", lambda ctx: [{"video_path": "/a.mp4", "video_name": "a", "segment_count": 1, "tech": {
+        "width": 720, "height": 576, "video_codec": "mpeg2video", "audio": [{"codec": "ac3", "language": None}]}}])
+    history = [{"role": "user", "content": "tem gato?"},
+               {"role": "assistant", "content": "RESPOSTA ANTIGA", "sources": [dict(SNIP)]}]
+    seen = []
+
+    def chat_fn(messages, tools):
+        seen.append((json.dumps(messages, ensure_ascii=False), tools))
+        return _resp("720x576")
+    ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), history, "e desse, qual é o codec?"))
+    assert ev == [("final", "720x576")] and len(seen) == 1
+    sent, tools = seen[0]
+    assert tools is None and "720x576 mpeg2video" in sent and "tem gato?" in sent and "RESPOSTA ANTIGA" not in sent
+
+
+def test_change_request_gets_read_only_reply_without_tools():
+    from shared import agent
+    seen = []
+
+    def chat_fn(messages, tools):
+        seen.append((messages[0]["content"], tools))
+        return _resp("Eu só consulto.")
+    ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague os vídeos sem áudio."))
+    assert ev == [("final", "Eu só consulto.")] and seen == [(agent.READ_ONLY, None)]
