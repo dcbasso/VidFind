@@ -1199,6 +1199,13 @@
       "up.jobOk": "Job #{id} criado com sucesso!",
       "jobs.tab": "Jobs",
       "jobs.title": "Jobs recentes",
+      "shell.menu": "Menu",
+      "shell.skip": "Pular para o conteúdo",
+      "shell.nav": "Navegação principal",
+      "theme.grafite": "Grafite",
+      "theme.lago": "Lago",
+      "theme.ameixa": "Ameixa",
+      "theme.claro": "Claro",
       "jobs.tech": "Ficha técnica: lendo os arquivos, {done} de {total}",
       "jobs.techErrors": "{errors} com erro (arquivo ausente ou ilegível)",
       "jobs.close": "Fechar",
@@ -2424,6 +2431,13 @@
       "up.jobOk": "Job #{id} created!",
       "jobs.tab": "Jobs",
       "jobs.title": "Recent jobs",
+      "shell.menu": "Menu",
+      "shell.skip": "Skip to content",
+      "shell.nav": "Main navigation",
+      "theme.grafite": "Grafite",
+      "theme.lago": "Lago",
+      "theme.ameixa": "Ameixa",
+      "theme.claro": "Light",
       "jobs.tech": "Technical data: reading files, {done} of {total}",
       "jobs.techErrors": "{errors} with errors (missing or unreadable file)",
       "jobs.close": "Close",
@@ -3636,6 +3650,13 @@
       "up.jobOk": "¡Trabajo #{id} creado!",
       "jobs.tab": "Trabajos",
       "jobs.title": "Trabajos recientes",
+      "shell.menu": "Menú",
+      "shell.skip": "Saltar al contenido",
+      "shell.nav": "Navegación principal",
+      "theme.grafite": "Grafite",
+      "theme.lago": "Lago",
+      "theme.ameixa": "Ameixa",
+      "theme.claro": "Claro",
       "jobs.tech": "Ficha técnica: leyendo los archivos, {done} de {total}",
       "jobs.techErrors": "{errors} con error (archivo ausente o ilegible)",
       "jobs.close": "Cerrar",
@@ -3699,6 +3720,7 @@
     scope.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.getAttribute("data-i18n")); });
     scope.querySelectorAll("[data-i18n-html]").forEach((el) => { el.innerHTML = t(el.getAttribute("data-i18n-html")); });
     scope.querySelectorAll("[data-i18n-ph]").forEach((el) => { el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
+    scope.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.getAttribute("data-i18n-aria"))); });
     scope.querySelectorAll("[data-i18n-title]").forEach((el) => { el.setAttribute("title", t(el.getAttribute("data-i18n-title"))); });
   }
 
