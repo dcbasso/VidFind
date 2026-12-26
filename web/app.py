@@ -204,6 +204,17 @@ def _build_srt(segments):
     return "\n\n".join(parts)
 
 
+def _build_vtt(segments):
+    parts = ["WEBVTT"]
+    for seg in segments:
+        start = _to_srt_time(seg.get("start", 0)).replace(",", ".")
+        end = _to_srt_time(seg.get("end", 0)).replace(",", ".")
+        # "<", "&" e linha em branco têm significado no VTT: o texto falado não pode virar marcação
+        text = " ".join(str(seg.get("text", "")).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        parts.append(f"{start} --> {end}\n{text}")
+    return "\n\n".join(parts) + "\n"
+
+
 def _stream_file(filepath, mime):
     """Stream file with byte-range support for video seeking."""
     file_size = filepath.stat().st_size
@@ -864,6 +875,9 @@ def subtitle():
     segments = _fetch_segments(video_path, lang=lang)
     if not segments:
         abort(404)
+
+    if request.args.get("format") == "vtt":            # faixa de legenda do player
+        return Response(_build_vtt(segments), mimetype="text/vtt; charset=utf-8")
 
     video_name = Path(video_path).stem
     suffix = f".{lang}" if lang else ""

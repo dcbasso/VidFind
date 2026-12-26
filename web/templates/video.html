@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
   <link rel="stylesheet" href="/static/assistant.css">
+  <link rel="stylesheet" href="/static/video.css">
   <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/upscaling.js"></script>
@@ -35,187 +36,10 @@
       --tab-active-bg: var(--color-bg);
     }
 
-    /* ── Base ─────────────────────────────────────────────────────────────── */
-    html, body {
-      height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font-body);
-      font-size: 16px;
-      line-height: 1.6;
-      overflow: hidden;
-    }
-
-    /* ── Shell: header + content + footer, 100vh ─────────────────────────── */
-    .shell {
-      height: calc(100vh - 56px);
-      display: grid;
-      grid-template-rows: 1fr auto;
-      overflow: hidden;
-    }
-
-    .header-title { font-family: var(--font-heading); font-size: 16px; font-weight: 600; color: var(--text); }
-
-    /* ── Video layout (fills the 1fr row) ────────────────────────────────── */
-    .video-layout {
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      min-height: 0;
-    }
-
-    /* Player */
-    .player-wrap { background: #000; flex-shrink: 0; }
-    #video-player { width: 100%; max-height: 54vh; display: block; }
-
-    /* Info bar */
-    .video-info-bar {
-      border-bottom: 1px solid var(--border);
-      padding: 12px 32px;
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      flex-shrink: 0;
-      background: var(--surface);
-    }
-    .video-info-text { flex: 1; min-width: 0; }
-    .video-folder {
-      font-family: var(--font-heading);
-      font-size: 0.62rem;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-bottom: 2px;
-    }
-    .video-name {
-      font-size: 0.95rem;
-      color: var(--text);
-      font-weight: 400;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .video-info-actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
-
-    /* ── Detail tab bar ───────────────────────────────────────────────────── */
-    .detail-tab-bar {
-      background: var(--tab-bar-bg);
-      border-bottom: 2px solid var(--border2);
-      padding: 0 32px;
-      display: flex;
-      gap: 4px;
-      align-items: flex-end;
-      height: 44px;
-      flex-shrink: 0;
-    }
-    .detail-tab {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-bottom: none;
-      border-radius: 4px 4px 0 0;
-      color: var(--muted);
-      font-family: var(--font-heading);
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.10em;
-      padding: 7px 20px;
-      cursor: pointer;
-      transition: background 0.15s, color 0.15s;
-      margin-bottom: -2px;
-    }
-    .detail-tab:hover { color: var(--text); background: var(--surface2); }
-    .detail-tab.active {
-      color: var(--text);
-      background: var(--tab-active-bg);
-      border-color: var(--border2);
-      border-bottom: 2px solid var(--tab-active-bg);
-    }
-
-    /* ── Detail content panes ────────────────────────────────────────────── */
-    .detail-pane {
-      flex: 1;
-      overflow-y: auto;
-      min-height: 0;
-    }
-    .detail-pane::-webkit-scrollbar { width: 4px; }
-    .detail-pane::-webkit-scrollbar-thumb { background: var(--border2); }
-    .detail-pane.hidden { display: none; }
-
-    /* Subtitle rows */
-    .sub-row {
-      display: grid;
-      grid-template-columns: 100px 1fr;
-      gap: 0 16px;
-      padding: 10px 32px;
-      border-bottom: 1px solid var(--border);
-      cursor: pointer;
-      transition: background 0.12s;
-    }
-    .sub-row:hover { background: var(--surface2); }
-    .sub-row.active { background: var(--surface2); border-left: 2px solid var(--accent); padding-left: 30px; }
-    .sub-ts {
-      font-family: var(--font-heading);
-      font-size: 1.15rem;
-      color: var(--muted);
-      letter-spacing: 0.06em;
-      padding-top: 2px;
-    }
-    .sub-row.active .sub-ts { color: var(--accent-dim); }
-    .sub-text { font-size: 0.92rem; color: var(--muted); font-weight: 300; line-height: 1.5; }
-    .sub-row:hover .sub-text,
-    .sub-row.active .sub-text { color: var(--text); }
-
-    /* Scene rows */
-    .scene-row {
-      display: grid;
-      grid-template-columns: 100px 1fr;
-      gap: 0 16px;
-      padding: 12px 32px;
-      border-bottom: 1px solid var(--border);
-      transition: background 0.12s;
-    }
-    .scene-row:hover { background: var(--surface2); }
-    .scene-ts {
-      font-family: var(--font-heading);
-      font-size: 1.15rem;
-      color: var(--muted);
-      letter-spacing: 0.06em;
-      padding-top: 2px;
-    }
-    .scene-desc { font-size: 0.92rem; color: var(--muted); font-weight: 300; line-height: 1.55; }
-    .scene-row:hover .scene-desc { color: var(--text); }
-
-    /* Metadata pane */
-    .res-tab-bar {
-      display: flex; gap: 4px; padding: 16px 32px 0; border-bottom: 1px solid var(--border);
-    }
-    .res-tab {
-      background: none; border: none; color: var(--muted); cursor: pointer;
-      font-family: var(--font-heading); font-size: 0.78rem; letter-spacing: 0.06em;
-      text-transform: uppercase; padding: 8px 14px; border-bottom: 2px solid transparent;
-    }
-    .res-tab:hover { color: var(--text); }
-    .res-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
-    .meta-group { padding: 24px 32px; border-bottom: 1px solid var(--border); }
-    .meta-group:last-child { border-bottom: none; }
-    .meta-group h3 {
-      font-family: var(--font-heading); font-size: 0.82rem; letter-spacing: 0.08em;
-      text-transform: uppercase; color: var(--accent-dim); margin-bottom: 12px; font-weight: 400;
-    }
-    .meta-row {
-      display: flex; justify-content: space-between; gap: 16px;
-      padding: 7px 0; border-bottom: 1px solid var(--border);
-    }
-    .meta-row:last-child { border-bottom: none; }
-    .meta-label { font-size: 0.85rem; color: var(--muted); }
-    .meta-value { font-size: 0.85rem; color: var(--text); font-weight: 500; text-align: right; }
-
-    #job-banner.hidden, #content-lang-wrap.hidden { display: none !important; }
-    /* no modo de corte o player encolhe para a lista caber na tela */
-    .video-layout.cutting #video-player { max-height: 38vh; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-body); font-size: 15px; line-height: 1.55; overflow: hidden; }
 
     /* ── Cuts pane ────────────────────────────────────────────────────────── */
-    .cut-form, .cut-item { padding: 14px 32px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    .cut-form, .cut-item { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
     .cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.82rem; }
     .cut-row label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
     .cut-row input[type=text], .cut-row input[type=number], .cut-row select {
@@ -273,140 +97,82 @@
     }
     .action-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(128,128,128,0.08); }
 
-    /* ── Download resolution menu (floating) ─────────────────────────────── */
-    .dl-menu {
-      position: fixed; min-width: 168px; background: var(--surface);
-      border: 1px solid var(--border2); border-radius: 4px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.35); padding: 6px; z-index: 60;
-    }
-    .dl-opt {
-      width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 9px;
-      border-radius: 3px; border: none; background: transparent;
-      cursor: pointer; font: inherit; color: var(--text); text-align: left; text-decoration: none;
-    }
-    .dl-opt:hover { background: var(--surface2); }
-    .dl-opt .dl-lbl { flex: 1; font-size: 13px; font-family: var(--font-heading); }
-    .dl-opt .dl-size { font-size: 11px; color: var(--muted); }
-
-    /* ── Footer ───────────────────────────────────────────────────────────── */
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 0 40px;
-      height: 48px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--bg);
-      flex-shrink: 0;
-    }
-    .footer-left { font-family: var(--font-heading); font-size: 0.62rem; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
-    .footer-right { font-family: var(--font-heading); font-size: 0.62rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-    .footer-right a { color: var(--muted); text-decoration: none; transition: color 0.15s; text-transform: uppercase; letter-spacing: 0.08em; }
-    .footer-right a:hover { color: var(--text); }
-    .footer-left a { color: var(--accent); text-decoration: none; }
-    .sep { color: var(--border2); }
-
-    /* ── Responsive ───────────────────────────────────────────────────────── */
-    @media (max-width: 700px) {
-      footer { padding: 0 20px; }
-      .page-head .header-title { display: none; }
-      .video-info-bar { padding: 12px 20px; flex-direction: column; align-items: flex-start; height: auto; }
-      .detail-tab-bar { padding: 0 16px; }
-      .sub-row, .scene-row { grid-template-columns: 80px 1fr; padding: 10px 16px; }
-      .sub-row.active { padding-left: 14px; }
-      #video-player { max-height: 40vh; }
-      footer { height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; gap: 4px 12px; }
-      .footer-right .sep, .footer-right .sep ~ a { display: none; }
-      .detail-tab-bar { gap: 2px; overflow-x: auto; overflow-y: hidden; }
-      .detail-tab { flex: none; padding: 7px 8px; letter-spacing: 0.02em; white-space: nowrap; }
-    }
-    .page-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .page-head .header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
   </style>
 </head>
 <body>
 <script src="/static/shell.js" data-page="video"></script>
-  <div class="page-head">
-    <a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Voltar</span></a>
-    <h1 class="header-title hidden" id="header-title"></h1>
-  </div>
+  <div class="page-head"><a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Voltar</span></a></div>
 <script>document.getElementById("vf-page-tools").append(document.querySelector(".page-head"));</script>
-<div class="shell">
 
+<main class="vp">
+  <div class="vp-grid" id="vp-grid">
+    <div class="vp-main">
+      <div class="player-wrap"><video id="video-player" controls></video></div>
 
-  <div class="video-layout">
-
-    <div class="player-wrap">
-      <video id="video-player" controls></video>
-    </div>
-
-    <div class="video-info-bar">
-      <div class="video-info-text">
-        <div class="video-folder" id="detail-folder">—</div>
-        <div class="video-name" id="detail-name">Carregando…</div>
-        <div class="cut-note" id="detail-source"></div>
-        <div class="cut-row" id="organize" hidden>
-          <label><span data-i18n="mv.to">Coleção</span><select id="detail-collection"></select></label>
-          <button type="button" class="action-btn" id="detail-move" data-i18n="mv.move">Mover</button>
-          <img id="detail-thumb" alt="" style="width:96px;border-radius:6px">
-          <button type="button" class="action-btn" id="thumb-frame" data-i18n="th.frame">Usar quadro atual</button>
-          <button type="button" class="action-btn" id="thumb-upload" data-i18n="th.upload">Enviar miniatura</button>
-          <input type="file" id="thumb-file" accept="image/jpeg,image/png,image/webp" hidden>
-          <button type="button" class="action-btn" id="thumb-reset" data-i18n="th.reset">Miniatura automática</button>
-          <span class="cut-note" id="organize-msg" role="status"></span>
+      <div class="tl-box">
+        <div class="tl" id="timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"
+             data-i18n-aria="vp.timeline" aria-describedby="tl-hint">
+          <span class="tl-label" data-i18n="vp.tl.speech">Falas</span><span class="tl-track" id="tl-speech"></span>
+          <span class="tl-label" data-i18n="vp.tl.scenes">Cenas</span><span class="tl-track" id="tl-scenes"></span>
+          <span class="tl-label" data-i18n="vp.tl.cuts">Cortes</span><span class="tl-track" id="tl-cuts"></span>
+          <span class="tl-head" id="tl-head" aria-hidden="true"></span>
         </div>
-        <div class="tag-row" id="detail-tags" hidden>
-          <span id="tag-list" class="tag-row"></span>
-          <input class="tag-input" id="tag-input" list="tag-options" maxlength="40" data-i18n-ph="tags.add">
-          <datalist id="tag-options"></datalist>
+        <div class="vp-under">
+          <button type="button" class="action-btn" id="cc-toggle" aria-pressed="false" data-i18n="vp.captions" hidden>Legenda no vídeo</button>
+          <span class="cut-note" id="tl-hint" data-i18n="vp.tlHint"></span>
         </div>
       </div>
-      <div class="video-info-actions">
-        <a id="btn-dl-srt"    class="action-btn" href="#" download>↓ <span data-i18n="video.dlSrt">SRT</span></a>
-        <a id="btn-dl-txt"    class="action-btn" href="#" download>↓ <span data-i18n="video.dlTxt">TXT</span></a>
-        <a id="btn-dl-scenes" class="action-btn" href="#" download>↓ <span data-i18n="video.dlScenes">Cenas</span></a>
-        <button id="btn-dl-video" class="action-btn" type="button">↓ <span data-i18n="video.dlVideo">Vídeo</span></button>
-        <button id="btn-delete" class="action-btn danger" type="button" data-i18n="del.button" hidden>Apagar vídeo</button>
-      </div>
-    </div>
 
-    <div id="job-banner" class="hidden" style="padding:10px 32px;border-bottom:1px solid var(--border2);background:var(--surface);display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-      <div style="flex:1;min-width:220px">
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:5px">
-          <span id="job-banner-text" style="font-weight:500"></span>
-          <span id="job-banner-pct" style="color:var(--accent);font-weight:600"></span>
+      <div class="vp-title">
+        <div class="vp-title-text">
+          <div class="video-folder" id="detail-folder">—</div>
+          <h1 class="video-name" id="detail-name">Carregando…</h1>
+          <div class="cut-note" id="detail-meta"></div>
+          <div class="tag-row" id="head-tags"></div>
+          <div class="cut-note" id="detail-source"></div>
         </div>
-        <div style="height:6px;background:var(--bg);border-radius:999px;overflow:hidden;border:1px solid var(--border)">
-          <div id="job-banner-bar" style="height:100%;background:var(--accent);width:0%;transition:width .25s"></div>
+        <button type="button" class="action-btn" id="manage-open" aria-haspopup="dialog" data-i18n="vp.manage">Gerenciar</button>
+      </div>
+
+      <div id="job-banner" class="hidden">
+        <div class="job-main">
+          <div class="job-line"><span id="job-banner-text"></span><span id="job-banner-pct"></span></div>
+          <div class="job-track"><div id="job-banner-bar"></div></div>
         </div>
+        <div id="job-banner-actions"></div>
       </div>
-      <div id="job-banner-actions" style="display:flex;gap:6px;align-items:center"></div>
+
+      <footer>
+        <div class="footer-left" id="footer-left"><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="video.footer">Detalhe do Vídeo</span></div>
+        <div class="footer-right"><span>Powered by</span> <a href="https://dantebasso.com.br" target="_blank" rel="noopener">Dante Basso</a></div>
+      </footer>
     </div>
 
-    <nav class="detail-tab-bar">
-      <button class="detail-tab active" data-pane="subtitles">≡ <span data-i18n="video.tabSubtitle">Legenda</span></button>
-      <button class="detail-tab" data-pane="scenes">⬡ <span data-i18n="video.tabScenes">Cenas</span></button>
-      <button class="detail-tab" data-pane="metadata">◫ <span data-i18n="video.tabMetadata">Metadados</span></button>
-      <button class="detail-tab" data-pane="cuts">✂ <span data-i18n="video.tabCuts">Cortes</span></button>
-      <div id="content-lang-wrap" class="hidden" style="margin-left:auto;align-self:center;display:flex;align-items:center;gap:6px">
-        <span style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em" data-i18n="video.contentLang">Idioma</span>
-        <select id="content-lang-select" style="background:var(--surface);color:var(--text);border:1px solid var(--border2);border-radius:4px;padding:3px 8px;font-size:12px"></select>
+    <section class="vp-side" data-i18n-aria="vp.panel">
+      <div class="vp-tabs">
+        <div class="detail-tab-bar" role="tablist" data-i18n-aria="vp.panel">
+          <button type="button" role="tab" class="detail-tab active" id="tab-subtitles" data-pane="subtitles" aria-controls="pane-subtitles" aria-selected="true" data-i18n="vp.transcript">Transcrição</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Cenas</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
+        </div>
+        <button type="button" class="action-btn" id="vp-wide" aria-pressed="false" data-i18n="vp.wide">Ampliar painel</button>
       </div>
-    </nav>
+      <div id="content-lang-wrap" class="hidden">
+        <label for="content-lang-select" data-i18n="video.contentLang">Idioma</label>
+        <select id="content-lang-select" class="select"></select>
+      </div>
 
-    <div class="detail-pane" id="pane-subtitles" tabindex="0">
-      <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
-    </div>
-
-    <div class="detail-pane hidden" id="pane-scenes" tabindex="0">
-      <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
-    </div>
-
-    <div class="detail-pane hidden" id="pane-metadata" tabindex="0">
-      <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
-    </div>
-
-    <div class="detail-pane hidden" id="pane-cuts" tabindex="0">
+      <div class="detail-pane" id="pane-subtitles" role="tabpanel" aria-labelledby="tab-subtitles" tabindex="0">
+        <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-scenes" role="tabpanel" aria-labelledby="tab-scenes" tabindex="0">
+        <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-details" role="tabpanel" aria-labelledby="tab-details" tabindex="0">
+        <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" tabindex="0">
       <form class="cut-form" id="suggest-form" hidden>
         <div class="cut-row">
           <input type="text" class="cut-wide" id="suggest-instruction" maxlength="1000" data-i18n-ph="sug.ph">
@@ -456,21 +222,45 @@
       </form>
       <div id="cut-list"></div>
       <div id="cut-derived"></div>
-    </div>
-
+      </div>
+    </section>
   </div>
+</main>
 
-  <footer>
-    <div class="footer-left" id="footer-left"><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="video.footer">Detalhe do Vídeo</span></div>
-    <div class="footer-right">
-      <span>Powered by</span>
-      <a href="https://dantebasso.com.br" target="_blank" rel="noopener">Dante Basso</a>
-      <span class="sep">·</span>
-      <a href="https://dantebasso.com.br" target="_blank" rel="noopener">dantebasso.com.br</a>
+<dialog id="manage-dialog" aria-labelledby="manage-title">
+  <div class="dlg-head"><h2 id="manage-title" data-i18n="vp.manage">Gerenciar</h2>
+    <button type="button" class="action-btn" id="manage-close" data-i18n="vp.close">Fechar</button></div>
+  <h3 data-i18n="vp.download">Baixar</h3>
+  <div class="cut-row">
+    <a id="btn-dl-srt" class="action-btn" href="#" download>↓ <span data-i18n="video.dlSrt">SRT</span></a>
+    <a id="btn-dl-txt" class="action-btn" href="#" download>↓ <span data-i18n="video.dlTxt">TXT</span></a>
+    <a id="btn-dl-scenes" class="action-btn" href="#" download>↓ <span data-i18n="video.dlScenes">Cenas</span></a>
+  </div>
+  <ul id="dl-versions"></ul>
+  <div id="organize" hidden>
+    <h3 data-i18n="vp.organize">Coleção</h3>
+    <div class="cut-row">
+      <label><span data-i18n="mv.to">Coleção</span><select id="detail-collection"></select></label>
+      <button type="button" class="action-btn" id="detail-move" data-i18n="mv.move">Mover</button>
     </div>
-  </footer>
-
-</div>
+    <h3 data-i18n="vp.thumb">Miniatura</h3>
+    <div class="cut-row">
+      <img id="detail-thumb" alt="">
+      <button type="button" class="action-btn" id="thumb-frame" data-i18n="th.frame">Usar quadro atual</button>
+      <button type="button" class="action-btn" id="thumb-upload" data-i18n="th.upload">Enviar miniatura</button>
+      <input type="file" id="thumb-file" accept="image/jpeg,image/png,image/webp" hidden>
+      <button type="button" class="action-btn" id="thumb-reset" data-i18n="th.reset">Miniatura automática</button>
+    </div>
+    <p class="cut-note" id="organize-msg" role="status"></p>
+  </div>
+  <div class="tag-row" id="detail-tags" hidden>
+    <h3 data-i18n="vp.tags">Tags</h3>
+    <span id="tag-list" class="tag-row"></span>
+    <input class="tag-input" id="tag-input" list="tag-options" maxlength="40" data-i18n-ph="tags.add" data-i18n-aria="tags.add">
+    <datalist id="tag-options"></datalist>
+  </div>
+  <div class="dlg-danger"><button id="btn-delete" class="action-btn danger" type="button" data-i18n="del.button" hidden>Apagar vídeo</button></div>
+</dialog>
 
 <dialog id="del-dialog" aria-labelledby="del-title">
   <h2 id="del-title"></h2>
@@ -502,6 +292,9 @@
     pollVideoJob();
     renderCuts();
     renderLineage();
+    showHeadline();
+    drawTimeline();
+    if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
   });
 
   document.getElementById("detail-name").textContent = t("video.loading");
@@ -558,25 +351,13 @@
   document.getElementById("btn-dl-txt").href    = `/api/transcript/txt?video_path=${vp}`;
   document.getElementById("btn-dl-scenes").href = `/api/scenes/txt?video_path=${vp}`;
   // ── Download resolution picker ───────────────────────────────────────────
-  let dlMenuEl = null;
-  let resolutionVariants = null; // cached [{token,label,path,size}], shared with metadata pane
+  let resolutionVariants = null; // cached [{token,label,path,size}], shared with the details pane
   function fetchResolutionVariants() {
     if (resolutionVariants) return Promise.resolve(resolutionVariants);
     return fetch(`/api/resolutions?video_path=${vp}`)
       .then(r => r.json())
       .then(data => resolutionVariants = (data && data.variants) || []);
   }
-  function closeDownloadMenu() {
-    if (dlMenuEl) { dlMenuEl.remove(); dlMenuEl = null; }
-  }
-  function triggerDownload(path) {
-    const a = document.createElement("a");
-    a.href = `/api/video?path=${encodeURIComponent(path)}&download=1`;
-    a.download = "";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
   function fmtBytes(n) {
     if (!n && n !== 0) return "—";
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -584,145 +365,179 @@
     while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
     return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
   }
-  document.getElementById("btn-dl-video").addEventListener("click", (e) => {
-    closeDownloadMenu();
-    const btn = e.currentTarget;
+  const versionName = (v) => [v.label, v.device && (v.device === "nvidia" ? "GPU" : "CPU"), v.seconds && Math.round(v.seconds) + " s"].filter(Boolean).join(" · ");
+  const downloadHref = (path) => `/api/video?path=${encodeURIComponent(path)}&download=1`;
+  async function listDownloads() {
     resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
-    fetchResolutionVariants()
-      .then(variants => {
-        if (variants.length <= 1) {
-          triggerDownload(variants[0] ? variants[0].path : videoPath);
-          return;
-        }
-        const menu = document.createElement("div");
-        menu.className = "dl-menu";
-        menu.innerHTML = variants.map(v => `
-          <button class="dl-opt" data-path="${escHtml(v.path)}">
-            <span class="dl-lbl">${escHtml([v.label, v.device && (v.device === "nvidia" ? "GPU" : "CPU"), v.seconds && Math.round(v.seconds) + " s"].filter(Boolean).join(" · "))}</span>
-            <span class="dl-size">${fmtBytes(v.size)}</span>
-          </button>`).join("");
-        document.body.appendChild(menu);
-        const rect = btn.getBoundingClientRect();
-        menu.style.top = `${rect.bottom + 6}px`;
-        menu.style.left = `${Math.min(rect.left, window.innerWidth - menu.offsetWidth - 12)}px`;
-        menu.addEventListener("click", (e2) => {
-          const opt = e2.target.closest(".dl-opt");
-          if (!opt) return;
-          e2.stopPropagation();
-          triggerDownload(opt.dataset.path);
-          closeDownloadMenu();
-        });
-        dlMenuEl = menu;
-      })
-      .catch(() => triggerDownload(videoPath));
+    let variants = [];
+    try { variants = await fetchResolutionVariants(); } catch (e) { /* cai no arquivo do player */ }
+    if (!variants.length) variants = [{ label: t("video.dlVideo"), path: videoPath }];
+    document.getElementById("dl-versions").innerHTML = variants.map(v =>
+      `<li><a href="${escHtml(downloadHref(v.path))}" download>↓ ${escHtml(variants.length > 1 ? versionName(v) : t("video.dlVideo"))}</a>
+       <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></li>`).join("");
+  }
+  const manageDialog = document.getElementById("manage-dialog");
+  document.getElementById("manage-open").addEventListener("click", () => {
+    player.pause();
+    listDownloads();
+    manageDialog.showModal();
   });
-  document.addEventListener("click", (e) => {
-    if (dlMenuEl && !e.target.closest(".dl-menu") && !e.target.closest("#btn-dl-video")) closeDownloadMenu();
-  });
-  window.addEventListener("scroll", closeDownloadMenu, true);
-  window.addEventListener("resize", closeDownloadMenu);
+  document.getElementById("manage-close").addEventListener("click", () => manageDialog.close());
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
-  document.querySelector(".detail-tab-bar").addEventListener("click", e => {
-    const tab = e.target.closest(".detail-tab");
-    if (!tab) return;
-    document.querySelectorAll(".detail-tab").forEach(t => t.classList.remove("active"));
-    tab.classList.add("active");
-    const pane = tab.dataset.pane;
-    document.getElementById("pane-subtitles").classList.toggle("hidden", pane !== "subtitles");
-    document.getElementById("pane-scenes").classList.toggle("hidden", pane !== "scenes");
-    document.getElementById("pane-metadata").classList.toggle("hidden", pane !== "metadata");
-    document.getElementById("pane-cuts").classList.toggle("hidden", pane !== "cuts");
-    document.querySelector(".video-layout").classList.toggle("cutting", pane === "cuts");
-    if (pane === "cuts") loadCuts();
+  const tabs = [...document.querySelectorAll(".detail-tab")];
+  function showTab(tab) {
+    tabs.forEach(x => {
+      const on = x === tab;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-selected", String(on));
+      x.tabIndex = on ? 0 : -1;
+      document.getElementById("pane-" + x.dataset.pane).classList.toggle("hidden", !on);
+    });
+    if (tab.dataset.pane === "details") loadDetails();
+    if (tab.dataset.pane === "cuts") loadCuts();
+  }
+  tabs.forEach(x => x.addEventListener("click", () => showTab(x)));
+  document.querySelector(".detail-tab-bar").addEventListener("keydown", e => {
+    const i = tabs.indexOf(e.target), last = tabs.length - 1;
+    const to = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault();
+    tabs[to].focus();
+    showTab(tabs[to]);
+  });
+  document.getElementById("vp-wide").addEventListener("click", e => {
+    const on = document.getElementById("vp-grid").classList.toggle("wide");
+    e.currentTarget.setAttribute("aria-pressed", String(on));
+    e.currentTarget.dataset.i18n = on ? "vp.narrow" : "vp.wide";
+    e.currentTarget.textContent = t(e.currentTarget.dataset.i18n);
   });
 
-  // ── Subtitle pane ─────────────────────────────────────────────────────────
-  function loadSubtitles() {
-    const pane = document.getElementById("pane-subtitles");
-    fetch(`/api/transcript?video_path=${vp}`)
-      .then(r => r.json())
-      .then(data => {
-        if (!data.segments || data.segments.length === 0) {
-          pane.innerHTML = `<div class="state-msg"><p>${t(data.no_audio ? "video.noAudio" : "video.noSubtitle")}</p></div>`;
-          return;
-        }
-        // Update video name from first segment's video_path-derived info
-        const rows = data.segments.map(seg => {
-          const active = startSec > 0 && Math.abs(seg.start - startSec) < 0.5;
-          return `<div class="sub-row${active ? " active" : ""}" data-start="${seg.start}">
-            <span class="sub-ts">${escHtml(seg.timestamp)}</span>
-            <span class="sub-text">${escHtml(seg.text)}</span>
-          </div>`;
-        }).join("");
-        pane.innerHTML = rows;
-        const activeRow = pane.querySelector(".sub-row.active");
-        if (activeRow) setTimeout(() => activeRow.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
-      })
-      .catch(() => {
-        pane.innerHTML = `<div class="state-msg"><p>${t("video.errSubtitle")}</p></div>`;
-      });
+  // ── Falas, cenas e linha do tempo ─────────────────────────────────────────
+  let speech = [], sceneList = [], tech = null;
+  const paneMsg = (pane, key) => { pane.innerHTML = `<div class="state-msg"><p>${t(key)}</p></div>`; };
+  function rowsHtml(list, textKey) {
+    return `<ul class="rows">` + list.map((seg) => `<li><button type="button" class="sub-row" data-start="${Number(seg.start) || 0}">
+      <span class="sub-ts">${escHtml(seg.timestamp)}</span><span class="sub-text">${escHtml(seg[textKey])}</span></button></li>`).join("") + `</ul>`;
   }
-
-  // Click on subtitle row → seek player
-  document.getElementById("pane-subtitles").addEventListener("click", e => {
+  async function loadSubtitles() {
+    const pane = document.getElementById("pane-subtitles");
+    try {
+      const data = await fetch(`/api/transcript?video_path=${vp}${langParam()}`).then(r => r.json());
+      speech = data.segments || [];
+      if (!speech.length) paneMsg(pane, data.no_audio ? "video.noAudio" : "video.noSubtitle");
+      else {
+        pane.innerHTML = rowsHtml(speech, "text");
+        const hit = startSec > 0 && [...pane.querySelectorAll(".sub-row")].find(r => Math.abs(r.dataset.start - startSec) < 0.5);
+        if (hit) { hit.setAttribute("aria-current", "true"); setTimeout(() => hit.scrollIntoView({ block: "center" }), 120); }
+      }
+    } catch (e) { speech = []; paneMsg(pane, "video.errSubtitle"); }
+    setCaptions();
+    drawTimeline();
+  }
+  async function loadScenes() {
+    const pane = document.getElementById("pane-scenes");
+    try {
+      sceneList = (await fetch(`/api/scenes?video_path=${vp}${langParam()}`).then(r => r.json())).segments || [];
+      if (!sceneList.length) paneMsg(pane, "video.noScenes");
+      else pane.innerHTML = rowsHtml(sceneList, "description");
+    } catch (e) { sceneList = []; paneMsg(pane, "video.errScenes"); }
+    drawTimeline();
+  }
+  function seek(sec) {
+    player.currentTime = Math.max(0, Math.min(sec, duration() || sec));
+    syncPosition();
+  }
+  ["pane-subtitles", "pane-scenes"].forEach(id => document.getElementById(id).addEventListener("click", e => {
     const row = e.target.closest(".sub-row");
     if (!row) return;
-    const t = parseFloat(row.dataset.start) || 0;
-    player.currentTime = t;
+    seek(Number(row.dataset.start) || 0);
     player.play().catch(() => {});
-    document.querySelectorAll("#pane-subtitles .sub-row").forEach(r => r.classList.remove("active"));
-    row.classList.add("active");
+  }));
+
+  // legenda no player (WebVTT do mesmo idioma escolhido no painel)
+  let captionsOn = localStorage.getItem("vf-captions") === "1";
+  const ccButton = document.getElementById("cc-toggle");
+  function showCaptions() {
+    const track = player.textTracks[0];
+    if (track) track.mode = captionsOn ? "showing" : "disabled";
+    ccButton.setAttribute("aria-pressed", String(captionsOn));
+  }
+  function setCaptions() {
+    player.querySelectorAll("track").forEach(x => x.remove());
+    ccButton.hidden = !speech.length;
+    if (!speech.length) return;
+    const track = document.createElement("track");
+    track.kind = "captions";
+    track.label = selectedContentLang || speech[0].lang || t("vp.captions");
+    track.srclang = (selectedContentLang || speech[0].lang || "pt").slice(0, 2);
+    track.src = `/api/subtitle?video_path=${vp}${langParam()}&format=vtt`;
+    player.appendChild(track);
+    showCaptions();
+  }
+  ccButton.addEventListener("click", () => {
+    captionsOn = !captionsOn;
+    localStorage.setItem("vf-captions", captionsOn ? "1" : "0");
+    showCaptions();
   });
 
-  // ── Scenes pane ───────────────────────────────────────────────────────────
-  let scenesLoaded = false;
-
-  function loadScenes() {
-    if (scenesLoaded) return;
-    scenesLoaded = true;
-    const pane = document.getElementById("pane-scenes");
-    fetch(`/api/scenes?video_path=${vp}`)
-      .then(r => r.json())
-      .then(data => {
-        if (!data.segments || data.segments.length === 0) {
-          pane.innerHTML = `<div class="state-msg"><p>${t("video.noScenes")}</p></div>`;
-          return;
-        }
-        const rows = data.segments.map(seg => `
-          <div class="scene-row" data-start="${seg.start}">
-            <span class="scene-ts">${escHtml(seg.timestamp)}</span>
-            <span class="scene-desc">${escHtml(seg.description)}</span>
-          </div>`).join("");
-        pane.innerHTML = rows;
-      })
-      .catch(() => {
-        pane.innerHTML = `<div class="state-msg"><p>${t("video.errScenes")}</p></div>`;
-      });
+  const tl = document.getElementById("timeline");
+  const duration = () => player.duration || (tech && tech.container && tech.container.duration) || 0;
+  function cutSpans() {
+    return (cuts || []).filter(c => c.status !== "proposed").flatMap(c => (c.plan.ops.find(o => o.op === "cut")?.segments) || []);
   }
-
-  // Lazy-load scenes when that tab is clicked
-  document.querySelector(".detail-tab-bar").addEventListener("click", e => {
-    const tab = e.target.closest(".detail-tab");
-    if (tab && tab.dataset.pane === "scenes") loadScenes();
-    if (tab && tab.dataset.pane === "metadata") loadMetadata();
+  function drawTimeline() {
+    const d = duration();
+    tl.setAttribute("aria-valuemax", String(Math.round(d)));
+    const spans = (list) => !d ? "" : list.map(s => `<i style="left:${Math.min(100, s.start / d * 100)}%;width:${Math.max(0.3, (Math.min(d, s.end) - s.start) / d * 100)}%"></i>`).join("");
+    document.getElementById("tl-speech").innerHTML = spans(speech);
+    // cada cena vale até a próxima começar
+    document.getElementById("tl-scenes").innerHTML = spans(sceneList.map((s, i) => ({ start: s.start, end: sceneList[i + 1] ? sceneList[i + 1].start : d })));
+    document.getElementById("tl-cuts").innerHTML = spans(cutSpans());
+    syncPosition();
+  }
+  let activeRows = "";
+  function syncPosition() {
+    const d = duration(), now = player.currentTime || 0;
+    document.getElementById("tl-head").style.setProperty("--at", d ? now / d : 0);
+    tl.setAttribute("aria-valuenow", String(Math.round(now)));
+    tl.setAttribute("aria-valuetext", t("vp.tlValue", { t: cutClock(Math.floor(now)), d: cutClock(Math.floor(d)) }));
+    const at = (list) => { let found = -1; list.forEach((s, i) => { if (s.start <= now + 0.05) found = i; }); return found; };
+    const key = `${at(speech)}:${at(sceneList)}`;
+    if (key === activeRows || (!now && !startSec)) return;
+    activeRows = key;
+    [["pane-subtitles", at(speech)], ["pane-scenes", at(sceneList)]].forEach(([id, i]) => {
+      const pane = document.getElementById(id), rows = pane.querySelectorAll(".sub-row");
+      rows.forEach((r, n) => n === i ? r.setAttribute("aria-current", "true") : r.removeAttribute("aria-current"));
+      // rola só o painel (nunca a página) e não puxa a lista de quem está lendo com o mouse ou o teclado
+      const row = rows[i];
+      if (row && !player.paused && !pane.matches(":hover, :focus-within") && pane.scrollHeight > pane.clientHeight) {
+        pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 3;
+      }
+    });
+  }
+  player.addEventListener("timeupdate", syncPosition);
+  player.addEventListener("loadedmetadata", drawTimeline);
+  tl.addEventListener("click", e => {
+    const track = document.getElementById("tl-speech").getBoundingClientRect();
+    if (duration() && e.clientX >= track.left) seek((e.clientX - track.left) / track.width * duration());
+  });
+  tl.addEventListener("keydown", e => {
+    const now = player.currentTime || 0;
+    const next = speech.find(s => s.start > now + 0.3), prev = [...speech].reverse().find(s => s.start < now - 1);
+    const to = { ArrowRight: now + 5, ArrowUp: now + 5, ArrowLeft: now - 5, ArrowDown: now - 5, Home: 0, End: duration(),
+                 PageUp: next ? next.start : duration(), PageDown: prev ? prev.start : 0 }[e.key];
+    if (to !== undefined) { e.preventDefault(); seek(to); }
+    else if (e.key === " " || e.key === "Enter") { e.preventDefault(); player.paused ? player.play().catch(() => {}) : player.pause(); }
   });
 
-  // ── Metadata pane ─────────────────────────────────────────────────────────
-  let metadataLoaded = false;
-
-  function fmtBytes(n) {
-    if (!n && n !== 0) return "—";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    let i = 0, v = n;
-    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-    return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
-  }
+  // ── Detalhes (ficha técnica) ─────────────────────────────────────────────
   function fmtDuration(s) {
     if (!s && s !== 0) return "—";
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
     return h > 0 ? `${h}h ${m}m ${sec}s` : `${m}m ${sec}s`;
   }
+  const kbps = (n) => n ? `${Math.round(n / 1000)} kbps` : "—";
   function metaRow(label, value) {
     return `<div class="meta-row"><span class="meta-label">${escHtml(label)}</span><span class="meta-value">${escHtml(value ?? "—")}</span></div>`;
   }
@@ -756,58 +571,57 @@
     return html;
   }
 
-  const metaCache = {}; // token -> parsed metadata response
-  function showMetadataFor(pane, path, token) {
-    if (metaCache[token]) { pane.innerHTML = metaCache[token]; return; }
-    pane.innerHTML = loading();
-    fetch(`/api/metadata?video_path=${encodeURIComponent(path)}`)
-      .then(r => r.json())
-      .then(data => {
-        const html = metaHtml(data);
-        metaCache[token] = html;
-        pane.innerHTML = html;
-      })
-      .catch(() => {
-        pane.innerHTML = `<div class="state-msg"><p>${t("video.errMetadata")}</p></div>`;
-      });
+  const group = (title, inner) => `<div class="meta-group"><h2>${escHtml(t(title))}</h2>${inner}</div>`;
+  const rows = (list) => list.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => metaRow(t(k), v)).join("");
+  function techHtml() {
+    if (!tech || tech.status === undefined) return group("vp.tech.title", `<p class="cut-note">${t("vp.tech.noCatalog")}</p>`);
+    if (tech.status !== "ok") return group("vp.tech.title", `<p class="cut-note">${t(tech.status === "error" ? "vp.tech.error" : "vp.tech.pending")}</p>`);
+    const c = tech.container, v = tech.video;
+    let html = group("video.metaGeneral", rows([["video.metaFormat", c.format_name || c.format], ["video.metaSize", fmtBytes(c.size)],
+      ["video.metaDuration", fmtDuration(c.duration)], ["video.metaBitrate", kbps(c.bit_rate)], ["vp.tech.created", c.created], ["vp.tech.timecode", c.timecode]]));
+    if (v) html += group("video.metaVideo", rows([["video.metaCodec", [v.codec, v.profile].filter(Boolean).join(" · ")],
+      ["video.metaResolution", v.width && `${v.width}×${v.height}`], ["video.metaFps", v.fps && `${v.fps} fps`], ["video.metaBitrate", kbps(v.bit_rate)],
+      ["video.metaPixFmt", v.pix_fmt], ["vp.tech.color", [v.color_space, v.color_transfer, v.color_primaries].filter(Boolean).join(" / ")],
+      ["vp.tech.rotation", v.rotation ? v.rotation + "°" : ""]]));
+    const lang = (x) => x.language && x.language !== "und" ? x.language : t("vp.tech.noLang");
+    html += group("video.metaAudio", !tech.audio.length ? `<p class="cut-note">${t("vp.tech.noAudio")}</p>` :
+      `<div class="tbl"><table class="table"><thead><tr><th>#</th><th>${t("video.metaCodec")}</th><th>${t("vp.tech.language")}</th><th>${t("video.metaChannels")}</th><th>${t("video.metaSampleRate")}</th><th>${t("video.metaBitrate")}</th></tr></thead><tbody>` +
+      tech.audio.map((a, i) => `<tr><td>${i + 1}</td><td>${escHtml(a.codec || "—")}</td><td>${escHtml(lang(a))}${a.title ? " · " + escHtml(a.title) : ""}</td>
+        <td>${escHtml(a.channel_layout || a.channels || "—")}</td><td>${a.sample_rate ? a.sample_rate + " Hz" : "—"}</td><td>${kbps(a.bit_rate)}</td></tr>`).join("") + `</tbody></table></div>`);
+    html += group("vp.tech.embedded", `<p class="cut-note">${tech.subtitles.length ? escHtml(tech.subtitles.map(x => `${lang(x)} (${x.codec || "?"})`).join(", ")) : t("vp.tech.none")}</p>`);
+    return html;
   }
-
-  function loadMetadata() {
-    if (metadataLoaded) return;
-    metadataLoaded = true;
-    const pane = document.getElementById("pane-metadata");
-    fetchResolutionVariants().then(variants => {
-      if (!variants.length) {
-        showMetadataFor(pane, videoPath, "_");
-        return;
-      }
-      if (variants.length === 1) {
-        showMetadataFor(pane, variants[0].path, variants[0].token);
-        return;
-      }
-      const wrap = document.createElement("div");
-      const tabBar = document.createElement("div");
-      tabBar.className = "res-tab-bar";
-      tabBar.innerHTML = variants.map((v, i) =>
-        `<button class="res-tab${i === 0 ? " active" : ""}" data-token="${escHtml(v.token)}" data-path="${escHtml(v.path)}">${escHtml(v.label)}</button>`
-      ).join("");
-      const body = document.createElement("div");
-      body.className = "res-tab-body";
-      wrap.appendChild(tabBar);
-      wrap.appendChild(body);
-      pane.innerHTML = "";
-      pane.appendChild(wrap);
-      tabBar.addEventListener("click", e => {
-        const btn = e.target.closest(".res-tab");
-        if (!btn) return;
-        tabBar.querySelectorAll(".res-tab").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        showMetadataFor(body, btn.dataset.path, btn.dataset.token);
-      });
-      showMetadataFor(body, variants[0].path, variants[0].token);
-    }).catch(() => {
-      pane.innerHTML = `<div class="state-msg"><p>${t("video.errMetadata")}</p></div>`;
-    });
+  async function loadDetails() {
+    const pane = document.getElementById("pane-details");
+    let variants = [];
+    try { variants = await fetchResolutionVariants(); } catch (e) { /* sem versões */ }
+    const list = variants.length ? variants : [{ label: t("video.dlVideo"), path: videoPath }];
+    pane.innerHTML = techHtml()
+      + group("vp.tech.indexed", rows([["vp.tl.speech", String(speech.length)], ["vp.tl.scenes", String(sceneList.length)]]))
+      + group("vp.tech.versions", list.map(v => `<details class="version" data-path="${escHtml(v.path)}"><summary>${escHtml(versionName(v))}
+          <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></summary><div></div></details>`).join(""));
+    pane.querySelectorAll("details.version").forEach(d => d.addEventListener("toggle", async () => {
+      const body = d.querySelector("div");
+      if (!d.open || body.innerHTML) return;
+      body.innerHTML = loading();
+      try { body.innerHTML = metaHtml(await fetch(`/api/metadata?video_path=${encodeURIComponent(d.dataset.path)}`).then(r => r.json())); }
+      catch (e) { paneMsg(body, "video.errMetadata"); }
+    }));
+  }
+  function showHeadline() {
+    const v = tech && tech.status === "ok" ? tech.video : null;
+    document.getElementById("detail-meta").textContent = !tech || tech.status !== "ok" ? "" : [
+      v && v.width && `${v.width}×${v.height}`, v && v.codec, fmtDuration(tech.container.duration),
+      t("vp.audioTracks", { n: tech.audio.length }), tech.container.size && fmtBytes(tech.container.size)].filter(Boolean).join(" · ");
+  }
+  async function loadTech() {
+    try {
+      const r = await fetch(`/api/video/tech?video_path=${vp}`);
+      tech = r.ok ? await r.json() : null;
+    } catch (e) { tech = null; }
+    showHeadline();
+    drawTimeline();
+    if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
   }
 
   // ── Coleção e miniatura ─────────────────────────────────────────────────
@@ -879,51 +693,30 @@
     document.getElementById("btn-dl-scenes").href = `/api/scenes/txt?video_path=${vp}${lp}`;
   }
 
-  function loadContentLanguages() {
-    fetch(`/api/video/languages?video_path=${vp}`)
-      .then(r => r.json())
-      .then(data => {
-        const all = Array.from(new Set([...(data.subtitles || []), ...(data.scenes || [])]));
-        const wrap = document.getElementById("content-lang-wrap");
+  async function loadContentLanguages() {
+    try {
+      const data = await fetch(`/api/video/languages?video_path=${vp}`).then(r => r.json());
+      const all = Array.from(new Set([...(data.subtitles || []), ...(data.scenes || [])]));
+      if (all.length > 1) {
         const sel = document.getElementById("content-lang-select");
-        if (all.length > 1) {
-          sel.innerHTML = all.map(l => `<option value="${escHtml(l)}">${escHtml(l)}</option>`).join("");
-          selectedContentLang = all[0];
-          sel.value = selectedContentLang;
-          wrap.classList.remove("hidden");
-          refreshDownloadLinks();
-        }
-      })
-      .catch(() => {});
+        sel.innerHTML = all.map(l => `<option value="${escHtml(l)}">${escHtml(l)}</option>`).join("");
+        selectedContentLang = all[0];
+        sel.value = selectedContentLang;
+        document.getElementById("content-lang-wrap").classList.remove("hidden");
+        refreshDownloadLinks();
+      }
+    } catch (e) { /* um idioma só */ }
+    activeRows = "";
+    loadSubtitles();
+    loadScenes();
   }
 
   document.getElementById("content-lang-select").addEventListener("change", (e) => {
     selectedContentLang = e.target.value;
+    activeRows = "";
     refreshDownloadLinks();
-    fetch(`/api/transcript?video_path=${vp}${langParam()}`)
-      .then(r => r.json())
-      .then(data => {
-        const pane = document.getElementById("pane-subtitles");
-        if (!data.segments || !data.segments.length) {
-          pane.innerHTML = `<div class="state-msg"><p>${t(data.no_audio ? "video.noAudio" : "video.noSubtitle")}</p></div>`;
-          return;
-        }
-        pane.innerHTML = data.segments.map(seg =>
-          `<div class="sub-row" data-start="${seg.start}"><span class="sub-ts">${escHtml(seg.timestamp)}</span><span class="sub-text">${escHtml(seg.text)}</span></div>`
-        ).join("");
-      });
-    fetch(`/api/scenes?video_path=${vp}${langParam()}`)
-      .then(r => r.json())
-      .then(data => {
-        const pane = document.getElementById("pane-scenes");
-        if (!data.segments || !data.segments.length) {
-          pane.innerHTML = `<div class="state-msg"><p>${t("video.noScenes")}</p></div>`;
-          return;
-        }
-        pane.innerHTML = data.segments.map(seg =>
-          `<div class="scene-row" data-start="${seg.start}"><span class="scene-ts">${escHtml(seg.timestamp)}</span><span class="scene-desc">${escHtml(seg.description)}</span></div>`
-        ).join("");
-      });
+    loadSubtitles();
+    loadScenes();
   });
 
   async function pollVideoJob() {
@@ -1155,6 +948,7 @@
   function renderTags(list) {
     cutEl("tag-list").innerHTML = list.map(tg => `<span class="tag-chip">${escHtml(tg.name)}<button type="button" data-tag="${tg.id}" title="${escHtml(t("tags.remove"))}">×</button></span>`).join("");
     cutEl("detail-tags").hidden = false;
+    cutEl("head-tags").innerHTML = list.map(tg => `<span class="tag-chip">${escHtml(tg.name)}</span>`).join("");
   }
   async function loadTagOptions() {
     try { cutEl("tag-options").innerHTML = (await cutApi("/api/tags")).tags.map(tg => `<option value="${escHtml(tg.name)}"></option>`).join(""); }
@@ -1214,6 +1008,7 @@
     if (!cuts) return;
     showCutLength();
     showOutput();
+    drawTimeline();
     const box = cutEl("cut-list");
     if (!cuts.length) { box.innerHTML = `<div class="state-msg"><p>${t("cut.empty")}</p></div>`; return; }
     // um prompt aberto continua aberto quando a lista é redesenhada
@@ -1320,8 +1115,9 @@
 
   // ── Init ──────────────────────────────────────────────────────────────────
   if (videoPath) {
-    loadSubtitles();
     loadContentLanguages();
+    loadTech();
+    loadCuts();
     pollVideoJob();
     loadLineage();
   }
