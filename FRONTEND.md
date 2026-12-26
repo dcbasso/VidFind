@@ -266,10 +266,11 @@ footer (48px)
 | `GET` | `/api/search/scenes?q=&folder=&limit=` | Aba Cenas |
 | `GET` | `/api/library` | Aba Vídeos (Acervo): filtros, ordenação, páginas e contagens |
 | `GET` | `/api/videos` | Contagem de vídeos; Perguntar, Receitas e Área criativa |
-| `GET` | `/api/ai/models` | Aba Perguntar: seletor de modelo (badge Local/Remoto) |
-| `POST` | `/api/ask` | Aba Perguntar: resposta em SSE (`meta`/`sources`/`token`/`done`/`error`) com citações `[n]` clicáveis para `/video?path=&t=` |
-| `POST` | `/api/ask` com `agent:true` | Modo agente (checkbox na aba Perguntar): evento `tool` mostra cada consulta feita |
-| `GET/DELETE` | `/api/ai/conversations[/<id>]` | Aba Perguntar: histórico por usuário |
+| `GET` | `/api/ai/models` | Assistente: seletor de modelo (Local/Remoto) |
+| `POST` | `/api/ask` | Assistente: sempre `agent:true`, com `video_path` do vídeo aberto; SSE (`meta`/`tool`/`token`/`done`/`error`), citações `[n]` e link para o Acervo filtrado (`sources` com `type:"library"`) |
+| `GET` | `/api/ai/conversations/<id>/stream` | Assistente: reata a resposta em andamento depois de trocar de tela (a conversa traz `running`) |
+| `GET/DELETE` | `/api/ai/conversations[/<id>]` | Assistente: lista de conversas por usuário |
+| `GET/PATCH` | `/api/me/prefs` (`assistant`) | Perfil: liga/desliga o balão |
 | `POST` | `/api/edits/plan`, `/api/edits/<id>/approve` | Receitas → "Aplicar a um vídeo": mostra o plano proposto, só enfileira ao aprovar; "Minhas edições" (`GET /api/edits`, atualiza sozinha enquanto há job ativo) com Assistir/Baixar (`/api/edits/<id>/download`) |
 | `GET/POST/PATCH/DELETE` | `/api/recipes[/<id>]` | Aba Receitas (tecla `6`): lista (minhas + compartilhadas), editor com 7 campos, versões (`/versions`, `/restore/<v>`), cópia (`/duplicate`), compartilhar (`/shares`, `/people`), Markdown (`?format=md`) |
 | `GET/POST/DELETE` | `/api/downloads[/<id>]`, `/<id>/cancel`, `/<id>/retry` | Aba Downloader (tecla `7`): links, qualidade, pasta; lista "Meus downloads" atualiza sozinha (2 s) enquanto há item ativo. Últimas opções em `localStorage["vf-dl-form"]` |
@@ -318,3 +319,12 @@ Todo estado vive em variáveis module-level no `<script>`:
 - **Nova aba em index.html**: adicionar o item em `static/shell.js` (`tab(id, chave)`), tratar em `setTab()`/`render()`, e um `TAB_DEFS`.
 - **Novo botão de ação**: usar classe `.btn`. Adicionar `data-action="..."` e tratar no listener de delegação de `#content`.
 - **Novos campos de vídeo no detalhe**: adicionar na response de `/api/videos` e renderizar em `renderVideos()`.
+
+## Assistente (`web/static/assistant.js` + `assistant.css`)
+
+Um componente só (`.vfa`), movido entre a gaveta (balão em todas as telas) e a aba Perguntar (`VFAssistant.page(el)` /
+`leavePage()`). Tela nova precisa incluir os dois arquivos depois de `i18n.js`. Estado em `localStorage["vf-assistant"]`
+(conversa aberta, gaveta aberta) e rascunho em `sessionStorage`. Minimizar (`–`, Esc) mantém a conversa; fechar (`×`)
+começa outra. Ctrl+J abre e fecha. Acima de 1100px a gaveta fica ao lado do conteúdo (`body.vfa-docked`); abaixo de
+600px ocupa a tela. Não abre junto com o painel de jobs. A espera é uma linha com as palavras de `asst.words`; leitor de
+tela ouve só "está pensando" e a resposta pronta.

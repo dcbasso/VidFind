@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/static/theme.css">
   <link rel="stylesheet" href="/static/library.css">
   <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
@@ -69,42 +71,6 @@
 
 
     /* ── Perguntar ao acervo ───────────────────────────────────────────────── */
-    .ask { max-width: 860px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1; }
-    .ask-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .ask-bar .input { width: auto; min-width: 160px; }
-    .ask-badge {
-      font-family: var(--font-heading); font-size: 10px; letter-spacing: .06em; padding: 3px 8px;
-      border-radius: 999px; border: 1px solid var(--color-divider); color: var(--color-neutral-300);
-    }
-    .ask-badge.local { color: var(--color-accent-200); border-color: var(--color-accent-700); }
-    .ask-badge.remote { color: var(--color-accent-2); border-color: var(--color-accent-2); }
-    .ask-notice {
-      font-size: 12px; padding: 8px 12px; border-radius: var(--radius-md);
-      background: color-mix(in srgb, var(--color-accent-2) 12%, transparent);
-      border: 1px solid color-mix(in srgb, var(--color-accent-2) 40%, transparent); color: var(--color-neutral-200);
-    }
-    .ask-log { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 160px; overflow-y: auto; padding: 4px 2px; }
-    .ask-msg { max-width: 92%; padding: 10px 14px; border-radius: var(--radius-lg); font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
-    .ask-msg.user { align-self: flex-end; background: var(--color-accent-800); color: var(--color-accent-100); }
-    .ask-msg.assistant { align-self: flex-start; background: var(--color-surface); box-shadow: var(--shadow-sm); }
-    .ask-msg.error { align-self: flex-start; color: var(--color-accent-2); border: 1px solid var(--color-accent-2); }
-    .cite {
-      display: inline-block; min-width: 18px; text-align: center; font-size: 11px; padding: 0 5px; margin: 0 1px;
-      border-radius: 4px; background: var(--color-accent-700); color: var(--color-accent-100); text-decoration: none;
-    }
-    .cite:hover { background: var(--color-accent-600); }
-    .ask-sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--color-divider); display: flex; flex-direction: column; gap: 4px; font-size: 12px; white-space: normal; }
-    .ask-sources a { color: var(--color-neutral-300); text-decoration: none; }
-    .ask-sources a:hover { color: var(--color-accent); }
-    .ask-sources .snip { color: var(--color-neutral-500); }
-    .ask-agent { font-size: 12px; color: var(--color-neutral-300); display: flex; align-items: center; gap: 5px; cursor: pointer; }
-    .ask-metrics { font-size: 11px; color: var(--color-neutral-400); margin-top: 6px; font-variant-numeric: tabular-nums; }
-    .ask-debug { margin-top: 8px; padding: 8px 10px; font: 11px/1.5 ui-monospace, monospace; color: var(--color-neutral-400);
-      border: 1px dashed var(--color-divider); border-radius: var(--radius-sm); }
-    .ask-debug span { display: inline-block; min-width: 118px; color: var(--color-neutral-500); }
-    .ask-debug .dbg-h { margin-top: 4px; color: var(--color-neutral-500); }
-    .ask-debug .dbg-q { padding-left: 8px; word-break: break-word; }
-    .ask-step { font-size: 12px; color: var(--color-neutral-400); margin-bottom: 4px; }
     .rcp { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
     .rcp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .rcp-head h2 { margin: 0; font-size: 16px; flex: 1; }
@@ -136,8 +102,6 @@
     .dl-bar i { display: block; height: 100%; background: var(--color-accent); }
     .dl-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #dl-list { display: flex; flex-direction: column; gap: 10px; }
-    .ask-form { display: flex; gap: 8px; align-items: flex-end; }
-    .ask-form textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; font: inherit; }
     /* ── Conteúdo ──────────────────────────────────────────────────────────── */
     .body { display: flex; flex: 1; min-height: 0; }
 
@@ -692,6 +656,7 @@
 
   // ── Render router ───────────────────────────────────────────────────────────
   function render() {
+    if (activeTab !== "perguntar") VFAssistant.leavePage();
     if (activeTab === "criar") return;
     if (activeTab === "videos") return VFLibrary.show();
     if (activeTab === "perguntar") return renderAsk();
@@ -1063,248 +1028,8 @@
     else if (e.key === "7") goTab("downloader");
   });
 
-  // ── Perguntar ao acervo (RAG + SSE) ─────────────────────────────────────────
-  const ask = { models: null, modelId: Number(localStorage.getItem("vf-ask-model")) || null, convId: null, convs: [], busy: false, skills: [], skillId: null, videoPath: "", agent: localStorage.getItem("vf-ask-agent") === "1" };
-
-  function askModel() { return (ask.models || []).find((m) => m.id === ask.modelId) || (ask.models || [])[0]; }
-
-  // strict: durante o streaming esconde [n] que não existe nos trechos (o servidor limpa de vez no fim).
-  // Sem fontes (resultado de skill) o texto fica intacto.
-  function askCiteHtml(text, sources, strict) {
-    const byN = new Map((sources || []).map((s) => [s.n, s]));
-    if (!byN.size && !strict) return escHtml(text);
-    return escHtml(text).replace(/\[(\d{1,3})\]/g, (m, n) => {
-      const s = byN.get(Number(n));
-      if (!s) return "";
-      return `<a class="cite" href="/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}" title="${escHtml(s.video_name)} @ ${escHtml(s.timestamp)}">${n}</a>`;
-    });
-  }
-  // Sem o Modo agente o modelo só vê os trechos da busca: perguntas sobre o acervo em si (quantos, quais) ficam sem resposta.
-  function askAgentHint(answer) {
-    return /^\s*n[aã]o encontrei|^\s*i (could not|couldn't|did not) find/i.test(answer || "")
-      ? `<div class="ask-metrics">${escHtml(t("ask.agentTip"))}</div>` : "";
-  }
-
-  function askMetricsHtml(m) {
-    if (!m) return "";
-    const bits = [(m.total_ms / 1000).toFixed(1) + " s"];
-    if (m.completion_tokens) bits.push(m.completion_tokens + " tok");
-    if (m.tokens_per_sec) bits.push((m.estimated ? "~" : "") + m.tokens_per_sec + " tok/s");
-    return `<div class="ask-metrics" title="${escHtml(t("ask.metricsTip"))}">${escHtml(bits.join(" · "))}</div>`;
-  }
-
-  function askDebugHtml(d) {
-    const g = d.debug;
-    if (!g) return "";
-    const m = d.metrics || {}, row = (k, v) => v == null || v === "" ? "" : `<div><span>${escHtml(k)}</span> ${escHtml(String(v))}</div>`;
-    const qs = (g.queries || []).map((q) =>
-      `<div class="dbg-q">${escHtml(q.mode)} · <code>${escHtml(q.query)}</code> → ${q.error ? "erro" : `${q.hits} hits, ${q.new} novos, ${q.ms} ms`}</div>`).join("");
-    return `<div class="ask-debug">
-      ${row(t("dbg.model"), g.model + " (" + g.provider + ")")}${row("num_ctx", g.num_ctx)}${row(t("dbg.queue"), t(g.queue_busy ? "mt.yes" : "mt.no"))}
-      ${row("total", m.total_ms != null ? m.total_ms + " ms" : "")}${row("1º token", m.ttft_ms != null ? m.ttft_ms + " ms" : "")}${row("busca", g.search_ms != null ? g.search_ms + " ms" : "")}
-      ${row("tokens", m.prompt_tokens != null || m.completion_tokens != null ? (m.prompt_tokens ?? "?") + " in / " + (m.completion_tokens ?? "?") + " out" + (m.estimated ? " (estimado)" : "") : "")}
-      ${row("tokens/s", m.tokens_per_sec)}${row("chamadas ao modelo", m.calls)}
-      ${row("trechos", g.snippets != null ? g.snippets + " recuperados, " + g.cited + " citados" : "")}
-      ${g.tools ? row(t("dbg.agent"), (g.tools.length ? g.tools.join(" → ") : t("dbg.noTools")) + " " + t("dbg.maxSteps", { n: g.max_steps })) : ""}
-      ${qs ? `<div class="dbg-h">consultas</div>${qs}` : ""}</div>`;
-  }
-
-  function askSourcesHtml(sources) {
-    if (!sources || !sources.length) return "";
-    return `<div class="ask-sources"><b>${t("ask.sources")}</b>` + sources.map((s) =>
-      `<a href="/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}"><span class="cite">${s.n}</span> ${escHtml(s.video_name)} @ ${escHtml(s.timestamp)} <span class="snip">— ${escHtml(s.text.slice(0, 110))}${s.text.length > 110 ? "…" : ""}</span></a>`
-    ).join("") + `</div>`;
-  }
-  function askAddMsg(role, html) {
-    const log = document.getElementById("ask-log");
-    const el = document.createElement("div");
-    el.className = "ask-msg " + role;
-    el.innerHTML = html;
-    log.appendChild(el);
-    log.scrollTop = log.scrollHeight;
-    return el;
-  }
-  function askNotice(text) {
-    const n = document.getElementById("ask-notice");
-    if (!n) return;
-    n.textContent = text || "";
-    n.classList.toggle("hidden", !text);
-  }
-  function askModelNotice() {
-    const m = askModel();
-    askNotice(m && m.kind === "remote" ? t("ask.remoteWarn") : "");
-    const b = document.getElementById("ask-badge");
-    if (b && m) { b.textContent = t(m.kind === "remote" ? "ask.remote" : "ask.local"); b.className = "ask-badge " + m.kind; }
-  }
-
-  async function askLoadConvs(selectId) {
-    try {
-      const r = await fetch("/api/ai/conversations");
-      ask.convs = (await r.json()).conversations || [];
-    } catch (e) { ask.convs = []; }
-    const sel = document.getElementById("ask-conv");
-    if (!sel) return;
-    sel.innerHTML = `<option value="">${t("ask.new")}</option>` +
-      ask.convs.map((c) => `<option value="${c.id}">${escHtml(c.title)}</option>`).join("");
-    sel.value = selectId ? String(selectId) : "";
-  }
-
-  async function askOpenConv(id) {
-    ask.convId = id || null;
-    const log = document.getElementById("ask-log");
-    log.innerHTML = "";
-    document.getElementById("ask-del").classList.toggle("hidden", !id);
-    if (!id) return askAddMsg("assistant", escHtml(t("ask.hint")));
-    const r = await fetch("/api/ai/conversations/" + id);
-    if (!r.ok) return askOpenConv(null);
-    const conv = (await r.json()).conversation;
-    conv.messages.forEach((m) => askAddMsg(m.role, m.role === "assistant"
-      ? askCiteHtml(m.content, m.sources) + askSourcesHtml(m.sources) : escHtml(m.content)));
-  }
-
-  async function askSend() {
-    const input = document.getElementById("ask-input");
-    const question = input.value.trim();
-    const model = askModel();
-    const skill = ask.skills.find((k) => k.id === ask.skillId);
-    if (!model || ask.busy || (skill ? !ask.videoPath : !question)) return;
-    ask.busy = true;
-    input.value = "";
-    document.getElementById("ask-send").disabled = true;
-    if (!ask.convId) document.getElementById("ask-log").innerHTML = "";
-    askAddMsg("user", escHtml(skill ? `${skill.name} · ${askVideoName()}${question ? " — " + question : ""}` : question));
-    const bubble = askAddMsg("assistant", loading());
-    const agentOn = ask.agent && !skill;
-    let text = "", sources = [], steps = "";
-    const draw = (body) => { bubble.innerHTML = steps + body; };
-    try {
-      const r = await fetch(skill ? `/api/skills/${skill.id}/run` : "/api/ask", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(skill
-          ? { video_path: ask.videoPath, instruction: question, model_id: model.id, conversation_id: ask.convId }
-          : { question, model_id: model.id, conversation_id: ask.convId, folder: folderSelect.value, agent: agentOn }),
-      });
-      if (!r.ok && skill) { const e = await r.json().catch(() => ({})); throw new Error(e.error || "http"); }
-      if (!r.ok) throw new Error("http");
-      const reader = r.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf("\n\n")) >= 0) {
-          const block = buf.slice(0, i); buf = buf.slice(i + 2);
-          const ev = /^event: (.*)$/m.exec(block)?.[1];
-          const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] || "{}");
-          if (ev === "meta") {
-            ask.convId = data.conversation_id;
-            askNotice(data.queue_busy ? t("ask.queueBusy") : data.truncated ? t("ask.truncated") : (data.model.kind === "remote" ? t("ask.remoteWarn") : ""));
-          } else if (ev === "tool") {
-            const a = data.args || {};
-            steps += `<div class="ask-step">${escHtml(t("ask.tool." + data.name))}${a.query ? ": " + escHtml(a.query) : a.script ? ": " + escHtml(a.script) : ""}…</div>`;
-            draw(loading());
-          } else if (ev === "sources") sources = data.sources;
-          else if (ev === "token") { text += data.text; draw(askCiteHtml(text, sources, !skill)); }
-          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources) + askMetricsHtml(data.metrics) + askDebugHtml(data) + (!agentOn && !skill ? askAgentHint(data.answer) : ""));
-          else if (ev === "error") { bubble.className = "ask-msg error"; bubble.textContent = t(data.error === "search_failed" ? "ask.errSearch" : "ask.errModel"); }
-          document.getElementById("ask-log").scrollTop = 1e9;
-        }
-      }
-    } catch (e) {
-      bubble.className = "ask-msg error";
-      bubble.textContent = t(e.message === "no_transcript" ? "ask.noTranscript" : "ask.errModel");
-    }
-    ask.busy = false;
-    document.getElementById("ask-send").disabled = false;
-    document.getElementById("ask-del").classList.toggle("hidden", !ask.convId);
-    askLoadConvs(ask.convId);
-  }
-
-  function askVideoName() {
-    const v = allVideos.find((x) => x.video_path === ask.videoPath);
-    return v ? (v.video_name || v.name || ask.videoPath) : ask.videoPath;
-  }
-  async function askPickSkill(id) {
-    ask.skillId = id;
-    const vid = document.getElementById("ask-video");
-    const input = document.getElementById("ask-input");
-    document.getElementById("ask-send").textContent = t(id ? "ask.generate" : "ask.send");
-    input.placeholder = t(id ? "ask.instructionPh" : "ask.placeholder");
-    vid.classList.toggle("hidden", !id);
-    if (!id) { ask.videoPath = ""; return; }
-    if (!allVideos.length) { try { allVideos = await (await fetch("/api/videos")).json(); } catch (e) { allVideos = []; } }
-    vid.innerHTML = `<option value="">${t("ask.pickVideo")}</option>` +
-      allVideos.map((v) => `<option value="${escHtml(v.video_path)}">${escHtml(v.video_name || v.name || v.video_path)}</option>`).join("");
-    vid.value = ask.videoPath;
-    vid.onchange = () => { ask.videoPath = vid.value; };
-  }
-
-  async function renderAsk() {
-    contentEl.innerHTML = loading();
-    if (ask.models === null) {
-      try { ask.models = (await (await fetch("/api/ai/models")).json()).models || []; } catch (e) { ask.models = []; }
-      try { ask.skills = (await (await fetch("/api/skills")).json()).skills || []; } catch (e) { ask.skills = []; }
-    }
-    if (activeTab !== "perguntar") return;
-    if (!ask.models.length) {
-      contentEl.innerHTML = `<div class="empty-hint">${icon("chat")}<div>${t("ask.noModels")}</div></div>`;
-      return;
-    }
-    if (!ask.models.some((m) => m.id === ask.modelId)) ask.modelId = askModel().id;
-    contentEl.innerHTML = `
-      <div class="ask">
-        <div class="ask-bar">
-          <select class="input" id="ask-model" title="${escHtml(t("ask.model"))}">
-            ${ask.models.map((m) => `<option value="${m.id}">${escHtml(m.label || m.model)} · ${t(m.kind === "remote" ? "ask.remote" : "ask.local")}</option>`).join("")}
-          </select>
-          <span class="ask-badge" id="ask-badge"></span>
-          <label class="ask-agent" title="${escHtml(t("ask.agentHint"))}"><input type="checkbox" id="ask-agent" ${ask.agent ? "checked" : ""}> ${t("ask.agent")}</label>
-          ${ask.skills.length ? `<select class="input" id="ask-skill" title="${escHtml(t("ask.skill"))}">
-            <option value="">${t("ask.freeQuestion")}</option>
-            ${ask.skills.map((k) => `<option value="${k.id}" title="${escHtml(k.description)}">${escHtml(k.name)}</option>`).join("")}
-          </select>
-          <select class="input hidden" id="ask-video" title="${escHtml(t("ask.video"))}"></select>` : ""}
-          <select class="input" id="ask-conv" title="${escHtml(t("ask.history"))}"></select>
-          <button class="btn btn-secondary hidden" id="ask-del">${icon("x")}${t("ask.delete")}</button>
-        </div>
-        <div class="ask-notice hidden" id="ask-notice"></div>
-        <div class="ask-log" id="ask-log"></div>
-        <div class="ask-form">
-          <textarea class="input" id="ask-input" rows="1" placeholder="${escHtml(t("ask.placeholder"))}"></textarea>
-          <button class="btn btn-primary" id="ask-send">${t("ask.send")}</button>
-        </div>
-      </div>`;
-    const modelSel = document.getElementById("ask-model");
-    modelSel.value = String(ask.modelId);
-    modelSel.addEventListener("change", () => {
-      ask.modelId = Number(modelSel.value);
-      localStorage.setItem("vf-ask-model", ask.modelId);
-      askModelNotice();
-    });
-    document.getElementById("ask-agent").addEventListener("change", (e) => {
-      ask.agent = e.target.checked; localStorage.setItem("vf-ask-agent", ask.agent ? "1" : "0");
-    });
-    const skillSel = document.getElementById("ask-skill");
-    if (skillSel) skillSel.addEventListener("change", () => askPickSkill(Number(skillSel.value) || null));
-    document.getElementById("ask-conv").addEventListener("change", (e) => askOpenConv(Number(e.target.value) || null));
-    document.getElementById("ask-del").addEventListener("click", async () => {
-      if (!ask.convId || !confirm(t("ask.confirmDelete"))) return;
-      await fetch("/api/ai/conversations/" + ask.convId, { method: "DELETE" });
-      await askLoadConvs(null);
-      askOpenConv(null);
-    });
-    document.getElementById("ask-send").addEventListener("click", askSend);
-    document.getElementById("ask-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); askSend(); }
-    });
-    askModelNotice();
-    if (ask.skillId) { skillSel.value = String(ask.skillId); askPickSkill(ask.skillId); }
-    await askLoadConvs(ask.convId);
-    askOpenConv(ask.convId);
-    document.getElementById("ask-input").focus();
-  }
+  // ── Perguntar ao acervo: o mesmo chat do balão (static/assistant.js) ────────
+  function renderAsk() { VFAssistant.page(contentEl, { folder: () => folderSelect.value }); }
 
 
   // ── Receitas (pedidos de edição reutilizáveis) ─────────────────────────────

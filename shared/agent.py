@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import json
 
-import requests
+from urllib.parse import urlencode
 
 from shared import collections_registry as collections
-from shared import rag, skills
+from shared import library, rag, skills
 
 MAX_STEPS = 5
 MAX_TOOL_CHARS = 6000
@@ -25,6 +25,7 @@ SYSTEM_PROMPT = """Você é um assistente que responde sobre um acervo de vídeo
 Regras:
 - Use as ferramentas para descobrir o que há no acervo; não responda de memória sobre o conteúdo dos vídeos.
 - Para contar ou listar vídeos ("quantos", "quais existem") use list_videos e informe o "Total" que ele devolve; não conte linhas.
+- Perguntas técnicas (resolução, HD/Full HD/1080p/4K, faixas de áudio, codec, idioma do áudio, legendas embutidas, duração, tamanho, situação) respondem-se com list_videos e os filtros dele, nunca com search_archive. 1080p = Full HD = resolution "fhd"; "2 áudios" = audio_tracks "2".
 - Comece por search_archive para perguntas sobre o que foi dito/mostrado; use list_videos para "quais vídeos existem" e get_transcript para ler um trecho de um vídeo específico.
 - Cite os trechos que usou com [n] (os números vêm do resultado de search_archive). Nunca invente números.
 - Se não encontrar, diga exatamente: "Não encontrei isso no acervo."
@@ -41,9 +42,19 @@ TOOLS = [
             "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "list_videos",
-        "description": "Lista os vídeos do acervo (nome e caminho), opcionalmente de uma pasta.",
+        "description": "Catálogo do acervo com a ficha técnica: conta e lista vídeos, com filtros. Use só os filtros que a pergunta pede.",
         "parameters": {"type": "object", "properties": {
-            "folder": {"type": "string", "description": "Opcional: coleção"}}}}},
+            "folder": {"type": "string", "description": "Coleção"},
+            "name": {"type": "string", "description": "Parte do nome do vídeo"},
+            "resolution": {"type": "string", "enum": ["4k", "fhd", "hd", "sd", "vertical"]},
+            "audio_tracks": {"type": "string", "enum": ["0", "1", "2"], "description": "Quantidade de faixas de áudio; 2 = duas ou mais"},
+            "video_codec": {"type": "string", "description": "Ex.: h264, hevc"},
+            "audio_codec": {"type": "string", "description": "Ex.: aac, mp3"},
+            "audio_language": {"type": "string", "description": "Código de 3 letras, ex.: por, eng"},
+            "subtitle_language": {"type": "string", "description": "Legenda embutida no arquivo"},
+            "status": {"type": "string", "enum": ["ready", "processing", "failed"]},
+            "tag": {"type": "string"},
+            "sort": {"type": "string", "enum": ["name", "-created", "-duration", "-size", "-resolution"]}}}}},
     {"type": "function", "function": {
         "name": "get_transcript",
         "description": "Lê a transcrição de um vídeo, opcionalmente só entre dois instantes (em segundos).",
@@ -61,6 +72,7 @@ class Context:
     def __init__(self, meili_url: str, meili_key: str, folder: str = ""):
         self.url, self.key, self.default_folder = meili_url, meili_key, folder
         self.pool: list[dict] = []
+        self.listed: dict | None = None          # último filtro consultado, para a tela ligar ao Acervo
 
     def add(self, snippets: list[dict]) -> list[dict]:
         out = []
@@ -86,44 +98,69 @@ def _tool_search(ctx: Context, args: dict) -> str:
     return rag.format_context(snippets) if snippets else "(nenhum trecho encontrado)"
 
 
-def _catalog_videos(folder: str) -> dict[str, dict]:
-    """Vídeos do catálogo SQLite (inclui os em processamento). Falha do banco não derruba a ferramenta."""
+# nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
+_LIBRARY_ARGS = {"name": "q", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
+                 "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
+                 "status": "status", "tag": "tag", "sort": "sort"}
+
+
+def _catalog(ctx: Context) -> list[dict]:
+    videos = library.listing(ctx.url, _headers(ctx))
     try:
-        from shared.db import list_catalog_videos
-        rows = list_catalog_videos()
-    except Exception:
-        return {}
-    return {v["play_path"]: {"name": v["name"], "status": v.get("job_status")}
-            for v in rows if v.get("play_path") and (not folder or collections.key_of(v.get("folder")) == collections.resolve(folder))}
+        return library.attach_tech(videos)
+    except Exception:                            # sem o banco ainda dá para listar pelo nome
+        for v in videos:
+            v["tech"], v["status"] = None, library.status_of(v.get("job_status"))
+        return videos
+
+
+def describe_video(v: dict) -> str:
+    """Uma linha com a ficha técnica, para o modelo ler."""
+    info, parts = v.get("tech"), []
+    if v.get("status") == "processing":
+        parts.append("[em processamento]")
+    elif v.get("status") == "failed":
+        parts.append("[falhou]")
+    elif not v.get("segment_count"):
+        parts.append("[sem fala indexada]")
+    if info:
+        if info.get("width"):
+            parts.append(f"{info['width']}x{info['height']} {info.get('video_codec') or ''}".strip())
+        if info.get("duration"):
+            parts.append(f"{int(info['duration'] // 60)}:{int(info['duration'] % 60):02d}")
+        tracks = ", ".join(f"{a.get('codec') or '?'} {a.get('language') or 'idioma não informado'}" for a in info["audio"])
+        parts.append(f"{len(info['audio'])} faixa(s) de áudio" + (f" ({tracks})" if tracks else ""))
+        if info.get("subtitle_languages"):
+            parts.append("legendas embutidas: " + ", ".join(info["subtitle_languages"]))
+    return " ".join([str(v.get("video_name") or v["video_path"])] + ([" · ".join(parts)] if parts else []))
 
 
 def _tool_list_videos(ctx: Context, args: dict) -> str:
-    """Mesma lista da tela: catálogo + índice. Assim a contagem bate (vídeo sem fala ou ainda processando também conta)."""
+    """Mesma lista e mesmos filtros do Acervo, para a contagem bater com a tela."""
+    params = {target: str(args[key]) for key, target in _LIBRARY_ARGS.items() if args.get(key) not in (None, "")}
     folder = str(args.get("folder") or ctx.default_folder or "")
-    body = {"q": "", "limit": 10000, "attributesToRetrieve": ["video_path", "video_name", "folder"]}
     if folder:
-        body["filter"] = collections.meili_filter(folder)
-    r = requests.post(f"{ctx.url}/indexes/videos/search", headers=_headers(ctx), json=body, timeout=30)
-    r.raise_for_status()
-    indexed: dict[str, str] = {}
-    for h in r.json().get("hits", []):
-        indexed.setdefault(h["video_path"], h.get("video_name") or h["video_path"])
-    catalog = _catalog_videos(folder)
-    items = {}
-    for path, name in indexed.items():
-        items[path] = (name, "")
-    for path, v in catalog.items():
-        if path in items:
-            continue
-        status = v["status"]
-        note = " [em processamento]" if status in ("queued", "running", "paused") else \
-               " [falhou]" if status == "failed" else " [sem fala indexada]"
-        items[path] = (v["name"], note)
-    ordered = sorted(items.items(), key=lambda kv: kv[1][0])
-    lines = [f"{name}{note} — {path}" for path, (name, note) in ordered[:MAX_VIDEOS_LISTED]]
-    extra = f"\n(+{len(ordered) - MAX_VIDEOS_LISTED} vídeos não listados)" if len(ordered) > MAX_VIDEOS_LISTED else ""
-    head = f"Total: {len(ordered)} vídeos ({len(indexed)} com transcrição indexada).\n"
-    return head + "\n".join(lines) + extra if lines else "(nenhum vídeo)"
+        params["folder"] = collections.resolve(folder) or "."
+    result = library.query(_catalog(ctx), {**params, "per_page": MAX_VIDEOS_LISTED})
+    ctx.listed = {"type": "library", "total": result["total"],
+                  "query": urlencode({k: v for k, v in params.items() if not (k == "sort" and v == "name")})}
+    lines = [f"{describe_video(v)} — {v['video_path']}" for v in result["items"]]
+    transcribed = sum(1 for v in result["items"] if v.get("segment_count"))
+    head = f"Total: {result['total']} vídeos"
+    head += f" ({transcribed} com transcrição indexada)." if result["total"] == len(lines) else "."
+    if result["without_tech"] and set(params) - {"q", "folder", "tag", "status", "sort"}:
+        head += f"\n{result['without_tech']} vídeo(s) ainda sem ficha técnica ficaram de fora."
+    extra = f"\n(+{result['total'] - len(lines)} vídeos não listados)" if result["total"] > len(lines) else ""
+    return head + "\n" + "\n".join(lines) + extra if lines else head + "\n(nenhum vídeo com esses filtros)"
+
+
+def video_context(ctx: Context, video_path: str) -> str:
+    """Frase sobre o vídeo aberto na tela, para o modelo entender "este vídeo"."""
+    video = next((v for v in _catalog(ctx) if v["video_path"] == video_path), None)
+    if not video:
+        return ""
+    return (f"O usuário está vendo agora este vídeo: {describe_video(video)} (video_path: {video_path}). "
+            "Perguntas sobre \"este vídeo\" são sobre ele.")
 
 
 def _tool_transcript(ctx: Context, args: dict) -> str:
@@ -163,12 +200,13 @@ def _parse_args(raw) -> dict:
         return {}
 
 
-def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_steps: int = MAX_STEPS):
+def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_steps: int = MAX_STEPS,
+              context: str = ""):
     """Gerador de eventos: ("tool", {name,args}) a cada ferramenta e ("final", texto) no fim.
 
     `chat_fn(messages, tools)` devolve a resposta do modelo (sem streaming).
     """
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT + ("\n\n" + context if context else "")}]
     messages += [{"role": m["role"], "content": m["content"]} for m in history[-rag.MAX_HISTORY:]
                  if m["role"] in ("user", "assistant") and m.get("content")]
     messages.append({"role": "user", "content": question})

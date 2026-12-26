@@ -1205,7 +1205,7 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
-USER_PREF_KEYS = ("debug",)     # preferências aceitas (valores "0"/"1")
+USER_PREF_KEYS = ("debug", "assistant")     # preferências aceitas (valores "0"/"1")
 
 
 def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
@@ -1213,7 +1213,7 @@ def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
     try:
         rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
         saved = {r["key"]: r["value"] for r in rows}
-        return {"debug": saved.get("debug") == "1"}
+        return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0"}
     finally:
         conn.close()
 

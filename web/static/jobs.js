@@ -148,6 +148,7 @@
   }
 
   function show(visible) {
+    if (visible) document.dispatchEvent(new Event("vf:jobs-open"));     // o assistente sai da frente
     panel.hidden = !visible;
     tab.hidden = visible;
     render();
@@ -157,6 +158,7 @@
   async function open(id) {
     selected = id ? Number(id) : null;
     if (selected) expanded.add(selected);
+    document.dispatchEvent(new Event("vf:jobs-open"));
     panel.hidden = false;
     tab.hidden = true;
     render();
@@ -205,6 +207,6 @@
     refresh();
   }
 
-  window.VFJobs = { open, link, message, timing, jobTiming, merge, createLabel };
+  window.VFJobs = { open, close: () => panel && !panel.hidden && show(false), link, message, timing, jobTiming, merge, createLabel };
   document.addEventListener("DOMContentLoaded", start);
 })();

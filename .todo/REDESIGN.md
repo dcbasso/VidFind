@@ -123,6 +123,10 @@ Base para filtros, tabela e assistente.
 
 ### 5. Assistente em qualquer tela
 
+Feita antes da etapa 4, a pedido (branch `redesign-dec-2026-04`): balão que pode ser desligado no Perfil, conversa que
+acompanha a navegação, agente sempre ligado com a ficha técnica e espera compacta com palavras do ofício.
+
+
 - Painel lateral (botão **IA** e Ctrl+J) e página cheia, com o mesmo conteúdo.
 - Conversas: criar, renomear, apagar, agrupadas por data. Aproveita `ai_conversations`.
 - Ferramenta **só de leitura** no agente (`shared/agent.py`) para consultar a ficha técnica: contagens e listas vêm do banco, não do texto.

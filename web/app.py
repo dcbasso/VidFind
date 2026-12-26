@@ -92,7 +92,6 @@ from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
 from upscale_routes import bp as upscaling_bp
-from shared import tags
 from shared import tech
 from shared import library
 
@@ -761,66 +760,8 @@ def system_info():
     })
 
 
-def _index_docs(index: str):
-    """Todos os documentos do índice (vídeo e idioma). A busca pararia em 1000 resultados."""
-    offset = 0
-    while True:
-        r = requests.post(f"{MEILI_URL}/indexes/{index}/documents/fetch", headers=HEADERS, timeout=30,
-                          json={"fields": ["video_path", "video_name", "folder", "lang"], "limit": 5000, "offset": offset})
-        r.raise_for_status()
-        docs = r.json().get("results", [])
-        if not docs:
-            return
-        yield from docs
-        offset += len(docs)
-
-
 def _catalog_listing() -> list[dict]:
-    """Catálogo do SQLite (com os que ainda processam) somado ao que só existe no índice de busca."""
-    seen = {}
-
-    def legacy(h: dict) -> dict:
-        return {"video_id": None, "video_path": h["video_path"], "raw_path": None, "video_name": h.get("video_name"),
-                "folder": h.get("folder"), "primary_lang": "pt-BR", "segment_count": 0, "tags": [], "langs": [],
-                "created_at": None, "job_id": None, "job_status": "completed", "job_progress": 100.0, "job_step": None}
-
-    # 1. Start with SQLite catalog so newly uploaded/processing videos appear immediately
-    tagged = tags.by_video()
-    for v in list_catalog_videos():
-        vp = v["play_path"]
-        seen[vp] = {
-            "video_id":      v["id"],
-            "video_path":    vp,
-            "raw_path":      v["raw_path"],
-            "video_name":    v["name"],
-            "folder":        v["folder"],
-            "primary_lang":  v["primary_lang"],
-            "segment_count": 0,
-            "tags":          tagged.get(v["id"], []),
-            "langs":         [],
-            "created_at":    v["created_at"],
-            "job_id":        v.get("latest_job_id"),
-            "job_status":    v.get("job_status"),
-            "job_progress":  v.get("job_progress"),
-            "job_step":      v.get("job_current_step"),
-        }
-
-    # 2. Merge Meilisearch segment counts, content languages and legacy videos not yet in SQLite
-    for index in (INDEX_NAME, SCENES_INDEX):
-        try:
-            for h in _index_docs(index):
-                vp = h.get("video_path")
-                if not vp:
-                    continue
-                item = seen.get(vp) or seen.setdefault(vp, legacy(h))
-                lang = h.get("lang") or "pt-BR"
-                if lang not in item["langs"]:
-                    item["langs"].append(lang)
-                if index == INDEX_NAME:
-                    item["segment_count"] += 1
-        except Exception:        # índice fora do ar ou ainda não criado: o catálogo continua aparecendo
-            pass
-    return list(seen.values())
+    return library.listing(MEILI_URL, HEADERS, (INDEX_NAME, SCENES_INDEX))
 
 
 @app.route("/api/videos")

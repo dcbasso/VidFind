@@ -9,14 +9,72 @@ from __future__ import annotations
 
 import json
 
+import requests
+
 from shared import collections_registry as collections
-from shared import tech
-from shared.db import get_db
+from shared import tags, tech
+from shared.db import get_db, list_catalog_videos
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
 FILTERS = ("folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
+
+
+def _index_docs(url: str, headers: dict, index: str):
+    """Todos os documentos do índice (vídeo e idioma). A busca pararia em 1000 resultados."""
+    offset = 0
+    while True:
+        r = requests.post(f"{url}/indexes/{index}/documents/fetch", headers=headers, timeout=30,
+                          json={"fields": ["video_path", "video_name", "folder", "lang"], "limit": 5000, "offset": offset})
+        r.raise_for_status()
+        docs = r.json().get("results", [])
+        if not docs:
+            return
+        yield from docs
+        offset += len(docs)
+
+
+def listing(url: str, headers: dict, indexes: tuple[str, str] = ("videos", "video_scenes")) -> list[dict]:
+    """Catálogo do SQLite (com os que ainda processam) somado ao que só existe no índice de busca.
+
+    `indexes` = (falas, cenas). Falha do banco ou da busca não derruba a outra fonte."""
+    seen = {}
+
+    def legacy(h: dict) -> dict:
+        return {"video_id": None, "video_path": h["video_path"], "raw_path": None, "video_name": h.get("video_name"),
+                "folder": h.get("folder"), "primary_lang": "pt-BR", "segment_count": 0, "tags": [], "langs": [],
+                "created_at": None, "job_id": None, "job_status": "completed", "job_progress": 100.0, "job_step": None}
+
+    try:                                    # o catálogo faz o vídeo recém-enviado aparecer na hora
+        tagged = tags.by_video()
+        for v in list_catalog_videos():
+            vp = v["play_path"]
+            seen[vp] = {
+                "video_id": v["id"], "video_path": vp, "raw_path": v["raw_path"], "video_name": v["name"],
+                "folder": v["folder"], "primary_lang": v["primary_lang"], "segment_count": 0,
+                "tags": tagged.get(v["id"], []), "langs": [], "created_at": v["created_at"],
+                "job_id": v.get("latest_job_id"), "job_status": v.get("job_status"),
+                "job_progress": v.get("job_progress"), "job_step": v.get("job_current_step"),
+            }
+    except Exception:
+        seen = {}
+
+    for index in indexes:
+        try:
+            for h in _index_docs(url, headers, index):
+                vp = h.get("video_path")
+                if not vp:
+                    continue
+                item = seen.get(vp) or seen.setdefault(vp, legacy(h))
+                lang = h.get("lang") or "pt-BR"
+                if lang not in item["langs"]:
+                    item["langs"].append(lang)
+                if index == indexes[0]:
+                    item["segment_count"] += 1
+        except Exception:        # índice fora do ar ou ainda não criado: o catálogo continua aparecendo
+            pass
+    return list(seen.values())
 
 
 def status_of(job_status: str | None) -> str:

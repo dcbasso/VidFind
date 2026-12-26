@@ -7,6 +7,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <style>
@@ -50,6 +52,11 @@
     <div class="card box">
       <div class="section-title" data-i18n="pf.prefs"></div>
       <label class="pref">
+        <input type="checkbox" id="pref-assistant">
+        <span><b data-i18n="pf.assistant"></b>
+          <span class="muted" data-i18n="pf.assistantHelp"></span></span>
+      </label>
+      <label class="pref">
         <input type="checkbox" id="pref-debug">
         <span><b data-i18n="pf.debug"></b>
           <span class="muted" data-i18n="pf.debugHelp"></span></span>
@@ -78,6 +85,7 @@
       renderRole();
       $("p-name").value = me.user.name;
       $("pref-debug").checked = !!prefs.prefs.debug;
+      $("pref-assistant").checked = prefs.prefs.assistant !== false;
     }
 
     $("name-form").addEventListener("submit", async (e) => {
@@ -91,6 +99,13 @@
         await api("/api/me/profile", "PATCH", { current_password: $("pw-cur").value, new_password: $("pw-new").value });
         $("pw-form").reset(); msg(t("pf.pwChanged"));
       } catch (err) { msg(err.message, true); }
+    });
+    $("pref-assistant").addEventListener("change", async (e) => {
+      try {
+        await api("/api/me/prefs", "PATCH", { assistant: e.target.checked });
+        VFAssistant.setEnabled(e.target.checked);
+        msg(t(e.target.checked ? "pf.assistantOn" : "pf.assistantOff"));
+      } catch (err) { e.target.checked = !e.target.checked; msg(err.message, true); }
     });
     $("pref-debug").addEventListener("change", async (e) => {
       try { await api("/api/me/prefs", "PATCH", { debug: e.target.checked }); msg(t(e.target.checked ? "pf.debugOn" : "pf.debugOff")); }

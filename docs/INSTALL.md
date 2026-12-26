@@ -75,6 +75,13 @@ Filters use the technical data above: collection, tag, resolution (4K, Full HD, 
 status and, under "More filters", codecs and languages. Videos whose file was not read yet, or cannot be read, stay
 out of the technical filters and the screen says how many. Nothing to enable; the address of the page keeps the filter.
 
+## Assistant in the new interface
+
+Nothing new to install: it uses the models from Admin > AI models. Pick a model with tool support (the default
+`qwen2.5:7b` has it) so it can answer technical questions from the catalogue; without tool support it falls back to
+searching speech and scenes. The chat bubble is on by default and each person can turn it off in Profile. Answers are
+generated on the server, so leaving the screen does not lose them; restarting the `web` container does.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
