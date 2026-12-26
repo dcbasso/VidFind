@@ -13,3 +13,6 @@
 #field-hits li { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; }
 #field-hits a { font-weight: 600; text-decoration: underline; display: inline-block; min-height: 24px; overflow-wrap: anywhere; }
 #field-hits span { font-size: 12px; color: var(--color-neutral-400); overflow-wrap: anywhere; }
+.fld-new [hidden], .lib-field[hidden] { display: none; }   /* .field e .lib-field são flex e venceriam o atributo */
+/* com achado nos campos, "nada encontrado" (falas e cenas) seria contraditório */
+#field-hits:not([hidden]) + #content .no-results { display: none; }
