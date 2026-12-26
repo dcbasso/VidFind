@@ -323,7 +323,7 @@
     .results { display: flex; flex-direction: column; gap: 12px; }
 
     .rcard { flex-direction: row; gap: 16px; align-items: flex-start; padding: 16px; }
-    .rcard .ts-col { flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px; }
+    .rcard .ts-col { flex: none; width: 112px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px; }
     .rcard .ts-time { font-family: var(--font-heading); font-size: 13px; color: var(--color-accent-300); font-variant-numeric: tabular-nums; }
     .rcard .rbody { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
     .rcard .rpath { font-size: 11px; color: var(--color-neutral-500); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -379,7 +379,7 @@
 
     /* ── Video grid ────────────────────────────────────────────────────────── */
     .vthumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-md); }
-    .rthumb { width: 112px; margin-top: 6px; }
+    .rthumb { width: 100%; }
     .vpick { margin-left: auto; accent-color: var(--color-accent); cursor: pointer; }
     .move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
     .move-bar select { width: auto; min-width: 180px; }
@@ -455,6 +455,21 @@
       .nav-sub { order: 1; width: 100%; flex-direction: row; flex-wrap: wrap; margin: 0; padding: 4px 0 0; border: 0; border-top: 1px solid var(--color-divider); }
       .sidebar .shortcuts, .sidebar .hr { display: none; }
       .main { overflow: visible; min-width: 0; }
+      /* topo, menu e filtros compactos: o conteúdo precisa caber na primeira tela */
+      .nav-right .btn, .stats-btn { padding: 5px 8px; }
+      .stats-btn > :not(.info-i) { display: none; }
+      .nav-list, .nav-sub { flex-wrap: nowrap; overflow-x: auto; }
+      .nav-list { scrollbar-width: none; }
+      .nav-item, .nav-sub-item { flex: none; white-space: nowrap; }
+      .nav-sub { order: 0; width: auto; flex: none; border-top: 0; padding: 0; }
+      .sidebar .nav-link { padding-top: 0; padding-bottom: 0; }
+      .filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .filter-bar .field { width: auto; min-width: 0; }
+      .filter-bar .field.grow { grid-column: 1 / -1; min-width: 0; max-width: none; }
+      .rcard { flex-direction: column; gap: 8px; }
+      .rcard .ts-col { width: 100%; flex-direction: row; flex-wrap: wrap; }
+      .rcard .rthumb { order: 1; margin: 0; }
+      .rcard .rbody { width: 100%; }
     }
     #tag-field[hidden] { display: none; }
     .vtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
