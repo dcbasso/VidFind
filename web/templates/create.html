@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="cr.pageTitle">VidFind — Criar</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/create_picker.js"></script>
   <script src="/static/create_images.js"></script>
@@ -53,19 +55,9 @@
   </style>
 </head>
 <body>
-  <div class="topbar">
-    <a href="/" class="brand">
-      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
-      <span id="brand-title">VidFind</span>
-    </a>
-    <div class="topbar-right">
-      <select id="ui-lang" class="select" style="width:auto"></select>
-      <a href="/" class="btn" data-i18n="common.archive"></a>
-    </div>
-  </div>
-
+  <script src="/static/shell.js" data-page="create"></script>
   <div class="container">
-    <div class="page-title" data-i18n="cr.title"></div>
+    <h1 class="page-title" data-i18n="cr.title"></h1>
     <p class="muted" data-i18n="cr.intro"></p>
     <div id="msg" class="alert hidden" role="status"></div>
     <div id="access"></div>
@@ -75,8 +67,6 @@
   <script>
     const EMBED = window.parent !== window;
     if (EMBED) document.documentElement.classList.add("embed");
-    const savedTheme = localStorage.getItem("vf-theme");
-    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const SCENE_HINTS = ["scene_type", "shot", "angle", "movement"];
@@ -523,16 +513,12 @@
 
     function renderStatic() {
       VFI18N.applyStatic();
-      VFI18N.switcher($("ui-lang"));
       renderAccess();
       if (meta && meta.enabled) { collect(); render(); }
     }
 
     async function init() {
       const cfg = await fetch("/api/config").then((r) => r.json()).catch(() => ({}));
-      if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
-      if (cfg.title) $("brand-title").textContent = cfg.title;
-      if (cfg.logo_url) $("brand-logo").src = cfg.logo_url;
       if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       await run(async () => {
         meta = await api("/api/create/meta");

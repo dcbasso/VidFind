@@ -1,4 +1,4 @@
-"""Organização dos vídeos: miniaturas e mudança de coleção. Qualquer usuário com escopo write."""
+"""Vídeos: ficha técnica (leitura), miniaturas e mudança de coleção (escopo write)."""
 
 import os
 import time
@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, jsonify, request, send_file
 
 from auth import login_required, scope_required
 from shared import collections_registry as collections
-from shared import thumbs, video_move
+from shared import tech, thumbs, video_move
 from shared.db import get_video_by_path
 
 bp = Blueprint("video_organize", __name__)
@@ -81,6 +81,13 @@ def move():
         current_app.logger.exception("busca indisponível ao mudar de coleção")
         return jsonify({"error": "search_unavailable"}), 503
     return jsonify({"moved": moved, "folder": video_move.folder_for(target["folder"])})
+
+
+@bp.get("/api/video/tech")
+@login_required
+def technical():
+    video = _video(request.args.get("video_path"))
+    return jsonify(tech.get(video["id"])) if video else _missing()
 
 
 @bp.get("/api/video/thumbnail")

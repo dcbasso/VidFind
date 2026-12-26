@@ -2,7 +2,8 @@
 # Copyright (c) 2025 Dante Basso. MIT License.
 """Criação (fase 1): elementos, projetos e roteiro em cenas.
 
-O admin sempre usa; editores só quando o admin libera (setting `create_editors`).
+O admin sempre usa; editores quando o admin libera: por pessoa (`users.create_access`) ou, sem escolha, pelo
+padrão (setting `create_editors`).
 Item alheio não compartilhado responde 404.
 """
 
@@ -32,7 +33,7 @@ from shared.db import (
     set_setting,
     update_create_item,
 )
-from auth import admin_required, load_current_user, login_required, scope_required
+from auth import admin_required, can_create, load_current_user, login_required, scope_required
 
 bp = Blueprint("create", __name__)
 
@@ -49,16 +50,12 @@ def _not_found():
     return jsonify({"error": "not_found"}), 404
 
 
-def _enabled(user: dict) -> bool:
-    return user["role"] == "admin" or get_setting("create_editors", "0") == "1"
-
-
 def creator_required(scope: str):
     def decorator(fn):
         @scope_required(scope)
         @wraps(fn)
         def wrapper(*args, **kwargs):
-            if not _enabled(load_current_user()):
+            if not can_create(load_current_user()):
                 return jsonify({"error": "creation_disabled"}), 403
             try:
                 return fn(*args, **kwargs)
@@ -95,7 +92,7 @@ def create_page():
 def create_meta():
     me = load_current_user()
     return jsonify({
-        "enabled": _enabled(me), "is_admin": me["role"] == "admin",
+        "enabled": can_create(me), "is_admin": me["role"] == "admin",
         "editors_enabled": get_setting("create_editors", "0") == "1",
         "kinds": creation.KINDS, "outputs": creation.OUTPUTS, "formats": creation.FORMATS,
         "languages": creation.LANGUAGES, "max_generate": creation.MAX_GENERATE,

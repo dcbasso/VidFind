@@ -1,0 +1,17 @@
+# Segunda interface web (porta 8090), para testar o redesenho sem tirar a atual (8080) do ar.
+# Só o web é duplicado: banco, vídeos, legendas, busca, fila e GPU são os mesmos, então o que for
+# enviado, editado ou apagado aqui vale também na 8080. Sai quando a interface nova for aceita.
+#
+# NEXT_SOURCE é a pasta com o código novo (um `git worktree`), relativa a esta instalação. Ver docs/INSTALL.md.
+services:
+  web-next:
+    extends:
+      file: docker-compose.yml
+      service: web
+    build:
+      context: ${NEXT_SOURCE:-.}
+      dockerfile: web/Dockerfile
+    image: vidfind-web-next
+    container_name: ad-search-web-next
+    ports: !override
+      - "${NEXT_PORT:-8090}:8080"

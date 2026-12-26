@@ -33,7 +33,8 @@ def sanitize_filename(filename: str) -> str:
     return safe
 
 
-def probe_video(video_file: Path) -> dict | None:
+def run_ffprobe(video_file: Path) -> dict | None:
+    """JSON completo do ffprobe (formato e todas as faixas), ou None se o arquivo não puder ser lido."""
     try:
         proc = subprocess.run(
             [
@@ -44,8 +45,15 @@ def probe_video(video_file: Path) -> dict | None:
         )
         if proc.returncode != 0 or not proc.stdout.strip():
             return None
-        probe = json.loads(proc.stdout)
+        return json.loads(proc.stdout)
     except Exception:
+        return None
+
+
+def probe_video(video_file: Path) -> dict | None:
+    """Resumo com o primeiro vídeo e o primeiro áudio; a ficha completa está em shared/tech.py."""
+    probe = run_ffprobe(video_file)
+    if not probe:
         return None
 
     fmt = probe.get("format", {})

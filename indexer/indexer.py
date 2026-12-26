@@ -27,6 +27,7 @@ import hashlib
 import shutil
 import argparse
 import tempfile
+import threading
 import subprocess
 from pathlib import Path
 
@@ -37,7 +38,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import conversion, imagegen, upscaling, video
+from shared import conversion, imagegen, tech, upscaling, video
 from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -98,6 +99,7 @@ MAINTENANCE_VERSION    = "1"
 INDEX_NAME             = "videos"
 SCENES_INDEX           = "video_scenes"
 POLL_SECONDS           = float(os.environ.get("WORKER_POLL_SECONDS", "3"))
+TECH_SCAN_SECONDS      = 15
 # Gravação no Meilisearch: com embedder configurado, cada task depende do Ollama
 # para gerar os vetores. Esperamos a task e tentamos de novo antes de falhar.
 INDEX_TASK_TIMEOUT_S   = int(os.environ.get("INDEX_TASK_TIMEOUT", "900"))
@@ -1462,6 +1464,16 @@ def run_next_image() -> bool:
     return True
 
 
+def _tech_loop() -> None:
+    """Ficha técnica em paralelo aos jobs: não usa GPU e não espera uma transcrição terminar."""
+    while True:
+        try:
+            tech.scan()
+        except Exception as e:
+            print(f"⚠️ Ficha técnica: {e}", flush=True)
+        time.sleep(TECH_SCAN_SECONDS)
+
+
 def main():
     parser = argparse.ArgumentParser(description="VidFind persistent pipeline worker")
     parser.add_argument("--scan-once", action="store_true", help="Enfileira vídeos ainda não catalogados em VIDEOS_PATH e processa a fila uma vez")
@@ -1470,6 +1482,7 @@ def main():
     init_db()
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     detect_nvidia()
+    threading.Thread(target=_tech_loop, daemon=True).start()
 
     wait_for_service(f"{MEILI_URL}/health", "Meilisearch")
     wait_for_service(f"{WHISPER_URL}/", "Whisper", retries=5, delay=2)

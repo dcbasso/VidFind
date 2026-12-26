@@ -73,7 +73,7 @@ from shared.media import (
     sanitize_filename as _sanitize_filename,
     sanitize_rel_folder as _sanitize_rel_folder,
 )
-from auth import load_current_user, login_required, scope_required, admin_required
+from auth import admin_required, can_create, can_see_queue, load_current_user, login_required, scope_required
 from openapi import build_openapi_spec
 from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
@@ -92,7 +92,11 @@ from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
 from upscale_routes import bp as upscaling_bp
-from shared import tags
+from comment_routes import bp as comments_bp
+from field_routes import bp as fields_bp
+from shared import tech
+from shared import library
+from shared import review
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -132,6 +136,8 @@ app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
 app.register_blueprint(video_bp)
 app.register_blueprint(upscaling_bp)
+app.register_blueprint(comments_bp)
+app.register_blueprint(fields_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
 
@@ -203,6 +209,17 @@ def _build_srt(segments):
     return "\n\n".join(parts)
 
 
+def _build_vtt(segments):
+    parts = ["WEBVTT"]
+    for seg in segments:
+        start = _to_srt_time(seg.get("start", 0)).replace(",", ".")
+        end = _to_srt_time(seg.get("end", 0)).replace(",", ".")
+        # "<", "&" e linha em branco têm significado no VTT: o texto falado não pode virar marcação
+        text = " ".join(str(seg.get("text", "")).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        parts.append(f"{start} --> {end}\n{text}")
+    return "\n\n".join(parts) + "\n"
+
+
 def _stream_file(filepath, mime):
     """Stream file with byte-range support for video seeking."""
     file_size = filepath.stat().st_size
@@ -261,7 +278,7 @@ def app_config():
         with open(config_path) as f:
             cfg = json.load(f)
     except Exception:
-        cfg = {"logo_url": None, "title": "VidFind", "theme": "nocturne"}
+        cfg = {"logo_url": None, "title": "VidFind", "theme": "grafite"}
     cfg["languages"] = [{"id": l, "label": LANG_LABELS[l]} for l in SUPPORTED_LANGUAGES]
     return jsonify(cfg)
 
@@ -320,7 +337,9 @@ def auth_logout():
 @app.route("/api/auth/me")
 @login_required
 def auth_me():
-    return jsonify({"user": load_current_user()})
+    me = load_current_user()
+    # o menu usa para mostrar só o que a pessoa pode abrir
+    return jsonify({"user": {**me, "access": {"queue": can_see_queue(me), "create": can_create(me)}}})
 
 
 @app.route("/api/openapi.json")
@@ -350,6 +369,7 @@ def upload_page():
 
 
 @app.route("/admin")
+@app.route("/queue")
 @login_required
 def admin_page():
     return render_template("admin.html")
@@ -383,6 +403,8 @@ def users_update(user_id: int):
     me = load_current_user()
     if user_id == me["id"] and data.get("active") is False:
         return jsonify({"error": "cannot_deactivate_self"}), 400
+    if data.get("create_access", None) not in (True, False, None):
+        return jsonify({"error": "create_access_invalid"}), 400
     try:
         user = update_user(
             user_id,
@@ -390,6 +412,7 @@ def users_update(user_id: int):
             role=data.get("role"),
             active=data.get("active"),
             password=data.get("password") or None,
+            create_access=data.get("create_access", "keep"),
         )
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -458,6 +481,8 @@ def settings_endpoint():
         if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
             return jsonify({"error": "gpu_unavailable"}), 409
         set_setting("conversion_device", data["conversion_device"])
+    if "queue_editors" in data:
+        set_setting("queue_editors", "1" if data["queue_editors"] in (True, "1") else "0")
     if "conversion_force_cpu" in data:
         set_setting("conversion_force_cpu", "1" if data["conversion_force_cpu"] in (True, "1") else "0")
     if "default_timebox_interval" in data:
@@ -759,68 +784,51 @@ def system_info():
     })
 
 
+def _catalog_listing() -> list[dict]:
+    return library.listing(MEILI_URL, HEADERS, (INDEX_NAME, SCENES_INDEX))
+
+
 @app.route("/api/videos")
 @login_required
 def videos():
     """List all unique videos merging SQLite catalog (including processing ones) + Meilisearch."""
-    seen = {}
+    return jsonify(sorted(_catalog_listing(), key=lambda x: (x.get("folder") or "", x.get("video_name") or "")))
 
-    # 1. Start with SQLite catalog so newly uploaded/processing videos appear immediately
-    tagged = tags.by_video()
-    for v in list_catalog_videos():
-        vp = v["play_path"]
-        seen[vp] = {
-            "video_id":      v["id"],
-            "video_path":    vp,
-            "raw_path":      v["raw_path"],
-            "video_name":    v["name"],
-            "folder":        v["folder"],
-            "primary_lang":  v["primary_lang"],
-            "segment_count": 0,
-            "tags":          tagged.get(v["id"], []),
-            "job_id":        v.get("latest_job_id"),
-            "job_status":    v.get("job_status"),
-            "job_progress":  v.get("job_progress"),
-            "job_step":      v.get("job_current_step"),
-        }
 
-    # 2. Merge Meilisearch segment counts (and legacy videos not yet in SQLite)
-    try:
-        r = requests.post(
-            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-            headers=HEADERS,
-            json={
-                "q": "",
-                "limit": 10000,
-                "attributesToRetrieve": ["video_path", "video_name", "folder"],
-            },
-            timeout=30,
-        )
-        for h in r.json().get("hits", []):
-            vp = h.get("video_path")
-            if not vp:
-                continue
-            if vp not in seen:
-                seen[vp] = {
-                    "video_id":      None,
-                    "video_path":    vp,
-                    "raw_path":      None,
-                    "video_name":    h.get("video_name"),
-                    "folder":        h.get("folder"),
-                    "primary_lang":  "pt-BR",
-                    "segment_count": 0,
-                    "tags":          [],
-                    "job_id":        None,
-                    "job_status":    "completed",
-                    "job_progress":  100.0,
-                    "job_step":      None,
-                }
-            seen[vp]["segment_count"] += 1
-    except Exception:
-        pass
-
-    result = sorted(seen.values(), key=lambda x: (x.get("folder") or "", x.get("video_name") or ""))
+@app.route("/api/library")
+@login_required
+def video_library():
+    """Acervo com ficha técnica: filtros, ordenação e páginas feitos no servidor (shared/library.py)."""
+    result = library.query(library.attach_tech(_catalog_listing()), request.args)
+    for item in result["items"]:
+        item.pop("raw_path", None)
     return jsonify(result)
+
+
+HOME_LIMIT = 8
+
+
+@app.route("/api/home")
+@login_required
+def home():
+    """Tela Início: o que revisar, comentários abertos e o que chegou há pouco."""
+    videos = library.attach_tech(_catalog_listing())
+
+    def card(v: dict) -> dict:
+        info = v.get("tech") or {}
+        return {"video_path": v["video_path"], "video_name": v.get("video_name"), "folder": v.get("folder"),
+                "created_at": v.get("created_at"), "duration": info.get("duration"), "status": v["status"],
+                "review": v.get("review"), "open_comments": v.get("open_comments", 0)}
+
+    # "ajustar" antes de "em revisão"; dentro de cada grupo, o mais novo primeiro
+    newest = sorted(videos, key=lambda v: v.get("created_at") or "", reverse=True)
+    pending = sorted((v for v in newest if v.get("review") in ("changes", "review")), key=lambda v: v["review"] != "changes")
+    comments, open_total = review.open_comments(HOME_LIMIT)
+    return jsonify({
+        "to_review": [card(v) for v in pending[:HOME_LIMIT]], "to_review_total": len(pending),
+        "comments": comments, "comments_total": open_total,
+        "recent": [card(v) for v in newest if v.get("created_at")][:HOME_LIMIT],
+    })
 
 
 @app.route("/api/video/languages")
@@ -906,6 +914,9 @@ def subtitle():
     segments = _fetch_segments(video_path, lang=lang)
     if not segments:
         abort(404)
+
+    if request.args.get("format") == "vtt":            # faixa de legenda do player
+        return Response(_build_vtt(segments), mimetype="text/vtt; charset=utf-8")
 
     video_name = Path(video_path).stem
     suffix = f".{lang}" if lang else ""
@@ -1453,7 +1464,10 @@ def jobs_collection():
                 "started_at", "finished_at", "prompt_tokens", "completion_tokens")
         creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
                      for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]
-        return jsonify({"jobs": list_jobs(status=status, limit=limit),
+        me = load_current_user()
+        everything = can_see_queue(me)
+        return jsonify({"jobs": list_jobs(status=status, limit=limit, created_by=None if everything else me["id"]),
+                        "tech": tech.progress() if everything else None, "own_only": not everything,
                         "creations": [c for c in creations if not status or c["status"] == status]})
 
     me = load_current_user()
@@ -1510,7 +1524,8 @@ def jobs_collection():
 @login_required
 def job_detail(job_id: int):
     job = get_job_detail(job_id)
-    if not job:
+    me = load_current_user()
+    if not job or (not can_see_queue(me) and job.get("created_by") != me["id"]):
         abort(404)
     return jsonify({"job": job})
 
@@ -1529,7 +1544,8 @@ def _control_job_endpoint(job_id: int, action: str):
     job = get_job_detail(job_id)
     if not job:
         abort(404)
-    if me["role"] != "admin" and job.get("created_by") not in (None, me["id"]):
+    mine = (None, me["id"]) if can_see_queue(me) else (me["id"],)
+    if me["role"] != "admin" and job.get("created_by") not in mine:
         return jsonify({"error": "forbidden"}), 403
     data = request.get_json(silent=True) or {}
     updated = control_job(job_id, action, priority=data.get("priority"))

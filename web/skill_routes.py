@@ -5,9 +5,9 @@
 import json
 import sqlite3
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, jsonify, request
 
-from shared import ai, rag, sandbox, skill_exec, skills
+from shared import ai, chat_runs, rag, sandbox, skill_exec, skills
 from shared.ai_metrics import Meter
 from shared.db import (
     add_ai_message,
@@ -22,7 +22,7 @@ from shared.db import (
     update_ai_skill,
 )
 from auth import admin_required, load_current_user, login_required
-from ask_routes import MEILI_KEY, MEILI_URL, _pick_model, _sse
+from ask_routes import MEILI_KEY, MEILI_URL, _pick_model, _sse, stream_run
 
 bp = Blueprint("skills", __name__)
 
@@ -180,7 +180,6 @@ def skill_run(sid: int):
             "conversation_id": conv["id"], "queue_busy": busy, "truncated": truncated,
             "model": {"id": model["id"], "label": model.get("label"), "kind": full["provider_kind"]},
         })
-        add_ai_message(conv["id"], "user", label)
         meter = Meter("skill", me["id"], model["id"], full["model"], conv["id"], busy)
         if script_mode:
             @meter.wrap
@@ -219,5 +218,7 @@ def skill_run(sid: int):
         add_ai_message(conv["id"], "assistant", answer, model["id"])
         yield _sse("done", {"answer": answer, "sources": [], "metrics": meter.finish()})
 
-    return Response(generate(), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    if chat_runs.is_running(conv["id"]):
+        return jsonify({"error": "busy"}), 409
+    add_ai_message(conv["id"], "user", label)
+    return stream_run(conv["id"], generate())

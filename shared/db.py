@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
+    "queue_editors": "1",          # editores veem a fila toda (0 = só os próprios envios)
     "conversion_device": "auto",
     "conversion_force_cpu": "0",
     "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
@@ -171,6 +172,44 @@ CREATE TABLE IF NOT EXISTS videos (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     source_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL     -- de qual vídeo este nasceu
+);
+
+-- ficha técnica (shared/tech.py): campos de filtro em colunas, o resto no JSON do ffprobe
+CREATE TABLE IF NOT EXISTS video_tech (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime REAL,
+    probed_at TEXT NOT NULL,
+    error TEXT,
+    container TEXT,
+    duration REAL,
+    bit_rate INTEGER,
+    video_codec TEXT,
+    width INTEGER,                 -- já com a rotação aplicada
+    height INTEGER,
+    fps REAL,
+    video_bit_rate INTEGER,
+    pix_fmt TEXT,
+    resolution TEXT,               -- 4k | fhd | hd | sd
+    orientation TEXT,              -- horizontal | vertical | square
+    audio_tracks INTEGER,
+    subtitle_tracks INTEGER,
+    probe_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS video_audio_tracks (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,     -- 1 = primeira faixa de áudio
+    codec TEXT,
+    channels INTEGER,
+    channel_layout TEXT,
+    sample_rate INTEGER,
+    bit_rate INTEGER,
+    language TEXT,
+    title TEXT,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (video_id, position)
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -483,6 +522,47 @@ CREATE TABLE IF NOT EXISTS video_tags (
     created_at TEXT NOT NULL,
     PRIMARY KEY (video_id, tag_id)
 );
+
+-- comentários no instante do vídeo e status de revisão (shared/review.py)
+CREATE TABLE IF NOT EXISTS video_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    parent_id INTEGER REFERENCES video_comments(id) ON DELETE CASCADE,   -- resposta (um nível só)
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    time REAL,                     -- instante em segundos; NULL = sobre o vídeo todo
+    body TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_comments_video ON video_comments(video_id);
+
+CREATE TABLE IF NOT EXISTS video_reviews (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('review','changes','approved')),
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
+
+--- campos personalizados definidos pelo admin e preenchidos por vídeo (shared/fields.py)
+CREATE TABLE IF NOT EXISTS custom_fields (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    collection_id INTEGER REFERENCES collections(id) ON DELETE CASCADE,   -- NULL = todas as coleções
+    name TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('text','number','date','choice','boolean')),
+    options_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_field_values (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    field_id INTEGER NOT NULL REFERENCES custom_fields(id) ON DELETE CASCADE,
+    value TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','ai')),   -- 'ai' = sugestão aceita por uma pessoa
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (video_id, field_id)
+);
 """
 
 
@@ -552,6 +632,9 @@ def init_db(db_path: str | None = None) -> None:
             for column in columns:
                 if column.split()[0] not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+        # Área criativa por pessoa: NULL segue o padrão (setting `create_editors`)
+        if "create_access" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}:
+            conn.execute("ALTER TABLE users ADD COLUMN create_access INTEGER")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -682,6 +765,7 @@ def update_user(
     role: str | None = None,
     active: bool | None = None,
     password: str | None = None,
+    create_access: bool | str | None = "keep",     # True/False liga ou bloqueia, None volta ao padrão
     db_path: str | None = None,
 ) -> dict | None:
     fields, params = [], []
@@ -696,6 +780,9 @@ def update_user(
     if active is not None:
         fields.append("active = ?")
         params.append(1 if active else 0)
+    if create_access != "keep":
+        fields.append("create_access = ?")
+        params.append(None if create_access is None else int(bool(create_access)))
     if password:
         fields.append("password_hash = ?")
         params.append(hash_password(password))
@@ -718,6 +805,7 @@ def _user_dict(row: sqlite3.Row) -> dict:
         "role": row["role"],
         "active": bool(row["active"]),
         "created_at": row["created_at"],
+        "create_access": None if row["create_access"] is None else bool(row["create_access"]),
     }
 
 
@@ -766,7 +854,7 @@ def authenticate_api_key(raw_key: str, db_path: str | None = None) -> dict | Non
         row = conn.execute(
             """
             SELECT k.id AS key_id, k.scopes, k.expires_at, k.revoked_at,
-                   u.id, u.email, u.name, u.role, u.active, u.created_at
+                   u.id, u.email, u.name, u.role, u.active, u.created_at, u.create_access
             FROM api_keys k
             JOIN users u ON u.id = k.user_id
             WHERE k.key_hash = ?
@@ -1167,7 +1255,18 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
-USER_PREF_KEYS = ("debug",)     # preferências aceitas (valores "0"/"1")
+USER_PREF_KEYS = ("debug", "assistant")     # ligado/desligado (valores "0"/"1")
+# escolhas de lista fechada; os temas são os de THEMES em web/static/shell.js e os idiomas os do i18n.js
+USER_PREF_CHOICES = {
+    "theme": ("auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"),
+    "lang": ("pt", "en", "es"),
+}
+
+
+def valid_user_pref(key: str, value) -> bool:
+    if key in USER_PREF_KEYS:
+        return isinstance(value, bool)
+    return value in USER_PREF_CHOICES.get(key, ())
 
 
 def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
@@ -1175,20 +1274,21 @@ def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
     try:
         rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
         saved = {r["key"]: r["value"] for r in rows}
-        return {"debug": saved.get("debug") == "1"}
+        return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0",
+                **{k: saved.get(k) for k in USER_PREF_CHOICES}}      # None = a pessoa nunca escolheu
     finally:
         conn.close()
 
 
-def set_user_pref(user_id: int, key: str, value: bool, db_path: str | None = None) -> None:
-    if key not in USER_PREF_KEYS:
+def set_user_pref(user_id: int, key: str, value: bool | str, db_path: str | None = None) -> None:
+    if not valid_user_pref(key, value):
         raise ValueError("invalid pref")
     conn = get_db(db_path)
     try:
         conn.execute(
             "INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?) "
             "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
-            (user_id, key, "1" if value else "0"),
+            (user_id, key, value if key in USER_PREF_CHOICES else "1" if value else "0"),
         )
     finally:
         conn.close()
@@ -1575,12 +1675,16 @@ def list_jobs(
     *,
     status: str | None = None,
     video_id: int | None = None,
+    created_by: int | None = None,
     limit: int = 100,
     db_path: str | None = None,
 ) -> list[dict]:
     conn = get_db(db_path)
     try:
         clauses, params = [], []
+        if created_by is not None:
+            clauses.append("j.created_by = ?")
+            params.append(created_by)
         if status:
             clauses.append("j.status = ?")
             params.append(status)
