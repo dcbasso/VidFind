@@ -21,6 +21,7 @@ def server_state() -> dict:
     health = upscaling.service_health() or {}
     hw = health.get("hardware") or hw           # o que vale é a placa que o serviço enxerga
     return {"hardware": hw, "tested": bool(hw), "service": health.get("engines") or [],
+            "service_images": bool(health.get("images")),
             "default": get_setting("upscale_default", upscaling.AUTO),
             "disabled": upscaling.parse_disabled(get_setting("upscale_disabled", "[]"))}
 

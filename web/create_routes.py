@@ -26,6 +26,8 @@ from shared.db import (
     list_create_versions,
     list_users,
     projects_using_element,
+    element_usage,
+    approved_reference,
     set_create_shares,
     set_setting,
     update_create_item,
@@ -72,6 +74,10 @@ def _view(item: dict) -> dict:
     if out["type"] == "project":
         out["elements"] = [{"id": e["id"], "name": e["name"], "kind": e["kind"]}
                            for e in get_create_elements_by_ids(out["data"].get("element_ids", []))]
+        for e in out["elements"]:
+            e["reference"] = bool(approved_reference(e["id"]))
+    else:
+        out["reference"] = bool(approved_reference(out["id"]))
     return out
 
 
@@ -120,7 +126,11 @@ def create_people():
 @creator_required("read")
 def items_list(group: str):
     me = load_current_user()
-    return jsonify({group: [_view(i) for i in list_create_items(me["id"], TYPES[group])]})
+    items = list_create_items(me["id"], TYPES[group])
+    if group == "projects":     # `?kind=images`: projetos de imagens; sem isso, os de vídeo/ebook
+        wanted = creation.GALLERY if request.args.get("kind") == creation.GALLERY else ""
+        items = [i for i in items if i["kind"] == wanted]
+    return jsonify({group: [_view(i) for i in items]})
 
 
 def _check_elements(user_id: int, new_ids: list[int], old_ids: list[int]) -> None:
@@ -140,7 +150,7 @@ def items_create(group: str):
         kind = creation.clean_kind(b.get("kind"))
         data = creation.clean_element_data(kind, b.get("data"))
     else:
-        kind = ""
+        kind = creation.GALLERY if b.get("kind") == creation.GALLERY else ""
         data = creation.clean_project_data(b.get("data"))
         _check_elements(me["id"], data["element_ids"], [])
     item = add_create_item(me["id"], TYPES[group], kind, name, data)
@@ -152,6 +162,15 @@ def items_create(group: str):
 def items_get(group: str, iid: int):
     item = get_create_item(iid, load_current_user()["id"], TYPES[group])
     return jsonify({"item": _view(item)}) if item else _not_found()
+
+
+@bp.get("/api/create/elements/<int:iid>/usage")
+@creator_required("read")
+def element_used_in(iid: int):
+    me = load_current_user()
+    if not get_create_item(iid, me["id"], "element"):
+        return _not_found()
+    return jsonify(element_usage(iid, me["id"]))
 
 
 def _editable(group: str, iid: int):

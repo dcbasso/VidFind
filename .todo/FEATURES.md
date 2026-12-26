@@ -2,21 +2,25 @@
 
 ## Prioridade sugerida
 
-1. [ ] **Alta:** skill de design e revisão visual da aplicação, com mais temas (seção 10)
+1. [~] Criação de imagens com IA (seção 8) — em andamento na branch `feature-images`
 2. [ ] Notificações (email / Telegram / webhook)
 3. [ ] Compartilhamento de vídeo + ZIP
 4. [ ] Integração S3 (começar por backup)
 5. [ ] Áudio: upload próprio, extração dos vídeos e melhoria com IA (seção 5)
-6. [ ] Criação de vídeos com IA, por projetos (seção 6)
-7. [ ] Edição de vídeos com LLM, além dos cortes atuais (seção 7)
-8. [ ] Criação de imagens com IA (seção 8)
-9. [ ] Conversão de vídeos: legenda, faixas de áudio, container e upscaling (seção 9)
+6. [~] Criação de vídeos com IA, por projetos (seção 6): fases entregues, restam acabamentos
+7. [~] Edição de vídeos com LLM, além dos cortes atuais (seção 7)
+8. [ ] Conversão de vídeos: legenda, faixas de áudio, container e upscaling (seção 9)
+9. [ ] Skill de design e revisão visual, com mais temas (seção 10) — adiado em 2026-12-25, ver depois
 
 Já entregues: busca semântica (PRs #7 e #8), IA sobre o acervo (PR #9), downloader, conversão e
 perfis (PRs #10 e #11), cortes, tags e coleções (PRs #12 a #16). O que sobrou de cada tema está
 nas seções abaixo. `[~]` = feito em parte.
 
 ## Falta validar na VM `llms-env`
+
+- [ ] Área Criar: tirar um quadro e um trecho de um vídeo real do acervo e montar o vídeo final
+- [ ] Área Criar: animação aparecendo em Jobs e no Admin, com início, término e total
+- [ ] Tokens registrados na tradução e na descrição de cenas com os modelos reais
 
 - [ ] Sugestão de cortes pela tela, com o modelo real: gerar um corte e julgar a qualidade dos trechos
       (o modelo respondeu no formato certo num ensaio sem gravação, em 2026-12-24)
@@ -293,7 +297,8 @@ escolhido e melhorar o resultado com IA.
 
 ## 6. Criação de vídeos (projetos)
 
-Status: fase 1 entregue (2026-12-25, `docs/CREATION.md`); falta medir o roteiro com o modelo real na VM.
+Status: fases 0 a 4 entregues (PRs #20 a #27, `docs/CREATION.md`); conferido no código em 2026-12-25.
+Falta medir o roteiro com o modelo real na VM.
 Objetivo: cadastrar os elementos uma vez e a IA criar vários
 vídeos que se mantêm consistentes entre si.
 
@@ -315,51 +320,41 @@ vídeos que se mantêm consistentes entre si.
 
 ### 6.2 Regras
 
-- [ ] Todo cadastro tem campos estruturados **e** um campo livre; só o nome é obrigatório
-- [ ] Elementos ficam numa biblioteca reutilizável entre projetos
-- [ ] Cadastros versionados: cada geração grava versão, prompt, modelo e `seed` (para repetir)
-- [ ] Isolamento por usuário e compartilhamento `use`/`edit`, como nas receitas
-- [ ] O servidor monta o prompt a partir dos cadastros (a LLM não redescreve o personagem a cada cena)
+- [x] Todo cadastro tem campos estruturados **e** um campo livre; só o nome é obrigatório
+- [x] Elementos ficam numa biblioteca reutilizável entre projetos
+- [~] Cadastros versionados; cada geração grava prompt, motor e `seed` (falta gravar a versão do cadastro usada)
+- [x] Isolamento por usuário e compartilhamento `use`/`edit`, como nas receitas
+- [x] O servidor monta o prompt a partir dos cadastros (a LLM não redescreve o personagem a cada cena)
 
 ### 6.2.1 Elementos com aprovação visual
 
 Um mesmo cadastro e um mesmo fluxo para qualquer **elemento** visual: pessoa, animal (cachorro...),
 veículo (carro...), objeto, ambiente e o que mais a pessoa quiser.
 
-- [ ] Tipos de elemento com campos próprios, sempre com campo livre (pessoa: os da 6.1; animal:
-      espécie, raça, porte, pelagem, cor, marcas; veículo: marca/modelo, ano, cor, rodas, avarias,
-      placa; objeto: material, cor, tamanho; ambiente: os da 6.1)
-- [ ] Tipo "outro"; o admin pode criar tipos e campos sem mudar código
-- [ ] Personalidade/comportamento opcional para pessoas e animais
-- [ ] Folha de referência conforme o tipo (pessoa: ângulos e expressões; animal: ângulos e poses;
-      veículo: frente, lateral, traseira, interior; ambiente: vários pontos de vista)
-- [ ] Avisar na tela (pt/en/es), ao juntar vários elementos, que o modelo pode misturar
-      características ou perder detalhes (risco aceito; não bloquear)
-- [ ] Vários elementos na mesma cena (pessoa + cachorro no carro em um ambiente), com limite conforme
-      o modelo
-
-
-- [ ] A partir da descrição, gerar um lote de opções (ex.: 4), cada uma com seu `seed`
-- [ ] "Gerar mais", escolher a melhor e pedir ajuste em texto ("barba mais curta"), editando a imagem
-      escolhida em vez de gerar do zero
-- [ ] Ajustar também os campos do cadastro e gerar de novo
-- [ ] Histórico das opções, para voltar a uma anterior
-- [ ] Ao aprovar: gerar a folha de referência (frente, perfil, 3/4, corpo inteiro, expressões), que a
-      pessoa também aprova; essas imagens passam a valer nas cenas
-- [ ] Permitir enviar uma foto/desenho próprio como ponto de partida
-- [ ] Mudar a referência depois cria versão nova; cenas já prontas continuam com a antiga
+- [x] Tipos de elemento com campos próprios, sempre com campo livre
+- [~] Tipo "outro" existe; falta o admin criar tipos e campos sem mudar código
+- [x] Personalidade/comportamento opcional para pessoas e animais
+- [x] Folha de referência conforme o tipo (vistas em `shared/imagegen.py: VIEWS`)
+- [x] Aviso na tela (pt/en/es), ao juntar vários elementos, de que o modelo pode misturar características
+- [x] Vários elementos na mesma cena (até 3 como imagem; os outros entram pela descrição)
+- [x] Lote de até 4 opções, cada uma com seu `seed`
+- [x] Gerar mais, escolher a melhor e pedir ajuste em texto, editando a imagem escolhida
+- [x] Ajustar os campos do cadastro e gerar de novo
+- [x] Histórico das opções, para voltar a uma anterior
+- [x] Folha de referência a partir da imagem aprovada; a pessoa aprova as vistas
+- [x] Enviar foto/desenho próprio (ou um quadro do acervo) como ponto de partida
+- [x] Mudar a referência não altera cenas já prontas
 
 ### 6.3 Pipeline
 
 enredo → roteiro em cenas (LLM, JSON validado) → **aprovação** → imagem-chave de cada cena (com as
 referências) → **aprovação** → animar a imagem → narração/falas (TTS) → montagem (ffmpeg)
 
-- [ ] Gerar em partes de poucos segundos, na fila do worker, com pausa/retomada
+- [~] Gerar em partes de poucos segundos, na fila do worker (feito); falta pausar/retomar (só cancela o que espera)
 - [ ] Prévia em baixa resolução; a final só nas cenas aprovadas (depois upscaling)
-- [ ] Refazer uma cena não refaz as outras
-- [ ] Serviço opcional de geração (perfil do compose, como o `upscaler`), provavelmente com ComfyUI
-      por trás; sem ele a tela mostra o recurso desativado com o motivo
-- [ ] Um modelo pesado na GPU por vez (hoje disputam Whisper, visão, chat e embeddings)
+- [x] Refazer uma cena não refaz as outras
+- [x] Serviço opcional de geração (`imagegen`, ComfyUI); sem ele a tela mostra o recurso desativado com o motivo
+- [~] Um modelo pesado na GPU por vez: vale para a fila do worker, não para o chat/embeddings do Ollama
 - [ ] Vídeo criado pode virar item do acervo, marcado como gerado por IA
 
 ### 6.4 Modelos candidatos (RTX 3060 12GB)
@@ -390,8 +385,8 @@ Ferramentas: **ComfyUI** como motor (API, imagem e vídeo, serviço próprio no 
 alternativa para vídeo em pouca VRAM (tem headless/API; a licença exige avisar que ele é usado);
 SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não entram no VidFind.
 
-- [ ] Catálogo de motores escolhido pelo admin (como no upscaling), com a licença visível
-- [ ] Mostrar a licença do motor na hora de gerar e guardar, em cada arquivo, qual motor foi usado,
+- [~] Catálogo de motores com a licença visível (feito); falta o admin escolher o padrão e desligar motores
+- [x] Mostrar a licença do motor na hora de gerar e guardar, em cada arquivo, qual motor foi usado,
       para a pessoa saber o que pode vender
 
 ### 6.5 Riscos
@@ -400,6 +395,7 @@ SwarmUI/Forge são interfaces e StabilityMatrix é instalador de desktop: não e
   pessoa precisa poder refazer a cena
 - Tempo de geração local pode ser de vários minutos por cena: medir antes de prometer duração
 - Referência de pessoa real (rosto ou voz): exigir consentimento e marcar a saída como gerada por IA
+  (**ainda não há** pedido de consentimento na tela nem marca no vídeo/imagem)
 
 ### 6.6 Fases
 
@@ -420,7 +416,7 @@ Reaproveita elementos, referências, enredo e aprovação; não precisa dos mode
 - [x] Manter resumo do enredo e das fichas entre capítulos, para o texto não se contradizer
 - [~] Modelos de página (ilustrado e romance feitos; falta quadrinhos) e exportação em EPUB, PDF e HTML
 - [~] Audiolivro M4B/MP3 com capítulos feito (2026-12-25, uma voz); falta a voz de cada personagem
-- [ ] Formatos: PDF, EPUB, HTML, audiolivro (M4B/MP3); avaliar DOCX, CBZ (quadrinhos) e EPUB com
+- [~] Formatos: PDF, EPUB, HTML, audiolivro (M4B/MP3) feitos; falta avaliar DOCX, CBZ (quadrinhos) e EPUB com
       narração sincronizada
 - [x] Admin libera a geração de ebooks por perfil de usuário (e quais formatos); formato ou recurso
       indisponível aparece desativado com o motivo
@@ -428,9 +424,9 @@ Reaproveita elementos, referências, enredo e aprovação; não precisa dos mode
 
 ### A decidir
 
-- [ ] Estilo do primeiro alvo: realista ou animação?
+- [x] Estilo do primeiro alvo: realista (decidido em 2026-12-25)
 - [ ] Duração e formato típicos
-- [ ] Fala com sincronia labial ou só narração no começo?
+- [ ] Sincronia labial (hoje só narração, uma voz por vídeo)
 - [ ] Aceita provedor pago como opção?
 - [x] Uso comercial (decidido em 2026-12-25): tudo o que o app gerar pode ser vendido. O catálogo só
       traz modelos cuja licença permite uso comercial; os "não comerciais" (FLUX.2 Klein 9B, FLUX.1 Dev,
@@ -443,9 +439,10 @@ Já existe (seção 4): plano `cut`/`remove_silence`/`vertical`/`burn_subtitles`
 receitas e aprovação. Falta:
 
 - [ ] Edição por conversa: ajustar o plano em várias mensagens ("tira o começo", "encurta a parte 2")
-- [ ] Linha do tempo na tela: reordenar, aparar e trocar partes (serve também à seção 6)
-- [ ] Juntar trechos de vários vídeos do acervo (compilado por tema, a partir da busca)
-- [ ] Transições, título/texto na tela, trilha, narração, marca d'água, vinhetas
+- [~] Linha do tempo na tela: na área Criar dá para reordenar e aparar cenas; falta a linha do tempo
+- [~] Juntar trechos de vários vídeos do acervo: feito à mão, uma cena por trecho; falta montar por tema
+      a partir da busca
+- [~] Transições, trilha e narração (área Criar); falta título/texto na tela, marca d'água e vinhetas
 - [ ] Edição generativa (trocar fundo, remover objeto, estender cena): pesquisar modelo; depende da seção 6
 - [ ] Manter as regras atuais: catálogo fechado de operações, original intocado, aprovação humana
 
@@ -454,14 +451,20 @@ receitas e aprovação. Falta:
 Objetivo: gerar e editar imagens com IA a partir de texto, sem precisar criar um projeto de vídeo.
 Usa o mesmo serviço, catálogo de modelos e licenças da seção 6 (6.2.1, 6.4 e 6.4.1).
 
-- [ ] Tela própria: descrição em texto → lote de opções (cada uma com seu `seed`), "gerar mais" e histórico
-- [ ] Ajustar a imagem escolhida por texto ("fundo mais escuro") em vez de gerar do zero
-- [ ] Partir de imagem própria ou de um quadro de vídeo do acervo
-- [ ] Formato e tamanho (16:9, 9:16, 1:1, 4:5); ampliar com o upscaling
-- [ ] Usos: miniatura do vídeo, ilustração, capa, elementos da seção 6
-- [ ] Roda na fila do worker; guarda prompt, modelo e `seed`; isolado por usuário; marcada como gerada por IA
-- [ ] Sem o serviço de geração, a tela mostra o recurso desativado com o motivo
-- [ ] Explicação na tela, `docs/INSTALL.md` e `scripts/install.sh` atualizados
+- [x] Projeto de imagens (Área criativa > Imagens): descrição → opções, "gerar mais" e histórico
+- [x] Ajustar a imagem escolhida por texto, sem sobrescrever
+- [x] Partir de imagem própria ou de um quadro de vídeo do acervo
+- [x] Proporção e tamanho (1:1, 16:9, 9:16, 4:5, 3:2, 2:3); ampliar 2×–4× com os motores de upscaling
+- [x] Usar como referência de um elemento; baixar em PNG, JPG ou WebP
+- [~] Usos: ilustração, capa e elementos (feitos); falta a miniatura do vídeo
+- [~] Fila, prompt/motor/`seed`, isolamento e marca de IA nos metadados (PNG/JPG); falta a marca no WebP e nos vídeos
+- [x] Sem o serviço de geração, a tela mostra o motivo
+- [~] Explicação na tela e `docs/CREATION.md` (feitos; o instalador já liga `imagegen` e `upscaling`)
+- [ ] Validar na VM: tamanhos grandes (VRAM e tempo) e ampliação com os modelos reais
+- [ ] Imagens no acervo: guardar e indexar imagens (busca por descrição e tags) e poder escolhê-las em
+      elementos e cenas, como já se faz com os vídeos
+
+---
 
 ## 9. Conversão de vídeos
 

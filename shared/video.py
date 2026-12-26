@@ -127,6 +127,30 @@ def last_frame(src: str, out: Path, end: float = 0) -> None:
         raise VideoError("ffmpeg_failed: sem quadro neste instante")
 
 
+def image_size(path: str) -> tuple[int, int]:
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=60)
+    try:
+        width, height = r.stdout.strip().split(",")[:2]
+        return int(width), int(height)
+    except ValueError:
+        raise VideoError("image_invalid")
+
+
+def convert_image(src: str, out: Path, size: tuple[int, int] | None = None) -> None:
+    """Converte (PNG, JPEG ou WebP, pela extensão de `out`) e, se pedido, redimensiona com Lanczos."""
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(src)]
+    if size:
+        cmd += ["-vf", f"scale={size[0]}:{size[1]}:flags=lanczos"]
+    if out.suffix == ".jpg":
+        cmd += ["-q:v", "2"]
+    elif out.suffix == ".webp":
+        cmd += ["-quality", "92"]
+    r = subprocess.run([*cmd, "-frames:v", "1", str(out)], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or not out.is_file():
+        raise VideoError("convert_failed: " + r.stderr[-200:])
+
+
 def cut_clip(src: str, start: float, end: float, out: Path) -> None:
     """Copia o trecho (com o áudio) para um MP4 que toca no navegador. O original não muda."""
     out.parent.mkdir(parents=True, exist_ok=True)

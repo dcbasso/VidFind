@@ -35,6 +35,7 @@
     details.more > summary { cursor: pointer; color: var(--color-accent); padding: 4px 0; }
     .scene.approved { border-color: var(--color-accent); }
     .checks { display: flex; flex-wrap: wrap; gap: 10px; }
+    .checks label { margin: 0; text-transform: none; letter-spacing: normal; font-weight: 400; font-size: 13px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
     .actions .input, .actions .select { width: auto; }
     .actions .grow { flex: 1; min-width: 200px; }
@@ -46,6 +47,8 @@
     .shot img { display: block; width: 100%; height: auto; }
     .shot figcaption { padding: 6px 8px; }
     .shot .actions { margin: 6px 0 0; gap: 4px; }
+    .shot .actions label { max-width: 100%; }
+    .shot .actions .select, .shot .actions .input { max-width: 100%; min-width: 0; }
     .shot-wait { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; color: var(--color-accent); overflow: auto; }
   </style>
 </head>
@@ -66,10 +69,6 @@
     <p class="muted" data-i18n="cr.intro"></p>
     <div id="msg" class="alert hidden" role="status"></div>
     <div id="access"></div>
-    <div class="tabs" id="tabs">
-      <button class="tab-btn active" data-group="projects" data-i18n="cr.projects"></button>
-      <button class="tab-btn" data-group="elements" data-i18n="cr.elements"></button>
-    </div>
     <div id="view"></div>
   </div>
 
@@ -83,7 +82,7 @@
     const SCENE_HINTS = ["scene_type", "shot", "angle", "movement"];
     const LONG = ["notes", "personality", "details", "outfit", "fixed_objects", "damage"];
 
-    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false, step = "idea";
+    let meta = null, group = "projects", items = [], elements = [], open = null, panel = "", busy = false, dirty = false, step = "idea", loaded = false;
 
     function msg(text, bad) {
       const b = $("msg");
@@ -113,24 +112,25 @@
 
     // ── Lista ────────────────────────────────────────────────────────────────
     async function load() {
-      items = (await api("/api/create/" + group))[group];
+      items = group === "images"
+        ? (await api("/api/create/projects?kind=images")).projects
+        : (await api("/api/create/" + group))[group];
       elements = group === "elements" ? items : (await api("/api/create/elements")).elements;
-      open = null; dirty = false; panel = "";
+      open = null; dirty = false; panel = ""; loaded = true;
       render();
     }
 
     function render() {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
-      if (open) return group === "elements" ? renderElement() : renderProject();
+      if (open) return group === "elements" ? renderElement() : group === "images" ? renderGallery() : renderProject();
       const cards = items.map((i) => `
         <button class="card item" data-id="${i.id}">
           <b>${esc(i.name)}</b>
-          <span class="muted">${esc(i.type === "element" ? t("cr.kind." + i.kind) : t("cr.output." + i.data.output) + " · " + t("cr.sceneCount", { n: i.data.scenes.length }))}
+          <span class="muted">${esc(i.type === "element" ? t("cr.kind." + i.kind) : i.kind === "images" ? new Date(i.updated_at).toLocaleDateString(VFI18N.locale()) : t("cr.output." + i.data.output) + " · " + t("cr.sceneCount", { n: i.data.scenes.length }))}
           ${i.owner_name ? " · " + esc(i.owner_name) : ""}</span>
         </button>`).join("");
       const kinds = Object.keys(meta.kinds).map((k) => `<option value="${k}">${esc(t("cr.kind." + k))}</option>`).join("");
       $("view").innerHTML = `
-        <p class="muted">${esc(t(group === "elements" ? "cr.elementsHelp" : "cr.projectsHelp"))}</p>
+        <p class="muted">${esc(t({ elements: "cr.elementsHelp", images: "cr.imagesHelp", projects: "cr.projectsHelp" }[group]))}</p>
         <div class="actions">
           ${group === "elements" ? `<select class="select" id="new-kind">${kinds}</select>` : ""}
           <button class="btn btn-primary" id="new">${esc(t(group === "elements" ? "cr.newElement" : "cr.newProject"))}</button>
@@ -138,6 +138,10 @@
         ${cards ? `<div class="list">${cards}</div>` : `<p class="muted">${esc(t("cr.empty"))}</p>`}`;
       $("new").onclick = () => {
         if (group === "projects") return renderQuick();
+        if (group === "images") {       // projeto de imagens nasce só com o nome
+          open = { id: null, type: "project", kind: "images", name: "", data: {}, access: "owner" };
+          return render();
+        }
         open = group === "elements"
           ? { id: null, type: "element", kind: $("new-kind").value, name: "", data: {}, access: "owner" }
           : null;
@@ -152,20 +156,18 @@
       const lang = { pt: "pt-BR", en: "en", es: "es" }[VFI18N.lang] || "pt-BR";
       $("view").innerHTML = `<div class="editor"><div class="actions"><button class="btn btn-sm" id="back">${esc(t("cr.back"))}</button></div>
         <div class="card"><div class="section-title">${esc(t("cr.newProject"))}</div>
+          <div class="field"><label for="q-name">${esc(t("common.name"))} *</label><input class="input" id="q-name" maxlength="120" required></div>
           <div class="field"><label for="q-plot">${esc(t("cr.quick.idea"))}</label>
             <textarea class="input" id="q-plot" maxlength="12000" placeholder="${esc(t("cr.quick.ideaPh"))}"></textarea></div>
-          <div class="grid-2">
-            <div class="field"><label for="q-output">${esc(t("cr.outputLabel"))}</label><select class="select" id="q-output">
-              ${meta.outputs.map((v) => `<option value="${v}">${esc(t("cr.output." + v))}</option>`).join("")}</select></div>
-            <div class="field"><label for="q-name">${esc(t("cr.quick.name"))}</label><input class="input" id="q-name" maxlength="120"></div>
-          </div>
+          <div class="field"><label for="q-output">${esc(t("cr.outputLabel"))}</label><select class="select" id="q-output">
+            ${meta.outputs.map((v) => `<option value="${v}">${esc(t("cr.output." + v))}</option>`).join("")}</select></div>
           ${meta.models.length ? `<p><label><input type="checkbox" id="q-ai" checked> ${esc(t("cr.quick.ai"))}</label></p>` : ""}
           <div class="actions"><button class="btn btn-primary" id="q-create">${esc(t("cr.quick.create"))}</button></div>
           <p class="muted">${esc(t("cr.quick.help"))}</p></div></div>`;
       $("back").onclick = () => run(load);
       $("q-create").onclick = () => run(async () => {
-        const plot = $("q-plot").value.trim(), name = $("q-name").value.trim() || plot.split("\n")[0].slice(0, 60).trim();
-        if (!name) throw new Error(t("cr.quick.needIdea"));
+        const plot = $("q-plot").value.trim(), name = $("q-name").value.trim();
+        if (!name) { $("q-name").focus(); throw new Error(t("cr.err.name_required")); }
         const output = $("q-output").value, ai = $("q-ai") && $("q-ai").checked && plot;
         const data = { plot, output, language: lang, style: "", tone: "", format: "16:9", duration: 0, element_ids: [], scenes: [], book: VFBook.blank() };
         open = { id: null, type: "project", name, access: "owner", data, elements: [] };
@@ -194,7 +196,8 @@
           <button class="btn btn-sm btn-danger" id="del">${esc(t("cr.delete"))}</button>` : ""}
         ${extra || ""}</div>${note}<div id="panel">${panel}</div>`;
     }
-    const url = (suffix = "") => `/api/create/${group}/${open.id}${suffix}`;
+    const apiGroup = () => (group === "images" ? "projects" : group);
+    const url = (suffix = "") => `/api/create/${apiGroup()}/${open.id}${suffix}`;
 
     function bindHeader() {
       $("back").onclick = () => { if (!dirty || confirm(t("cr.confirmLeave"))) run(load); };
@@ -238,6 +241,11 @@
     function collect() {
       if (!open || !$("f-name")) return;
       open.name = $("f-name").value;
+      if (open.kind === "images") {
+        open.data.plot = $("f-plot").value;
+        open.data.element_ids = [...$("view").querySelectorAll(".el:checked")].map((c) => Number(c.value));
+        return;
+      }
       if (open.type === "element") {
         $("view").querySelectorAll("[data-f]").forEach((el) => { if (el.dataset.f !== "name") open.data[el.dataset.f] = el.value; });
         return;
@@ -267,8 +275,8 @@
       collect();
       const body = { name: open.name, data: open.data };
       if (open.id) body.version = open.version;
-      else if (open.type === "element") body.kind = open.kind;
-      open = (await api(open.id ? url() : "/api/create/" + group, open.id ? "PATCH" : "POST", body)).item;
+      else if (open.type === "element" || open.kind === "images") body.kind = open.kind;
+      open = (await api(open.id ? url() : "/api/create/" + apiGroup(), open.id ? "PATCH" : "POST", body)).item;
       dirty = false; panel = "";
       render();
     }
@@ -288,10 +296,62 @@
         ${field("name", t("common.name"), open.name)}
         ${meta.kinds[open.kind].map((k) => field(k, t("cr.f." + k), open.data[k] || "", LONG.includes(k))).join("")}
         </div>
-        ${open.id ? `<div class="card" style="margin-top:12px" data-images="element"></div>` : `<p class="muted">${esc(t("cr.img.saveFirst"))}</p>`}
+        ${open.id ? `<div class="card" style="margin-top:12px" data-images="element"></div>
+        <div class="card" style="margin-top:12px"><div class="section-title">${esc(t("cr.used.title"))}</div><div id="used"></div></div>`
+          : `<p class="muted">${esc(t("cr.img.saveFirst"))}</p>`}
         </div>`;
       bindHeader();
+      if (open.id) { VFImg.mount(); showUsage(); }
+    }
+
+    // quais projetos usam o elemento aberto
+    async function showUsage() {
+      const id = open.id;
+      let used;
+      try { used = await api(`/api/create/elements/${id}/usage`); } catch (e) { return msg(e.message, true); }
+      if (!open || open.id !== id || !$("used")) return;
+      const rows = used.projects.map((p) => `<div class="actions"><span class="grow">${esc(p.name)} <span class="muted">${esc(t(p.kind === "images" ? "cr.images" : "cr.videos"))}</span></span>
+        <button class="btn btn-sm goto" data-id="${p.id}" data-group="${p.kind === "images" ? "images" : "projects"}">${esc(t("cr.used.open"))}</button></div>`).join("");
+      const hidden = used.hidden ? `<p class="muted">${esc(t("cr.used.hidden", { n: used.hidden }))}</p>` : "";
+      $("used").innerHTML = rows + hidden || `<p class="muted">${esc(t("cr.used.none"))}</p>`;
+      $("used").querySelectorAll(".goto").forEach((b) => b.onclick = () => run(async () => {
+        if (dirty && !confirm(t("cr.confirmLeave"))) return;
+        group = b.dataset.group;
+        window.parent.postMessage({ vfCreateGroup: group }, location.origin);    // o submenu acompanha
+        await load();
+        open = items.find((i) => i.id === Number(b.dataset.id)) || null;
+        step = "idea";
+        render();
+      }));
+    }
+
+    // ── Projeto de imagens ───────────────────────────────────────────────────
+    function renderGallery() {
+      $("view").innerHTML = `<div class="editor">${header()}
+        <div class="card">${field("name", t("common.name"), open.name)}
+          ${field("plot", t("cr.gallery.notes"), open.data.plot || "", true)}
+          ${galleryElements()}</div>
+        ${open.id ? `<div class="card" style="margin-top:12px" data-images="gallery"></div>` : `<p class="muted">${esc(t("cr.gallery.saveFirst"))}</p>`}
+        </div>`;
+      bindHeader();
+      // no máximo 3 referências por imagem
+      $("view").querySelectorAll(".el").forEach((c) => c.onchange = () => {
+        if ($("view").querySelectorAll(".el:checked").length > 3) c.checked = false;
+      });
       if (open.id) VFImg.mount();
+    }
+
+    // só entra na imagem quem tem referência aprovada (quem já estava marcado pode ser desmarcado)
+    function galleryElements() {
+      const picked = open.data.element_ids || [];
+      const list = choices().map((e) => {
+        const on = picked.includes(e.id), off = !canEdit() || (!e.reference && !on);
+        return `<label><input type="checkbox" class="el" data-f="x" value="${e.id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}> ${esc(e.name)}
+          <span class="muted">${esc(t("cr.kind." + e.kind) + (e.reference ? "" : " · " + t("cr.gallery.noReference")))}</span></label>`;
+      }).join("");
+      return `<div class="field"><label>${esc(t("cr.gallery.elements"))}</label>
+        ${list ? `<div class="checks">${list}</div>` : ""}
+        <p class="muted">${esc(t(list ? "cr.gallery.elementsHelp" : "cr.gallery.noElements"))}</p></div>`;
     }
 
     // ── Projeto ──────────────────────────────────────────────────────────────
@@ -357,7 +417,7 @@
       if (!steps.some(([k]) => k === step)) step = "idea";
       const pane = (key, html) => `<div class="pane ${step === key ? "" : "hidden"}" data-pane="${key}">${html}</div>`;
       const idea = `<div class="card">
-          ${field("name", t("common.name"), open.name)}
+          ${field("name", t("common.name") + " *", open.name)}
           ${field("plot", t("cr.plot"), d.plot, true)}
           ${select("output", t("cr.outputLabel"), meta.outputs, d.output, "cr.output.")}
           <details class="more"><summary>${esc(t("cr.more"))}</summary><div class="grid-2">
@@ -458,7 +518,6 @@
       if (!meta) return;
       // a liberação fica no painel Admin; aqui só o caminho até lá
       $("access").innerHTML = meta.is_admin ? `<p class="muted"><a href="/admin#settings" target="_top">${esc(t("cr.settingsLink"))}</a></p>` : "";
-      $("tabs").classList.toggle("hidden", !meta.enabled);
       if (!meta.enabled) $("view").innerHTML = `<div class="card"><p>${esc(t("cr.disabled"))}</p></div>`;
     }
 
@@ -483,12 +542,14 @@
       });
     }
 
-    $("tabs").onclick = (e) => {
-      const b = e.target.closest(".tab-btn");
-      if (!b || (dirty && !confirm(t("cr.confirmLeave")))) return;
-      group = b.dataset.group;
-      run(load);
-    };
+    function setGroup(next) {
+      if (busy && loaded) return false;    // no meio de uma gravação; na primeira carga o load() já usa o grupo novo
+      if (dirty && !confirm(t("cr.confirmLeave"))) return false;
+      group = next;
+      if (meta && meta.enabled) run(load);
+      return true;
+    }
+    window.VFCreate = { setGroup };     // o submenu da tela principal troca de grupo por aqui
     window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
     VFI18N.init();
     VFI18N.onChange(renderStatic);

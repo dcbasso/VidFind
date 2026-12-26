@@ -6,18 +6,22 @@ A geração é assíncrona: aqui só se enfileira; o worker do indexer chama o s
 Ver a imagem exige ver o item; gerar, aprovar e apagar exigem poder editá-lo.
 """
 
+import io
 import json
 import os
 import random
 import re
 import shutil
+import tempfile
 import time
+from pathlib import Path
 
 from flask import Blueprint, jsonify, request, send_file
 
-from shared import creation, ebook, imagegen, video
+from shared import creation, ebook, imagegen, upscaling, video
 from shared.db import (
     add_create_image,
+    add_create_item,
     approve_create_image,
     approved_reference,
     count_pending_images,
@@ -30,15 +34,18 @@ from shared.db import (
     get_video_by_id,
     get_video_by_path,
     list_create_images,
+    set_create_image_size,
     update_create_item,
     utc_now,
 )
 from auth import load_current_user
 from create_routes import BASE, TYPES, creator_required
+from upscale_routes import server_state
 
 bp = Blueprint("create_images", __name__)
 
 MAX_PENDING = 24        # por usuário: ninguém enche a fila da placa sozinho
+IMAGE_FORMATS = ("png", "jpg", "webp")
 _cache: tuple[float, str, list] = (0.0, "", [])
 
 
@@ -113,6 +120,11 @@ def _editable(group: str, iid: int):
     return item, None
 
 
+def _is_gallery(item: dict) -> bool:
+    """Projeto de imagens (os outros projetos são de vídeo/ebook)."""
+    return item["type"] == "project" and item["kind"] == creation.GALLERY
+
+
 def _source(item: dict, source_id) -> dict | None:
     """Imagem do próprio item usada como base de um ajuste."""
     img = get_create_image(source_id) if isinstance(source_id, int) else None
@@ -128,6 +140,8 @@ def _plan(item: dict, b: dict) -> list[dict]:
     """Monta o que entra na fila (sem engine nem seed). Levanta ImageError."""
     target = b.get("target")
     instruction = str(b.get("instruction") or "").strip()[:creation.MAX_FIELD]
+    if (target == "image") != _is_gallery(item):
+        raise imagegen.ImageError("target_invalid")
     source = None
     if b.get("source_id") is not None:
         source = _source(item, b["source_id"])
@@ -139,6 +153,34 @@ def _plan(item: dict, b: dict) -> list[dict]:
         count = min(imagegen.MAX_BATCH, max(1, int(b.get("count") or 1)))
     except (TypeError, ValueError):
         raise imagegen.ImageError("count_invalid")
+
+    if target == "image":
+        if source:
+            width, height = imagegen.fit_area(source["width"], source["height"],
+                                              min(source["width"] * source["height"], imagegen.AREAS["large"]))
+            prompt, refs = _adjust_prompt(instruction), [source["id"]]
+        else:
+            if not instruction:
+                raise imagegen.ImageError("instruction_required")
+            width, height = imagegen.dimensions(str(b.get("ratio") or "1:1"), str(b.get("size") or "medium"))
+            prompt, refs = instruction, []
+            elements = get_create_elements_by_ids(item["data"].get("element_ids", []))
+            if elements:
+                used, others = [], []
+                for element in elements:
+                    ref = approved_reference(element["id"])
+                    if ref:
+                        used.append(element)
+                        refs.append(ref["id"])
+                    else:
+                        others.append(element)
+                if len(refs) > imagegen.MAX_REFERENCES:
+                    raise imagegen.ImageError("too_many_references")
+                prompt = imagegen.gallery_prompt(instruction, used, others, creation.KINDS)
+        # `view` separa quem partiu de elementos de quem é ajuste de outra imagem (as duas têm `refs`)
+        view = {"view": "elements"} if refs and not source else {}
+        return [{"target": target, "prompt": prompt, "refs": refs, "instruction": instruction,
+                 "width": width, "height": height, **view}] * count
 
     if target == "candidate":
         if item["type"] != "element":
@@ -373,7 +415,7 @@ def images_upload(group: str, iid: int):
     item, err = _editable(group, iid)
     if err:
         return err
-    if item["type"] != "element":
+    if item["type"] != "element" and not _is_gallery(item):
         return _err("target_invalid")
     f = request.files.get("file")
     data = f.read(imagegen.MAX_UPLOAD + 1) if f else b""
@@ -384,10 +426,12 @@ def images_upload(group: str, iid: int):
     ext = imagegen.image_kind(data[:16])
     if not ext:
         return _err("file_invalid")
-    img = add_create_image(iid, me["id"], "candidate", engine="upload", status="running")
+    img = add_create_image(iid, me["id"], "image" if _is_gallery(item) else "candidate", engine="upload",
+                           status="running")
     out = imagegen.folder(iid)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{img['id']}.{ext}").write_bytes(data)
+    _measure(img["id"], out / f"{img['id']}.{ext}")
     finish_create_image(img["id"], file=f"{img['id']}.{ext}")
     return jsonify({"images": [_view(get_create_image(img["id"]))]}), 201
 
@@ -403,8 +447,8 @@ def images_from_video(group: str, iid: int):
         return err
     b = request.get_json(silent=True) or {}
     target, scene_id = b.get("target"), ""
-    if item["type"] == "element":
-        if target != "candidate":
+    if item["type"] == "element" or _is_gallery(item):
+        if target != ("image" if _is_gallery(item) else "candidate"):
             return _err("target_invalid")
     else:
         if target not in ("scene", "clip"):
@@ -445,8 +489,17 @@ def images_from_video(group: str, iid: int):
     except (video.VideoError, OSError):
         finish_create_image(img["id"], error="frame_failed")
         return _err("frame_failed", 422)
+    _measure(img["id"], imagegen.folder(iid) / name)
     finish_create_image(img["id"], file=name)
     return jsonify({"images": [_view(get_create_image(img["id"]))]}), 201
+
+
+def _measure(image_id: int, path) -> None:
+    """Guarda o tamanho real do que veio de fora (foto enviada ou quadro do acervo)."""
+    try:
+        set_create_image_size(image_id, *video.image_size(str(path)))
+    except video.VideoError:
+        pass
 
 
 def _image(image_id: int, write: bool):
@@ -475,8 +528,133 @@ def images_file(image_id: int):
         item = get_create_item(img["item_id"], load_current_user()["id"], img["item_type"])
         title = re.sub(r"[^\w -]+", "", item["name"]).strip()
         name = (title or f"vidfind-{image_id}") + path.suffix
+        wanted = request.args.get("format") or path.suffix[1:]
+        if path.suffix[1:] in IMAGE_FORMATS:
+            if wanted not in IMAGE_FORMATS:
+                return _err("format_invalid")
+            return _download_image(img, path, wanted, f"{title or f'vidfind-{image_id}'}.{wanted}")
     return send_file(path, max_age=3600, conditional=True, mimetype="audio/mp4" if path.suffix == ".m4b" else None,
                      as_attachment=download, download_name=name)
+
+
+def _made_with_ai(img: dict) -> bool:
+    if img["engine"] in imagegen.ENGINES:
+        return True
+    if img["view"] == "upscale" and img["engine"] != upscaling.FALLBACK:
+        return True
+    base = get_create_image(img["refs"][0]) if img["view"] == "upscale" and img["refs"] else None
+    return bool(base) and _made_with_ai(base)
+
+
+def _download_image(img: dict, path, wanted: str, name: str):
+    with tempfile.TemporaryDirectory() as tmp:
+        out = path
+        if wanted != path.suffix[1:]:
+            out = Path(tmp) / f"out.{wanted}"
+            try:
+                video.convert_image(str(path), out)
+            except (video.VideoError, OSError):
+                return _err("convert_failed", 422)
+        data = out.read_bytes()
+    if _made_with_ai(img):
+        data = imagegen.mark_ai(data)
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=name)
+
+
+# ── Ampliar ──────────────────────────────────────────────────────────────────
+
+def _upscalers() -> tuple[dict, list[dict]]:
+    """(estado do servidor, motores que ampliam imagem, cada um com o seu status)."""
+    st = server_state()
+    out = []
+    for e in upscaling.catalog(st["hardware"], st["disabled"], st["service"]):
+        if e["id"] not in upscaling.IMAGE_ENGINES:
+            continue
+        if e["status"] == "ready" and upscaling.ENGINES[e["id"]].get("service") and not st["service_images"]:
+            e = {**e, "status": "outdated"}       # serviço antigo: só amplia vídeo
+        out.append(e)
+    return st, out
+
+
+@bp.get("/api/create/images/upscalers")
+@creator_required("read")
+def upscalers():
+    return jsonify({"engines": _upscalers()[1], "factors": upscaling.IMAGE_FACTORS})
+
+
+@bp.post("/api/create/images/<int:image_id>/upscale")
+@creator_required("write")
+def images_upscale(image_id: int):
+    """Amplia uma imagem do projeto. Refazer parte sempre do original, não da ampliação anterior."""
+    me = load_current_user()
+    img, err = _image(image_id, True)
+    if err:
+        return err
+    if img["target"] != "image" or img["status"] != "done":
+        return _err("not_ready", 409)
+    base = img
+    if img["view"] == "upscale" and img["refs"]:
+        original = get_create_image(img["refs"][0])
+        if original and original["status"] == "done":
+            base = original
+    b = request.get_json(silent=True) or {}
+    content = b.get("content") or "real"
+    if content not in upscaling.CONTENTS:
+        return _err("content_invalid")
+    factor = b.get("factor") or 2
+    if factor not in upscaling.IMAGE_FACTORS:
+        return _err("factor_invalid")
+    st, engines_ = _upscalers()
+    ready = {e["id"] for e in engines_ if e["status"] == "ready"}
+    choice = b.get("engine") or upscaling.AUTO
+    if choice == upscaling.AUTO:
+        choice = upscaling.resolve(None, st["default"], content, st["hardware"], st["disabled"], st["service"])
+        if choice not in ready:
+            choice = upscaling.FALLBACK
+    if choice not in ready:
+        return _err("engine_unavailable", 409)
+    width, height = base["width"] * factor, base["height"] * factor
+    if max(width, height) > upscaling.IMAGE_MAX_SIDE:
+        return _err("upscale_too_large")
+    if count_pending_images(me["id"]) >= MAX_PENDING:
+        return _err("too_many_pending", 429)
+    made = add_create_image(img["item_id"], me["id"], "image", view="upscale", engine=choice, refs=[base["id"]],
+                            width=width, height=height, **_inherited([base["id"]]))
+    return jsonify({"images": [_view(made)]}), 202
+
+
+# ── Usar em um elemento ──────────────────────────────────────────────────────
+
+@bp.post("/api/create/images/<int:image_id>/use")
+@creator_required("write")
+def images_use(image_id: int):
+    """A imagem vira a referência aprovada de um elemento (`element_id`, ou `name` + `kind` para criar)."""
+    me = load_current_user()
+    img, err = _image(image_id, False)
+    if err:
+        return err
+    src = imagegen.folder(img["item_id"]) / img["file"]
+    if img["status"] != "done" or src.suffix[1:] not in IMAGE_FORMATS or not src.is_file():
+        return _err("not_ready", 409)
+    b = request.get_json(silent=True) or {}
+    if b.get("element_id") is not None:
+        element = get_create_item(b["element_id"], me["id"], "element") if isinstance(b["element_id"], int) else None
+        if not element:
+            return _err("element_not_found", 404)
+        if element["access"] not in ("owner", "edit"):
+            return _err("forbidden", 403)
+    else:
+        element = add_create_item(me["id"], "element", creation.clean_kind(b.get("kind")),
+                                  creation.clean_name(b.get("name")), {})
+    copy = add_create_image(element["id"], me["id"], "candidate", engine="upload", status="running",
+                            width=img["width"], height=img["height"], **_inherited([image_id]))
+    out = imagegen.folder(element["id"])
+    out.mkdir(parents=True, exist_ok=True)
+    name = f"{copy['id']}{src.suffix}"
+    shutil.copyfile(src, out / name)
+    finish_create_image(copy["id"], file=name)
+    approve_create_image(copy["id"], True)
+    return jsonify({"element": {"id": element["id"], "name": element["name"]}}), 201
 
 
 @bp.post("/api/create/images/<int:image_id>/approve")

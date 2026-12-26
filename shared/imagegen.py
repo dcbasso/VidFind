@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import time
+import zlib
 from pathlib import Path
 
 import requests
@@ -22,6 +23,10 @@ MAX_UPLOAD = 12 * 1024 * 1024
 TIMEOUT = 900
 
 SIZES = {"1:1": (1024, 1024), "16:9": (1344, 768), "9:16": (768, 1344)}
+# projeto de imagens: proporção e tamanho (área em pixels) escolhidos pela pessoa
+RATIOS = {"1:1": (1, 1), "16:9": (16, 9), "9:16": (9, 16), "4:5": (4, 5), "3:2": (3, 2), "2:3": (2, 3)}
+AREAS = {"small": 768 * 768, "medium": 1024 * 1024, "large": 1440 * 1440}
+AI_MARK = "Generated with AI (VidFind)"
 CLIP_SIZES = {"1:1": (640, 640), "16:9": (832, 480), "9:16": (480, 832)}
 CLIP_ENGINE = "wan22_5b"
 CLIP_FPS = 24
@@ -74,6 +79,33 @@ class ImageError(RuntimeError):
 
 def url() -> str:
     return (os.environ.get("IMAGEGEN_URL") or "").rstrip("/")
+
+
+def dimensions(ratio: str, size: str) -> tuple[int, int]:
+    """Largura e altura (múltiplos de 16) para a proporção e o tamanho pedidos."""
+    if ratio not in RATIOS:
+        raise ImageError("ratio_invalid")
+    if size not in AREAS:
+        raise ImageError("size_invalid")
+    rw, rh = RATIOS[ratio]
+    return fit_area(rw, rh, AREAS[size])
+
+
+def fit_area(width: int, height: int, area: int) -> tuple[int, int]:
+    scale = (area / (width * height)) ** 0.5
+    return max(16, round(width * scale / 16) * 16), max(16, round(height * scale / 16) * 16)
+
+
+def mark_ai(data: bytes) -> bytes:
+    """Grava nos metadados que a imagem foi feita com IA (PNG: tEXt; JPEG: COM). Outros formatos não mudam."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        body = b"tEXt" + b"Comment\x00" + AI_MARK.encode()
+        chunk = (len(body) - 4).to_bytes(4, "big") + body + zlib.crc32(body).to_bytes(4, "big")
+        return data[:33] + chunk + data[33:]          # logo depois do IHDR
+    if data.startswith(b"\xff\xd8"):
+        text = AI_MARK.encode()
+        return data[:2] + b"\xff\xfe" + (len(text) + 2).to_bytes(2, "big") + text + data[2:]
+    return data
 
 
 def folder(item_id: int) -> Path:
@@ -135,6 +167,14 @@ def element_prompt(element: dict, kinds: dict) -> str:
 def view_prompt(element: dict, view: str) -> str:
     return (f"The same {element['kind']} as in the reference image, identical features and colors. "
             f"{VIEWS[element['kind']][view]}. Realistic photograph, plain background unless it is a place, no text.")
+
+
+def gallery_prompt(instruction: str, references: list[dict], others: list[dict], kinds: dict) -> str:
+    """Imagem solta com elementos: `references` na ordem das imagens enviadas; `others` só pela ficha."""
+    parts = [f"Image {i} is {e['name']} ({e['kind']}; {traits(e, kinds)}); keep it identical."
+             for i, e in enumerate(references, 1)]
+    parts += [f"Also in the image: {e['name']} ({e['kind']}; {traits(e, kinds)})." for e in others]
+    return " ".join(parts + [instruction])
 
 
 def scene_prompt(project: dict, scene: dict, references: list[dict], others: list[dict], kinds: dict) -> str:

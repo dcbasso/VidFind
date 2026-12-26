@@ -1449,7 +1449,7 @@ def jobs_collection():
     if request.method == "GET":
         status = request.args.get("status", "").strip() or None
         limit = int(request.args.get("limit", 100))
-        keys = ("id", "item_id", "item_type", "item_name", "target", "engine", "error", "created_at",
+        keys = ("id", "item_id", "item_type", "item_name", "target", "view", "engine", "error", "created_at",
                 "started_at", "finished_at", "prompt_tokens", "completion_tokens")
         creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
                      for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]

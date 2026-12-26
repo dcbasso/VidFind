@@ -3,6 +3,9 @@
 (function () {
   "use strict";
   const POLL_MS = 3000;
+  const RATIOS = ["1:1", "16:9", "9:16", "4:5", "3:2", "2:3"], SIZES = ["small", "medium", "large"];
+  let draft = {};      // o que foi digitado no formulário do projeto de imagens sobrevive ao redesenho
+  let upscaleFor = null, useFor = null, upscalers = { engines: [], factors: [2] };
   let engines = [], images = [], videoOptions = { voices: {}, narration: false }, music = null, indexing = false, timer = null, signature = "", itemId = null;
 
   // Imagem ampliada num diálogo modal. Dentro da tela principal o quadro tem a altura do conteúdo,
@@ -72,10 +75,12 @@
     clearTimeout(timer);
     signature = "";
     if (!open) return;
-    if (itemId !== open.id) { images = []; itemId = open.id; }
+    if (itemId !== open.id) { images = []; itemId = open.id; upscaleFor = useFor = null; draft = {}; }
     try {
       engines = (await api("/api/create/images/engines")).engines;
-      if (open.type === "project") {
+      if (open.kind === "images") {
+        upscalers = await api("/api/create/images/upscalers");
+      } else if (open.type === "project") {
         videoOptions = await api("/api/create/video/options");
         music = (await api(`/api/create/projects/${open.id}/music`)).music;
       }
@@ -136,6 +141,77 @@
           ${done && edit && !movie && !audio ? `<button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>` : ""}
           ${edit && img.status !== "running" ? `<button class="btn btn-sm btn-danger" data-act="delete">${esc(t("cr.remove"))}</button>` : ""}
         </div></figcaption></figure>`;
+  }
+
+  // ── Projeto de imagens ─────────────────────────────────────────────────────
+  const option = (value, label, current, off) =>
+    `<option value="${esc(value)}" ${value === current ? "selected" : ""} ${off ? "disabled" : ""}>${esc(label)}</option>`;
+
+  function upscaleForm() {
+    const list = [option("auto", t("cr.up.auto"), "auto")].concat(upscalers.engines.map((e) => {
+      const off = e.status !== "ready";
+      return option(e.id, t("cr.up.engine." + e.id) + (off ? " · " + t("cr.up.status." + e.status) : ""), "auto", off);
+    }));
+    return `<div class="actions">
+      <label>${esc(t("cr.up.factor"))} <select class="select up-factor">${upscalers.factors.map((f) => option(String(f), f + "×", "2")).join("")}</select></label>
+      <label>${esc(t("cr.up.content"))} <select class="select up-content">${["real", "drawing"].map((c) => option(c, t("cr.up." + c), "real")).join("")}</select></label>
+      <label>${esc(t("cr.up.method"))} <select class="select up-engine">${list.join("")}</select></label>
+      <button class="btn btn-primary btn-sm" data-act="upscale-run">${esc(t("cr.up.run"))}</button></div>
+      <p class="muted">${esc(t("cr.up.help"))}</p>`;
+  }
+
+  function useForm() {
+    return `<div class="actions">
+      <select class="select use-element" aria-label="${esc(t("cr.use.element"))}">${option("", t("cr.use.new"), "")}
+        ${elements.filter((e) => e.access !== "use").map((e) => option(String(e.id), e.name, "")).join("")}</select>
+      <input class="input use-name" maxlength="120" placeholder="${esc(t("cr.flow.elementPh"))}">
+      <select class="select use-kind">${Object.keys(meta.kinds).map((k) => option(k, t("cr.kind." + k), "person")).join("")}</select>
+      <button class="btn btn-primary btn-sm" data-act="use-run">${esc(t("cr.use.run"))}</button></div>
+      <p class="muted">${esc(t("cr.use.help"))}</p>`;
+  }
+
+  function galleryCard(img) {
+    const done = img.status === "done", edit = canEdit();
+    const file = `/api/create/images/${img.id}/file`;
+    const parent = img.view === "elements" ? t("cr.gallery.withElements") : img.refs[0] ? t(img.view === "upscale" ? "cr.gallery.upscaled" : "cr.gallery.adjusted", { n: img.refs[0] }) : "";
+    const facts = [`#${img.id}`, `${img.width}×${img.height}`, parent,
+      img.view === "upscale" ? t("cr.up.engine." + img.engine) : ""].filter(Boolean).join(" · ");
+    return `<figure class="shot ${img.approved ? "approved" : ""}" data-id="${img.id}">
+      ${done ? `<a class="zoom" href="${file}" target="_blank" rel="noopener"><img src="${file}" loading="lazy" alt="${esc(img.instruction || t("cr.img.alt"))}"></a>`
+        : `<div class="shot-wait">${esc(status(img))}</div>`}
+      <figcaption><div class="muted">${esc(facts)}</div>${img.instruction ? `<span>${esc(img.instruction)}</span>` : ""}
+        ${img.source ? origin(img.source) : ""}${timing(img)}
+        <div class="actions">
+          ${done && edit ? `<button class="btn btn-sm ${img.approved ? "btn-primary" : ""}" data-act="approve">${esc(t(img.approved ? "cr.gallery.favorite" : "cr.gallery.markFavorite"))}</button>
+            <button class="btn btn-sm" data-act="adjust">${esc(t("cr.img.adjust"))}</button>
+            <button class="btn btn-sm" data-act="upscale" aria-expanded="${upscaleFor === img.id}">${esc(t("cr.up.button"))}</button>
+            <button class="btn btn-sm" data-act="use" aria-expanded="${useFor === img.id}">${esc(t("cr.use.button"))}</button>` : ""}
+          ${done ? ["png", "jpg", "webp"].map((f) => `<a class="btn btn-sm" href="${file}?download=1&format=${f}">↓ ${f.toUpperCase()}</a>`).join("") : ""}
+          ${edit && img.status !== "running" ? `<button class="btn btn-sm btn-danger" data-act="delete">${esc(t("cr.remove"))}</button>` : ""}
+        </div>
+        ${upscaleFor === img.id ? upscaleForm() : ""}${useFor === img.id ? useForm() : ""}
+      </figcaption></figure>`;
+  }
+
+  function galleryHtml() {
+    let form = "";
+    if (canEdit()) {
+      const ready = engines.filter((e) => !e.video);
+      const upload = `<label class="btn btn-sm">${esc(t("cr.img.upload"))}<input type="file" class="img-file" accept="image/png,image/jpeg,image/webp" hidden></label>`;
+      form = engine() ? `<div class="field"><label for="i-prompt">${esc(t("cr.gallery.prompt"))}</label>
+          <textarea class="input" id="i-prompt" maxlength="2000" placeholder="${esc(t("cr.gallery.promptPh"))}" style="width:100%;min-height:72px"></textarea></div>
+        <div class="actions">
+          <label>${esc(t("cr.gallery.ratio"))} <select class="select" id="i-ratio">${RATIOS.map((r) => option(r, r, "1:1")).join("")}</select></label>
+          <label>${esc(t("cr.gallery.size"))} <select class="select" id="i-size">${SIZES.map((s) => option(s, t("cr.gallery.size." + s), "medium")).join("")}</select></label>
+          <label>${esc(t("cr.img.count"))} <input class="input img-count" id="i-count" type="number" min="1" max="4" value="2" style="width:70px"></label>
+          <select class="select img-engine" aria-label="${esc(t("cr.img.engine"))}">${ready.filter((e) => !e.needs_reference).map((e) => option(e.id, `${e.label} · ${e.license}`, engine(), e.state !== "ready")).join("")}</select>
+          <button class="btn btn-primary" data-act="generate">${esc(t("cr.img.generate"))}</button>${upload}</div>
+        <p class="muted">${esc(t("cr.gallery.sizeHelp"))}</p>`
+        : `${unavailable()}<div class="actions">${upload}</div>`;
+      form += archiveButtons(["frame"]);
+    }
+    return `<div class="section-title">${esc(t("cr.gallery.title"))}</div><p class="muted">${esc(t("cr.gallery.help"))}</p>${form}
+      <div class="shots">${images.map(galleryCard).join("") || `<p class="muted">${esc(t("cr.empty"))}</p>`}</div>`;
   }
 
   // o que falta para gerar neste servidor, na língua da tela
@@ -234,14 +310,14 @@
 
   function draw() {
     const boxes = document.querySelectorAll("[data-images]");
-    const next = JSON.stringify([images, engines, music, indexing, VFI18N.lang, boxes.length]);
+    const next = JSON.stringify([images, engines, music, indexing, VFI18N.lang, boxes.length, upscaleFor, useFor]);
     if (next === signature && [...boxes].every((b) => b.innerHTML)) return;
     signature = next;
     boxes.forEach((box) => {
       const kind = box.dataset.images;
       // as escolhas de voz e legenda sobrevivem ao redesenho
       const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition, #a-voice, #a-format")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
-      const html = kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
+      const html = kind === "gallery" ? galleryHtml() : kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
       if (html === box.vfHtml && box.innerHTML) return;
       box.vfHtml = html;
       // o player que já existe volta para o lugar: aprovar ou dar sequência não recarrega o vídeo
@@ -263,8 +339,13 @@
   }
 
   function bind(box) {
-    const sid = box.dataset.images === "element" ? null : box.dataset.images;
-    const target = sid ? "scene" : "candidate";
+    const gallery = box.dataset.images === "gallery";
+    const sid = gallery || box.dataset.images === "element" ? null : box.dataset.images;
+    const target = gallery ? "image" : sid ? "scene" : "candidate";
+    box.querySelectorAll("#i-prompt, #i-ratio, #i-size, #i-count").forEach((el) => {
+      if (draft[el.id] !== undefined) el.value = draft[el.id];
+      el.addEventListener("input", () => { draft[el.id] = el.value; });
+    });
     const select = box.querySelector(".img-engine");
     if (select) select.onchange = () => localStorage.setItem("vf-img-engine", select.value);
     const file = box.querySelector(".img-file");
@@ -292,6 +373,12 @@
         // o quadro parte do que está salvo: grava a ficha ou o roteiro antes
         if (dirty) await save();
         const count = box.querySelector(".img-count");
+        if (gallery) {
+          const prompt = box.querySelector("#i-prompt").value.trim();
+          if (!prompt) throw new Error(t("cr.img.err.instruction_required"));
+          return post({ target, instruction: prompt, ratio: box.querySelector("#i-ratio").value,
+            size: box.querySelector("#i-size").value, engine: box.querySelector(".img-engine").value, count: Number(count.value) });
+        }
         return post({ target, scene_id: sid, engine: engine(), count: count ? Number(count.value) : 1 });
       }
       if (act === "pick-frame" || act === "pick-clip") {
@@ -299,12 +386,36 @@
         const kind = act.slice(5);
         const url = base() + "/from-video";
         return VFPick.open({ kind, onPick: async (body) => {
-          await api(url, "POST", { ...body, target: sid ? (kind === "clip" ? "clip" : "scene") : "candidate", scene_id: sid });
+          await api(url, "POST", { ...body, target: sid ? (kind === "clip" ? "clip" : "scene") : target, scene_id: sid });
           await refresh();
           schedule();
         } });
       }
       if (act === "sheet") return post({ target: "sheet", engine: engine() });
+      if (act === "upscale") { upscaleFor = upscaleFor === id ? null : id; useFor = null; return draw(); }
+      if (act === "use") { useFor = useFor === id ? null : id; upscaleFor = null; return draw(); }
+      if (act === "upscale-run") {
+        const card_ = button.closest(".shot");
+        await api(`/api/create/images/${id}/upscale`, "POST", { factor: Number(card_.querySelector(".up-factor").value),
+          content: card_.querySelector(".up-content").value, engine: card_.querySelector(".up-engine").value });
+        upscaleFor = null;
+        await refresh();
+        return schedule();
+      }
+      if (act === "use-run") {
+        const card_ = button.closest(".shot");
+        const chosen = card_.querySelector(".use-element").value;
+        const body = chosen ? { element_id: Number(chosen) }
+          : { name: card_.querySelector(".use-name").value.trim(), kind: card_.querySelector(".use-kind").value };
+        const { element } = await api(`/api/create/images/${id}/use`, "POST", body);
+        const known = elements.find((e) => e.id === element.id);
+        if (known) known.reference = true;
+        else elements.push({ id: element.id, name: element.name, kind: body.kind, access: "owner", reference: true });
+        collect(); render();    // o elemento já pode ser marcado neste projeto
+        useFor = null;
+        draw();
+        return msg(t("cr.use.done", { name: element.name }));
+      }
       if (act === "clip") {
         if (dirty) await save();
         // com um quadro só, animar já o aprova
@@ -356,7 +467,7 @@
       if (act === "adjust") {
         const instruction = prompt(t("cr.img.adjustPrompt"));
         if (!instruction || !instruction.trim()) return;
-        return post({ target: img.target, scene_id: sid, view: img.view, engine: engine(), source_id: id, instruction });
+        return post({ target: img.target, scene_id: sid, view: gallery ? "" : img.view, engine: engine(), source_id: id, instruction });
       }
     }));
   }

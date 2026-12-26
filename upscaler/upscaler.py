@@ -9,7 +9,7 @@ Só a rede interna do compose o alcança. Ele só lê e grava dentro de VIDEOS_P
 intermediários que o indexer prepara); cortes, legenda e tamanho final continuam com o indexer.
 
   GET    /health      motores que este serviço executa e a placa que ele enxerga
-  POST   /run         {engine, src, dst, side}  -> {id}
+  POST   /run         {engine, src, dst, side}  -> {id}   (src: vídeo ou imagem parada)
   GET    /run/<id>    {status: running|done|failed|canceled, progress, error}
   DELETE /run/<id>    cancela
 """
@@ -246,6 +246,32 @@ def process(src: str, dst: str, make, side: int, progress, canceled) -> None:
                 p.wait()
 
 
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def process_image(src: str, dst: str, make, side: int) -> None:
+    """Amplia uma imagem parada e grava PNG."""
+    import numpy as np
+
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "csv=p=0", src], capture_output=True, text=True, timeout=60)
+    width, height = (int(v) for v in r.stdout.strip().split(",")[:2])
+    dec = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", src, "-frames:v", "1", "-f", "rawvideo",
+                          "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=300)
+    if len(dec.stdout) < width * height * 3:
+        raise RuntimeError("ffmpeg não leu a imagem")
+    enlarge, out_w, out_h = make(width, height)
+    frame = np.frombuffer(dec.stdout[:width * height * 3], np.uint8).reshape(height, width, 3)
+    vf = []
+    if side and min(out_w, out_h) > side:
+        vf = ["-vf", f"scale=w='if(gte(iw,ih),-2,{side})':h='if(gte(iw,ih),{side},-2)':flags=lanczos"]
+    enc = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                          f"{out_w}x{out_h}", "-i", "-", *vf, "-frames:v", "1", dst],
+                         input=enlarge(frame).tobytes(), capture_output=True, timeout=600)
+    if enc.returncode != 0:
+        raise RuntimeError("ffmpeg falhou ao gravar a imagem")
+
+
 def run_seedvr2(src: str, dst: str, side: int, progress, canceled) -> None:
     """SeedVR2 pela linha de comando do próprio projeto. Ele não leva o áudio: entra depois, copiado."""
     with tempfile.TemporaryDirectory(dir=Path(dst).parent) as tmp:
@@ -298,16 +324,24 @@ def inside_edits(path) -> str | None:
 def work(run_id: str, engine: str, src: str, dst: str, side: int) -> None:
     state = RUNS[run_id]
     report, canceled = lambda p: state.update(progress=p), lambda: state["cancel"]
+    still = Path(src).suffix.lower() in IMAGE_EXTS
+
+    def apply(make):
+        if still:
+            process_image(src, dst, make, side)
+        else:
+            process(src, dst, make, side, report, canceled)
+
     try:
         if engine == "seedvr2":
             run_seedvr2(src, dst, side, report, canceled)
         elif engine == "rtx_vsr":
-            process(src, dst, rtx_model(side), side, report, canceled)
+            apply(rtx_model(side))
         else:
             run, scale, tile = load_model(engine)
             while True:
                 try:
-                    process(src, dst, tiled_model(run, scale, tile), side, report, canceled)
+                    apply(tiled_model(run, scale, tile))
                     break
                 except Exception as exc:
                     if "out of memory" not in str(exc).lower() or tile <= 128:
@@ -350,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._send(200, {"engines": engines(), "hardware": HARDWARE})
+            return self._send(200, {"engines": engines(), "hardware": HARDWARE, "images": True})
         state = self._run()
         if not state:
             return self._send(404, {"error": "not_found"})
@@ -365,7 +399,8 @@ class Handler(BaseHTTPRequestHandler):
             src, dst = inside_edits(d["src"]), inside_edits(d["dst"])
         except (ValueError, KeyError, TypeError):
             return self._send(400, {"error": "bad_request"})
-        if engine not in engines() or not src or not dst or not Path(src).is_file():
+        if engine not in engines() or not src or not dst or not Path(src).is_file() \
+                or (engine == "seedvr2" and Path(src).suffix.lower() in IMAGE_EXTS):
             return self._send(400, {"error": "bad_request"})
         if not _busy.acquire(blocking=False):
             return self._send(409, {"error": "busy"})

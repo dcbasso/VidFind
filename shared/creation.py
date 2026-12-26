@@ -24,6 +24,7 @@ KINDS = {
     "environment": ("place", "era", "time_of_day", "weather", "light", "palette", "fixed_objects", "notes"),
     "other": ("details", "color", "size", "notes"),
 }
+GALLERY = "images"      # `kind` do projeto de imagens
 OUTPUTS = ("video", "ebook", "both")
 FORMATS = ("16:9", "9:16", "1:1")
 LANGUAGES = ("pt-BR", "en", "es")
