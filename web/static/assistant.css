@@ -46,6 +46,8 @@
 .vfa-sources a:hover { color: var(--color-accent); }
 .vfa-snip { color: var(--color-neutral-400); }
 .vfa-lib { display: block; margin-top: 8px; color: var(--color-accent); text-decoration: underline; }
+.vfa-names { margin: 8px 0 0; padding-left: 18px; max-height: 240px; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
+.vfa-names a { color: var(--color-accent); display: inline-block; padding: 2px 0; }
 .vfa-metrics { margin-top: 6px; font-size: 11px; color: var(--color-neutral-400); font-variant-numeric: tabular-nums; white-space: normal; }
 .vfa-debug { margin-top: 6px; font: 11px/1.5 ui-monospace, monospace; white-space: normal; color: var(--color-neutral-400); }
 .vfa-debug summary { cursor: pointer; }

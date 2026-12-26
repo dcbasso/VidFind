@@ -212,3 +212,17 @@ def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
     assert agent._tool_search(ctx, {"query": "Bom dia"}) == '(nenhum trecho contém a frase "Bom dia")' and not ctx.pool
     monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Então, bom dia!")])
     assert "bom dia!" in agent._tool_search(ctx, {"query": "Bom dia"}) and len(ctx.pool) == 1
+
+
+def test_which_question_takes_the_full_list_from_the_library(monkeypatch):
+    """O modelo pequeno omitia itens (12 de 14): a lista vai pronta e a dele sai da resposta."""
+    from shared import agent
+    monkeypatch.setattr(agent, "_catalog", lambda ctx: [
+        {"video_path": f"/{n}.mp4", "video_name": n, "folder": "", "tags": [], "status": "ready", "tech": None}
+        for n in ("a", "b", "c")])
+    ctx = agent.Context("u", "k")
+    ctx.show_names = True
+    assert "não os escreva" in agent._tool_list_videos(ctx, {})
+    assert [v["name"] for v in ctx.listed["videos"]] == ["a", "b", "c"]
+    assert agent.drop_listed_names("São 3 vídeos:\n\n- a\n- b", ctx.listed) == "São 3 vídeos:"
+    assert agent.drop_listed_names("É a.", None) == "É a."

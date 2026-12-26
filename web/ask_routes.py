@@ -129,7 +129,7 @@ def ask():
             else:
                 yield from generate()            # modelo sem suporte a ferramentas: busca simples
             return
-        answer, cited = rag.validate_citations(text, ctx.pool)
+        answer, cited = rag.validate_citations(agent_mod.drop_listed_names(text, ctx.listed), ctx.pool)
         if ctx.listed:
             cited = cited + [ctx.listed]
         add_ai_message(conv["id"], "assistant", answer, model["id"], cited)

@@ -44,8 +44,10 @@
     const list = (sources || []).filter((s) => s.video_path);
     const lib = (sources || []).find((s) => s.type === "library" && s.total);
     const link = lib ? `<a class="vfa-lib" href="/?tab=videos${lib.query ? "&" + esc(lib.query) : ""}">${esc(t("asst.libLink", { n: lib.total }))}</a>` : "";
-    if (!list.length) return link;
-    return link + `<div class="vfa-sources"><b>${esc(t("ask.sources"))}</b>` + list.map((s) =>
+    const names = lib && lib.videos ? `<ul class="vfa-names">` + lib.videos.map((v) =>
+      `<li><a href="/video?path=${encodeURIComponent(v.path)}">${esc(v.name)}</a></li>`).join("") + `</ul>` : "";
+    if (!list.length) return names + link;
+    return names + link + `<div class="vfa-sources"><b>${esc(t("ask.sources"))}</b>` + list.map((s) =>
       `<a href="${videoHref(s)}"><span class="vfa-cite">${s.n}</span> ${esc(s.video_name)} @ ${esc(s.timestamp)} <span class="vfa-snip">— ${esc(s.text.slice(0, 110))}${s.text.length > 110 ? "…" : ""}</span></a>`
     ).join("") + `</div>`;
   }

@@ -48,6 +48,7 @@ READ_ONLY = ("Você é o assistente de um acervo de vídeos e só consulta: não
 # A pergunta aponta para algo já dito? Só então vídeos anteriores vão ao modelo (senão contaminam a resposta).
 _REFERS = re.compile(r"^\s*(e|and|y)\s|\b(ele|ela|eles|elas|dele|dela|deles|delas|nele|neles|este|esta|estes|esse|essa|esses|"
                      r"deste|desse|destes|desses|neste|nesse|it|its|them|those|these|this|él|ellos|esos|estos|ese)\b", re.I)
+_WHICH = re.compile(r"\b(quais|which|cu[aá]les|liste|listar|lista|list|mostre|mostra|show)\b", re.I)
 _TECH = re.compile(r"resolu|codec|c[oó]dec|faixa|[aá]udio|track|dura[cç]|tamanho|size|legenda|subtit|format", re.I)
 _CHANGE = re.compile(r"^\s*(por favor,?\s+)?(apag|delet|exclu|remov|mov[ae]|renome|convert|delete|remove|rename|"
                      r"move|borr|elimin)", re.I)
@@ -95,6 +96,7 @@ class Context:
         self.pool: list[dict] = []
         self.phrases: list[str] = []             # frases entre aspas na pergunta: só vale trecho que as contém
         self.listed: dict | None = None          # último filtro consultado, para a tela ligar ao Acervo
+        self.show_names = False                  # a pergunta pede "quais": a lista vai pronta do servidor
 
     def add(self, snippets: list[dict]) -> list[dict]:
         out = []
@@ -180,6 +182,10 @@ def _tool_list_videos(ctx: Context, args: dict) -> str:
     result = library.query(_catalog(ctx), {**params, "per_page": MAX_VIDEOS_LISTED})
     ctx.listed = {"type": "library", "total": result["total"],
                   "query": urlencode({k: v for k, v in params.items() if not (k == "sort" and v == "name")})}
+    if ctx.show_names and result["total"] > 1:
+        # O modelo pequeno omite itens ao listar: os nomes vão direto do Acervo para a tela.
+        ctx.listed["videos"] = [{"name": v.get("video_name") or v["video_path"], "path": v["video_path"]}
+                                for v in result["items"]]
     lines = [f"{describe_video(v)} — {v['video_path']}" for v in result["items"]]
     transcribed = sum(1 for v in result["items"] if v.get("segment_count"))
     head = f"Total: {result['total']} vídeos"
@@ -187,6 +193,8 @@ def _tool_list_videos(ctx: Context, args: dict) -> str:
     if result["without_tech"] and set(params) - {"q", "folder", "tag", "status", "sort"}:
         head += f"\n{result['without_tech']} vídeo(s) ainda sem ficha técnica ficaram de fora."
     extra = f"\n(+{result['total'] - len(lines)} vídeos não listados)" if result["total"] > len(lines) else ""
+    if ctx.listed.get("videos"):
+        head += " A tela já mostra os nomes abaixo da sua resposta: não os escreva, diga só o total e o que foi pedido."
     return head + "\n" + "\n".join(lines) + extra if lines else head + "\n(nenhum vídeo com esses filtros)"
 
 
@@ -279,6 +287,16 @@ def conversation_reference(ctx: Context, history: list[dict]) -> tuple[str, str]
     return out, ""
 
 
+def drop_listed_names(answer: str, listed: dict | None) -> str:
+    """Tira a lista de nomes escrita pelo modelo quando a tela já mostra a completa."""
+    names = {str(v["name"]).lower() for v in (listed or {}).get("videos", [])}
+    if not names:
+        return answer
+    kept = [line for line in answer.split("\n")
+            if re.sub(r'^\s*([-*•]|\d+[.)])\s*', "", line).strip(' "\'*.,;').lower() not in names]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+
+
 def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_steps: int = MAX_STEPS,
               context: str = ""):
     """Gerador de eventos: ("tool", {name,args}) a cada ferramenta e ("final", texto) no fim.
@@ -291,6 +309,7 @@ def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_ste
         return
 
     ctx.phrases = rag.quoted_terms(question)
+    ctx.show_names = bool(_WHICH.search(question))
     refers = bool(_REFERS.search(question))
     asked, refs = conversation_reference(ctx, history) if refers else ("", "")
     system = "\n\n".join(x for x in (SYSTEM_PROMPT, context, asked) if x)

@@ -267,7 +267,7 @@ footer (48px)
 | `GET` | `/api/library` | Aba Vídeos (Acervo): filtros, ordenação, páginas e contagens |
 | `GET` | `/api/videos` | Contagem de vídeos; Perguntar, Receitas e Área criativa |
 | `GET` | `/api/ai/models` | Assistente: seletor de modelo (Local/Remoto) |
-| `POST` | `/api/ask` | Assistente: sempre `agent:true`, com `video_path` do vídeo aberto; SSE (`meta`/`tool`/`token`/`done`/`error`), citações `[n]` e link para o Acervo filtrado (`sources` com `type:"library"`) |
+| `POST` | `/api/ask` | Assistente: sempre `agent:true`, com `video_path` do vídeo aberto; SSE (`meta`/`tool`/`token`/`done`/`error`), citações `[n]` e link para o Acervo filtrado (`sources` com `type:"library"`; em perguntas "quais", `videos: [{name,path}]` com a lista completa) |
 | `GET` | `/api/ai/conversations/<id>/stream` | Assistente: reata a resposta em andamento depois de trocar de tela (a conversa traz `running`) |
 | `GET/DELETE` | `/api/ai/conversations[/<id>]` | Assistente: lista de conversas por usuário |
 | `GET/PATCH` | `/api/me/prefs` (`assistant`) | Perfil: liga/desliga o balão |
