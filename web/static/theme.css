@@ -63,7 +63,7 @@
   --color-accent-800: color-mix(in srgb, var(--color-accent) 15%, white);
   --color-ok: #0c5a2d;
   --color-warn: #724400;
-  --color-err: #b3202f;
+  --color-err: #97141f;
   --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(20,30,50,0.16);
   --shadow-lg: 0 0 0 1px var(--color-neutral-700), 0 12px 32px rgba(20,30,50,0.2);
 }
@@ -101,7 +101,7 @@ a { color: inherit; text-decoration: none; }
   letter-spacing: .07em; color: var(--color-neutral-400); margin-bottom: 14px;
 }
 .page-title { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
-.muted { color: var(--color-neutral-500); font-size: 13px; }
+.muted { color: var(--color-neutral-500); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
