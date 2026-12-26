@@ -62,6 +62,13 @@ By hand: set `COMPOSE_PROFILES=upscaling` in `.env` and run `docker compose up -
 git pull && scripts/install.sh
 ```
 
+## Technical data of each video
+
+The indexer reads every original file with `ffprobe` (container, video, **all** audio tracks, embedded subtitles) and
+stores the result. Nothing to enable: after an update it reads the existing archive on its own, without changing any
+file, and the jobs panel shows the progress. Missing or unreadable files are listed in `docker compose logs indexer`
+(lines with `Ficha técnica`). Query one video with `GET /api/video/tech?video_path=`.
+
 ## Área criativa (vídeos e ebooks)
 
 Cadastros, roteiro, ebook (PDF, EPUB, HTML) e a montagem de vídeo já vêm com o `web` e o `indexer`. São opcionais:
