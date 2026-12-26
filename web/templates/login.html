@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="login.pageTitle">VidFind — Login</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
   <style>
@@ -13,14 +13,16 @@
     .auth-header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
     .auth-header img { height: 32px; }
     .auth-title { font-size: 18px; font-weight: 600; }
+    .auth-title b { color: var(--color-accent); }
   </style>
 </head>
 <body>
+  <script src="/static/shell.js" data-page="login"></script>
+  <main>
   <div class="card auth-card">
     <div class="auth-header">
-      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
       <div>
-        <div class="auth-title" id="brand-title">VidFind</div>
+        <h1 class="auth-title" id="brand-title">Vid<b>Find</b></h1>
         <div class="muted" id="mode-subtitle" data-i18n="login.subtitle"></div>
       </div>
       <select id="ui-lang" class="select" style="width:auto;margin-left:auto"></select>
@@ -45,18 +47,16 @@
     </form>
   </div>
 
+  </main>
+
   <script>
-    const savedTheme = localStorage.getItem("vf-theme");
-    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
 
     let needsSetup = false;
 
     async function init() {
       try {
         const cfg = await fetch("/api/config").then(r => r.json());
-        if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
-        if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
-        if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
+        if (cfg.title && cfg.title !== "VidFind") document.getElementById("brand-title").textContent = cfg.title;
         if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       } catch (e) {}
 

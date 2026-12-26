@@ -62,6 +62,49 @@ By hand: set `COMPOSE_PROFILES=upscaling` in `.env` and run `docker compose up -
 git pull && scripts/install.sh
 ```
 
+## Technical data of each video
+
+The indexer reads every original file with `ffprobe` (container, video, **all** audio tracks, embedded subtitles) and
+stores the result. Nothing to enable: after an update it reads the existing archive on its own, without changing any
+file, and the jobs panel shows the progress. Missing or unreadable files are listed in `docker compose logs indexer`
+(lines with `Ficha técnica`). Query one video with `GET /api/video/tech?video_path=`.
+
+## Library (Videos) in the new interface
+
+Filters use the technical data above: collection, tag, resolution (4K, Full HD, HD, SD, vertical), audio tracks,
+status and, under "More filters", codecs and languages. Videos whose file was not read yet, or cannot be read, stay
+out of the technical filters and the screen says how many. Nothing to enable; the address of the page keeps the filter.
+
+## Assistant in the new interface
+
+Nothing new to install: it uses the models from Admin > AI models. Pick a model with tool support (the default
+`qwen2.5:7b` has it) so it can answer technical questions from the catalogue; without tool support it falls back to
+searching speech and scenes. The chat bubble is on by default and each person can turn it off in Profile. Answers are
+generated on the server, so leaving the screen does not lose them; restarting the `web` container does.
+
+## Video page in the new interface
+
+Nothing to install. "Captions on video" turns the subtitles on in the player (the choice is remembered in the
+browser) using `GET /api/subtitle?video_path=...&format=vtt`. The **Details** tab needs the technical data above;
+while a file is still being read it says so.
+
+## Testing the new interface side by side (temporary)
+
+While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
+the current screens. Database, videos, search, queue and GPU are **shared**: anything uploaded, edited or deleted on
+8090 also changes on 8080. From the installation folder:
+
+```bash
+git fetch && git worktree add --detach ../vidfind-next origin/redesign-dec-2026
+# .env: append ":../vidfind-next/docker-compose.next.yml" to COMPOSE_FILE
+#       (create COMPOSE_FILE=docker-compose.yml:... if absent) and add NEXT_SOURCE=../vidfind-next
+docker compose build web-next && docker compose up -d --no-deps web-next
+```
+
+To update it: `git -C ../vidfind-next fetch && git -C ../vidfind-next checkout --detach origin/redesign-dec-2026`, then
+run the last command again. Do not rebuild `web` from a folder that already has the new screens.
+To remove it: `docker compose rm -sf web-next`, then undo the two `.env` lines.
+
 ## Área criativa (vídeos e ebooks)
 
 Cadastros, roteiro, ebook (PDF, EPUB, HTML) e a montagem de vídeo já vêm com o `web` e o `indexer`. São opcionais:
