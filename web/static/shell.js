@@ -23,8 +23,13 @@
     choice = id;
     root.setAttribute("data-theme", resolve(id));
     if (remember) localStorage.setItem("vf-theme", id);
-    const sel = document.getElementById("vf-theme-sel");
-    if (sel) sel.value = id;
+    syncQuick();
+  }
+  function syncQuick() {
+    const set = (name, value) => document.querySelectorAll(`#vf-quick input[name="${name}"]`)
+      .forEach((i) => { i.checked = i.value === value; });
+    set("vf-theme", choice);
+    set("vf-lang", VFI18N.lang);
   }
   setTheme(saved || "grafite", !!saved);
   window.VFTheme = { list: THEMES, set: setTheme };
@@ -38,8 +43,85 @@
       apply(cfg);
     }).catch(() => {});
   }
+  // Configurações rápidas: engrenagem que abre um painel (não é um "menu": tem controles de escolha)
+  const GEAR = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>';
+  // a amostra usa o próprio data-theme: as cores vêm do theme.css, nada repetido aqui
+  const swatch = (id) => `<span class="vf-sw" aria-hidden="true">${(id === "auto" ? ["claro", "grafite"] : [id])
+    .map((th) => `<span data-theme="${th}"><i></i></span>`).join("")}</span>`;
+  const option = (name, value, html, attrs) =>
+    `<label${attrs || ""}><input type="radio" name="${name}" value="${value}">${html}</label>`;
+  const savePref = (prefs) => fetch("/api/me/prefs", {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(prefs),
+  });
+  const touched = {};
+
+  function quickSettings(signedIn) {
+    const box = document.createElement("div");
+    box.className = "vf-quick-wrap";
+    box.innerHTML = `
+      <button type="button" class="btn" id="vf-quick-btn" aria-expanded="false" aria-controls="vf-quick"
+              data-i18n-title="quick.title" data-i18n-aria="quick.title">${GEAR}</button>
+      <div id="vf-quick" role="dialog" aria-labelledby="vf-quick-title" hidden>
+        <h2 id="vf-quick-title" data-i18n="quick.title"></h2>
+        ${signedIn ? `<fieldset class="vf-themes"><legend data-i18n="cfg.theme"></legend>${THEMES.map((id) =>
+          option("vf-theme", id, `${swatch(id)}<span data-i18n="theme.${id}"></span>`)).join("")}</fieldset>` : ""}
+        <fieldset class="vf-langs"><legend data-i18n="cfg.language"></legend>${VFI18N.langs.map((l) =>
+          option("vf-lang", l.id, `<span>${l.label}</span>`, ` lang="${l.id}"`)).join("")}</fieldset>
+        ${signedIn ? `<label class="vf-toggle" hidden><input type="checkbox" id="vf-quick-assistant"><span data-i18n="quick.assistant"></span></label>` : ""}
+      </div>`;
+    const btn = box.querySelector("#vf-quick-btn");
+    const panel = box.querySelector("#vf-quick");
+    function open(on) {
+      panel.hidden = !on;
+      btn.setAttribute("aria-expanded", String(on));
+      document.body.classList.toggle("vf-quick-open", on);
+      if (on) (panel.querySelector("input:checked") || panel.querySelector("input")).focus();
+    }
+    btn.addEventListener("click", () => open(panel.hidden));
+    document.addEventListener("click", (e) => { if (!panel.hidden && !box.contains(e.target)) open(false); });
+    box.addEventListener("focusout", (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) open(false); });
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || panel.hidden) return;
+      e.preventDefault(); e.stopPropagation();
+      open(false); btn.focus();
+    });
+    panel.addEventListener("change", (e) => {
+      const { name, value } = e.target;
+      if (name === "vf-theme") setTheme(value, true);
+      else if (name === "vf-lang") VFI18N.setLang(value);
+      else {
+        const on = e.target.checked;
+        window.VFAssistant.setEnabled(on);
+        savePref({ assistant: on }).then((r) => { if (!r.ok) throw r; })
+          .catch(() => window.VFAssistant.setEnabled(!on));
+        return;
+      }
+      const key = name.slice(3);
+      touched[key] = true;
+      if (signedIn) savePref({ [key]: value }).catch(() => {});
+    });
+    // o balão do assistente avisa quando liga ou desliga (também pelo Perfil)
+    document.addEventListener("vf:assistant", (e) => {
+      const input = box.querySelector("#vf-quick-assistant");
+      if (!input) return;
+      input.closest("label").hidden = false;
+      input.checked = e.detail;
+    });
+    return box;
+  }
+
   if (embed) return;
-  if (page === "login") return config(() => {});
+  if (page === "login") {
+    // sem conta ainda: só o idioma (o tema da conta vale depois de entrar)
+    document.addEventListener("DOMContentLoaded", () => {
+      const slot = document.getElementById("vf-quick-slot");
+      slot.append(quickSettings(false));
+      VFI18N.applyStatic(slot);
+      syncQuick();
+      VFI18N.onChange(() => { VFI18N.applyStatic(slot); syncQuick(); });
+    });
+    return config(() => {});
+  }
 
   const q = new URLSearchParams(location.search);
   const here = location.pathname;
@@ -83,8 +165,6 @@
       <input type="search" class="input" id="vf-q" name="q" autocomplete="off" data-i18n-ph="top.searchPh" data-i18n-aria="top.search">
     </form>
     <div class="vf-right">
-      <select id="vf-theme-sel" class="select" data-i18n-aria="cfg.theme">${THEMES.map((id) => `<option value="${id}" data-i18n="theme.${id}"></option>`).join("")}</select>
-      <select id="ui-lang" class="select" data-i18n-aria="cfg.language"></select>
       <a id="user-pill" class="badge" href="/profile" data-i18n-title="admin.myProfile" hidden></a>
       <button type="button" class="btn" id="logout-btn" data-i18n="nav.logout"></button>
     </div>`;
@@ -112,18 +192,8 @@
   });
 
   // tema e idioma ficam na conta (valem em qualquer aparelho); o localStorage é só a cópia deste navegador
-  const touched = {};
-  const savePref = (prefs) => fetch("/api/me/prefs", {
-    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(prefs),
-  }).catch(() => {});
-  function choose(key, value) {
-    touched[key] = true;
-    savePref({ [key]: value });
-  }
-
   setTheme(choice);
-  top.querySelector("#vf-theme-sel").addEventListener("change", (e) => { setTheme(e.target.value, true); choose("theme", choice); });
-  top.querySelector("#ui-lang").addEventListener("change", (e) => choose("lang", e.target.value));
+  top.querySelector("#user-pill").before(quickSettings(true));
   top.querySelector("#logout-btn").addEventListener("click", async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     location.href = "/login";
@@ -143,9 +213,9 @@
     pill.hidden = !me;
     if (me) pill.textContent = `${me.name} · ${t("role." + me.role)}`;
   }
-  VFI18N.switcher(top.querySelector("#ui-lang"));
-  VFI18N.onChange(render);
+  VFI18N.onChange(() => { render(); syncQuick(); });
   render();
+  syncQuick();
   fetch("/api/me/prefs").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d) return;
     const { theme, lang } = d.prefs;
@@ -155,10 +225,10 @@
       else if (saved) upload.theme = saved;
     }
     if (!touched.lang) {
-      if (lang) { VFI18N.setLang(lang); top.querySelector("#ui-lang").value = lang; }
+      if (lang) VFI18N.setLang(lang);
       else if (hadLang) upload.lang = VFI18N.lang;
     }
-    if (Object.keys(upload).length) savePref(upload);
+    if (Object.keys(upload).length) savePref(upload).catch(() => {});
   }).catch(() => {});
   document.addEventListener("DOMContentLoaded", () => {
     const main = document.querySelector("main, .container, [role=main]");

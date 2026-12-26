@@ -457,6 +457,7 @@
   // preferência da conta: balão ligado (padrão) ou não; a aba Perguntar funciona de qualquer jeito
   function setEnabled(on) {
     enabled = on;
+    document.dispatchEvent(new CustomEvent("vf:assistant", { detail: on }));
     if (!on) { st.open = false; persist(); }
     else if (st.convId && !host) load();          // para avisar quando a resposta chegar
     sync();

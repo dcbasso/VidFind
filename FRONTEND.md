@@ -31,8 +31,8 @@ Permite que quem usa o projeto personalize a identidade visual **sem alterar có
 |-------|------|-----------|
 | `logo_url` | string ou null | URL/path da logo. Vazio (padrão) mostra o logo em texto. |
 | `title` | string ou null | Nome exibido no menu lateral (no lugar do logo em texto) e na aba do navegador. |
-| `theme` | `"auto"` \| `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` \| `"estudio"` \| `"contraste"` \| `"sepia"` \| `"papel"` | Tema padrão (pode ser sobrescrito pelo usuário via seletor). |
-| `lang` | `"pt"` \| `"en"` \| `"es"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário via seletor). |
+| `theme` | `"auto"` \| `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` \| `"estudio"` \| `"contraste"` \| `"sepia"` \| `"papel"` | Tema padrão (pode ser sobrescrito pelo usuário nas Configurações rápidas). |
+| `lang` | `"pt"` \| `"en"` \| `"es"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário nas Configurações rápidas). |
 | `resolutions` | string[] | Tokens de resolução para o menu de download, em ordem de exibição. Ver §4.3. |
 
 O frontend carrega via `GET /api/config`. Falhas silenciosas — o sistema funciona sem o arquivo.
@@ -75,7 +75,8 @@ Nomes na tela: Core, Data Hub, Linhagem, Staging, Baseline, Validação, Legado 
 
 `<mark>` de busca usa `--color-accent-800` (fundo) + `--color-accent-100` (texto).
 
-O seletor de tema fica na barra superior (`static/shell.js`, que expõe `VFTheme.set(id, lembrar)`), aplica em
+Tema, idioma e o balão do assistente ficam nas **Configurações rápidas** (engrenagem na barra superior; no login, só
+o idioma), em `static/shell.js`, que expõe `VFTheme.set(id, lembrar)`; o tema vai em
 `data-theme` e persiste em `localStorage["vf-theme"]`.
 Tema e idioma também ficam na conta (`PATCH /api/me/prefs` `{theme, lang}`): a conta vale mais que o navegador, e
 quem só tinha a escolha local a leva para a conta no primeiro acesso.
@@ -179,7 +180,7 @@ tocar no código. Tokens não-reconhecidos no 1º segmento de pasta ou paths for
 ### Base comum (`static/shell.js` + `theme.css`)
 
 Toda tela inclui `<script src="/static/shell.js" data-page="…">` como primeiro elemento do `<body>`. Ele cria o
-menu lateral (`#vf-side`, com `#nav-list`) e a barra superior (`#vf-top`: seletores de tema e idioma, usuário,
+menu lateral (`#vf-side`, com `#nav-list`) e a barra superior (`#vf-top`: engrenagem das Configurações rápidas, usuário,
 Sair). Página nova não desenha cabeçalho próprio; o que for só dela vai em `#vf-page-tools`. `data-page="login"` e
 `?embed=1` aplicam apenas o tema.
 

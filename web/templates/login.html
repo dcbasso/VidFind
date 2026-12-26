@@ -25,7 +25,7 @@
         <h1 class="auth-title" id="brand-title">Vid<b>Find</b></h1>
         <div class="muted" id="mode-subtitle" data-i18n="login.subtitle"></div>
       </div>
-      <select id="ui-lang" class="select" style="width:auto;margin-left:auto"></select>
+      <span id="vf-quick-slot" style="margin-left:auto"></span>
     </div>
 
     <div id="err-box" class="alert alert-err hidden"></div>
@@ -114,7 +114,6 @@
 
     function renderStatic() {
       VFI18N.applyStatic();
-      VFI18N.switcher(document.getElementById("ui-lang"));
     }
     VFI18N.init();
     VFI18N.onChange(renderStatic);

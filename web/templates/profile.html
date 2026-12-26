@@ -108,6 +108,7 @@
         $("pw-form").reset(); msg(t("pf.pwChanged"));
       } catch (err) { msg(err.message, true); }
     });
+    document.addEventListener("vf:assistant", (e) => { $("pref-assistant").checked = e.detail; });
     $("pref-assistant").addEventListener("change", async (e) => {
       try {
         await api("/api/me/prefs", "PATCH", { assistant: e.target.checked });
