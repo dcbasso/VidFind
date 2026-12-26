@@ -129,7 +129,7 @@ Nothing to install.
 
 ## Who sees the queue and the creative area (new interface)
 
-The queue has its own menu entry, **Queue**; **Admin** appears only for administrators (editors reach their API keys from
+The queue has its own menu entry, **Processing queue**; **Admin** appears only for administrators (editors reach their API keys from
 **Profile**). Nothing to install.
 
 - **Queue for editors** — on by default. **Admin > Global Settings > Processing queue** turns it off: the menu entry is
