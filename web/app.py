@@ -262,7 +262,7 @@ def app_config():
         with open(config_path) as f:
             cfg = json.load(f)
     except Exception:
-        cfg = {"logo_url": None, "title": "VidFind", "theme": "nocturne"}
+        cfg = {"logo_url": None, "title": "VidFind", "theme": "grafite"}
     cfg["languages"] = [{"id": l, "label": LANG_LABELS[l]} for l in SUPPORTED_LANGUAGES]
     return jsonify(cfg)
 

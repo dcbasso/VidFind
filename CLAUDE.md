@@ -98,9 +98,9 @@ Ver **[FRONTEND.md](FRONTEND.md)** para o SDD completo (temas, componentes, APIs
 Resumo operacional:
 - Vanilla JS/CSS, sem framework/build (recriar nesse estilo — não introduzir React/Vue/build tooling)
 - Configuração injetável em `web/config.json` (logo, título, tema e idioma padrão) — não alterar código para personalizar
-- Quatro temas: `nocturne` (padrão) / `ocean` / `palenight` / `onedark` — `data-theme` em `<html>`, 5 roles por tema + rampas por fórmula (`color-mix`)
+- Quatro temas: `grafite` (padrão) / `lago` / `ameixa` / `claro` — `data-theme` em `<html>`, 5 roles por tema + rampas por fórmula (`color-mix`), tokens só em `web/static/theme.css`
 - i18n **só da interface** (não do conteúdo): `web/static/i18n.js` (pt/en/es) em **todas** as páginas (texto novo entra nos três idiomas), seletor de idioma na UI, persistido em `localStorage["vf-lang"]`
-- Navegação: sidebar vertical (Legendas/Cenas/Vídeos) + barra de filtros no topo; sidebar redimensionável por drag (largura em `localStorage`)
+- Navegação: `web/static/shell.js` cria menu lateral e barra superior em todas as telas (tela nova não desenha cabeçalho próprio); meta de acessibilidade WCAG 2.1 AA
 - Rotas frontend: `/` (busca/cenas/vídeos) e `/video?path=&t=` (detalhe)
 - Nunca hardcodar cores (usar CSS variables) nem strings de UI (usar `t()`/`data-i18n`)
 
