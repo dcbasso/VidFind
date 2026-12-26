@@ -84,6 +84,28 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Lista de vídeos com status do job mais recente"}},
                 }
             },
+            "/api/library": {
+                "get": {
+                    "summary": "Acervo com ficha técnica: filtra, ordena e pagina no servidor",
+                    "parameters": [
+                        {"name": "q", "in": "query", "schema": {"type": "string"}, "description": "Parte do nome"},
+                        {"name": "folder", "in": "query", "schema": {"type": "string"}, "description": "Pasta da coleção; . = sem coleção"},
+                        {"name": "tag", "in": "query", "schema": {"type": "string"}, "description": "Nome da tag"},
+                        {"name": "resolution", "in": "query", "schema": {"type": "string"}, "description": "4k | fhd | hd | sd | vertical"},
+                        {"name": "audio", "in": "query", "schema": {"type": "string"}, "description": "Faixas de áudio: 0, 1 ou 2 (2 ou mais)"},
+                        {"name": "vcodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de vídeo (h264, hevc…)"},
+                        {"name": "acodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de áudio"},
+                        {"name": "alang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de faixa de áudio; und = não informado"},
+                        {"name": "slang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de legenda embutida"},
+                        {"name": "lang", "in": "query", "schema": {"type": "string"}, "description": "Idioma do conteúdo (legendas e cenas)"},
+                        {"name": "status", "in": "query", "schema": {"type": "string"}, "description": "ready | processing | failed"},
+                        {"name": "sort", "in": "query", "schema": {"type": "string"}, "description": "name | created | duration | size | resolution; com - inverte"},
+                        {"name": "page", "in": "query", "schema": {"type": "string"}, "description": "Página (1…)"},
+                        {"name": "per_page", "in": "query", "schema": {"type": "string"}, "description": "Até 200; padrão 48"},
+                    ],
+                    "responses": {"200": {"description": "{items, total, page, pages, per_page, facets, without_tech}"}},
+                }
+            },
             "/api/transcript": {
                 "get": {
                     "summary": "Retorna todos os segmentos de legenda de um vídeo",

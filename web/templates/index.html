@@ -8,10 +8,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/library.css">
   <script src="/static/i18n.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
+  <script src="/static/library.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     @keyframes vf-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -232,18 +234,8 @@
     .no-results svg { width: 30px; height: 30px; display: block; margin: 0 auto 12px; }
     .no-results div { font-family: var(--font-heading); font-size: 14px; }
 
-    /* ── Video grid ────────────────────────────────────────────────────────── */
     .vthumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-md); }
     .rthumb { width: 100%; }
-    .vpick { margin-left: auto; accent-color: var(--color-accent); cursor: pointer; }
-    .move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
-    .move-bar select { width: auto; min-width: 180px; }
-    .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-    .vcard { gap: 10px; cursor: pointer; }
-    .vcard .vpath { font-size: 11px; color: var(--color-neutral-500); display: flex; align-items: center; gap: 6px; }
-    .vcard .vpath svg { width: 12px; height: 12px; }
-    .vcard-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-    .folder-header { font-family: var(--font-heading); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-neutral-500); margin: 8px 0 2px; }
 
     /* ── Loading ───────────────────────────────────────────────────────────── */
     .loading { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 80px; }
@@ -311,7 +303,6 @@
       .rcard .rthumb { order: 1; margin: 0; }
       .rcard .rbody { width: 100%; }
     }
-    #tag-field[hidden] { display: none; }
     .vtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .vtags span { font-size: 11px; color: var(--color-accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; }
     .card { border: 0; }
@@ -352,12 +343,9 @@
           <label data-i18n="filter.folder">FILTRAR COLEÇÃO</label>
           <select class="input" id="folder-select" data-i18n-aria="filter.folder"></select>
         </div>
-        <div class="field folder" id="tag-field" hidden>
-          <label data-i18n="tags.filter">FILTRAR TAG</label>
-          <select class="input" id="tag-select" data-i18n-aria="tags.filter"></select>
-        </div>
       </div>
       <div id="content"></div>
+      <section id="library" hidden></section>
       <iframe id="creative" class="hidden" data-i18n-title="nav.create"></iframe>
     </main>
   </div>
@@ -490,6 +478,7 @@
     renderNav();
     renderStatsBtn();
     renderAboutLinks();
+    VFLibrary.relabel();
     if (!searchField.classList.contains("hidden")) {
       applySearchLabels(activeTab);
     }
@@ -512,8 +501,7 @@
   let activeTab = "geral";
   let foldersCaptions = [];
   let allVideos = [];
-  let videosLoaded = false;
-  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "", downloader: "" };
+  const folderByTab = { geral: "", legendas: "", cenas: "", perguntar: "", receitas: "", downloader: "" };
   const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader", "criar"]; // abas com tela própria
   const TEXT_TABS = ["geral", "legendas", "cenas"];
   const SEARCH_LABELS = {
@@ -526,7 +514,6 @@
   const statsData = { captions: 0, scenes: 0, videos: 0, folders: 0 };
   let searchDebounce = null;
   let lastResults = [];
-  let lastVideos = [];
 
   const contentEl = document.getElementById("content");
   const searchField = document.getElementById("search-field");
@@ -625,8 +612,7 @@
   // o valor do filtro é a coleção; "." = sem coleção ("" é "todas")
   const collOf = (folder) => VFColl.key(folder) || ".";
   function buildFolderSelect() {
-    const folders = activeTab === "videos" ? allVideos.map((v) => v.folder).filter(Boolean) : foldersCaptions;
-    const opts = [...new Set(folders.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
+    const opts = [...new Set(foldersCaptions.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
     folderSelect.innerHTML =
       `<option value="">${t("filter.allFolders")}</option>` +
       opts.map((f) => `<option value="${escHtml(f)}">${escHtml(VFColl.label(f))}</option>`).join("");
@@ -637,19 +623,6 @@
     if (NO_SEARCH_TABS.includes(activeTab)) return; // nada a refazer ao trocar a pasta
     render();
   });
-
-  // ── Filtro por tag (só na aba Vídeos) ───────────────────────────────────────
-  const tagSelect = document.getElementById("tag-select");
-  let tagFilter = "";
-  function buildTagSelect() {
-    const names = [...new Set(allVideos.flatMap((v) => v.tags || []))].sort((a, b) => a.localeCompare(b));
-    if (!names.includes(tagFilter)) tagFilter = "";
-    tagSelect.innerHTML = `<option value="">${t("tags.all")}</option>` +
-      names.map((n) => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("");
-    tagSelect.value = tagFilter;
-    document.getElementById("tag-field").hidden = activeTab !== "videos" || !names.length;
-  }
-  tagSelect.addEventListener("change", () => { tagFilter = tagSelect.value; renderVideos(); });
 
   // ── Tab switching ───────────────────────────────────────────────────────────
   // ── Área criativa ───────────────────────────────────────────────────────────
@@ -678,7 +651,6 @@
     creative.classList.toggle("hidden", !on);
     contentEl.classList.toggle("hidden", on);
     subCreate.classList.toggle("hidden", !on);
-    document.querySelector(".filter-bar").classList.toggle("hidden", on);
     if (on && !creative.getAttribute("src")) creative.src = "/create?embed=1";
   }
   creative.addEventListener("load", () => {
@@ -702,7 +674,10 @@
   function setTab(tab) {
     activeTab = tab;
     showCreative(tab === "criar");
-    document.getElementById("tag-field").hidden = true;
+    const isLibrary = tab === "videos";
+    contentEl.classList.toggle("hidden", isLibrary || tab === "criar");
+    document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar");
+    if (!isLibrary) VFLibrary.hide();
     renderNav();
     searchInput.value = "";
     const isText = TEXT_TABS.includes(tab);
@@ -712,14 +687,13 @@
     if (isText) applySearchLabels(tab);
     document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas" || tab === "downloader");
     buildFolderSelect();
-    if (tab === "videos" && !videosLoaded) loadVideos();
-    else render();
+    render();
   }
 
   // ── Render router ───────────────────────────────────────────────────────────
   function render() {
     if (activeTab === "criar") return;
-    if (activeTab === "videos") return renderVideos();
+    if (activeTab === "videos") return VFLibrary.show();
     if (activeTab === "perguntar") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
     if (activeTab === "downloader") return renderDownloader();
@@ -838,106 +812,7 @@
     contentEl.innerHTML = fallbackNote + meta + `<div class="results" style="margin-top:12px">${cards}</div>`;
   }
 
-  // ── Videos ──────────────────────────────────────────────────────────────────
-  function loadVideos() {
-    contentEl.innerHTML = loading();
-    fetch("/api/videos")
-      .then((r) => r.json())
-      .then((list) => {
-        allVideos = list || [];
-        videosLoaded = true;
-        statsData.videos = allVideos.length;
-        renderNav();
-        buildFolderSelect();
-        buildTagSelect();
-        renderVideos();
-      })
-      .catch(() => {
-        contentEl.innerHTML = `<div class="no-results">${icon("info")}<div>${t("error.videos")}</div></div>`;
-      });
-  }
-
   const thumb = (path, cls) => `<img class="vthumb ${cls || ""}" loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(path)}" onerror="this.remove()">`;
-  const picked = new Set();      // vídeos marcados para mudar de coleção
-
-  async function renderMoveBar(msg) {
-    const bar = document.getElementById("move-bar");
-    if (!bar) return;
-    bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("mv.all")}</button>`
-      + (picked.size ? `<span>${t("mv.selected", { n: picked.size })}</span><select class="input" id="move-to" aria-label="${t("mv.to")}"></select>
-        <button type="button" class="btn btn-primary" data-move="go">${t("mv.move")}</button>
-        <button type="button" class="btn btn-ghost" data-move="clear">${t("mv.clear")}</button>` : `<span>${t("mv.hint")}</span>`)
-      + `<span role="status">${escHtml(msg || "")}</span>`;
-    if (!picked.size) return;
-    await VFColl.load();
-    if (document.getElementById("move-to")) VFColl.fill(document.getElementById("move-to"), { empty: "coll.none" });
-  }
-
-  async function moveBarClick(what) {
-    if (what === "clear") picked.clear();
-    if (what === "all") lastVideos.forEach((v) => picked.add(v.video_path));
-    if (what !== "go") return renderVideos();
-    const folder = document.getElementById("move-to").value, target = (await VFColl.load()).find((c) => c.folder === folder);
-    const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_paths: [...picked], collection_id: target.id }) }).catch(() => null);
-    if (!r || !r.ok) return renderMoveBar(t(r && r.status === 409 ? "mv.busy" : "mv.failed"));
-    picked.clear();
-    loadVideos();
-  }
-
-  function renderVideos() {
-    const folder = folderByTab.videos;
-    const filtered = allVideos.filter((v) => (!folder || collOf(v.folder) === folder) && (!tagFilter || (v.tags || []).includes(tagFilter)));
-    if (filtered.length === 0) {
-      contentEl.innerHTML = `<div class="no-results">${icon("film")}<div>${t("videos.none")}</div></div>`;
-      return;
-    }
-    lastVideos = filtered;
-    [...picked].forEach((p) => { if (!allVideos.some((v) => v.video_path === p)) picked.delete(p); });
-    const groups = {};
-    filtered.forEach((v) => {
-      const key = collOf(v.folder);
-      (groups[key] = groups[key] || []).push(v);
-    });
-    const showHeaders = Object.keys(groups).length > 1;
-    let html = `<div class="result-count"><strong>${filtered.length}</strong> ${t(filtered.length === 1 ? "videos.one" : "videos.many")}</div>`;
-    html += `<div class="move-bar" id="move-bar"></div>`;
-    let idx = 0;
-    Object.entries(groups).sort(([a], [b]) => VFColl.label(a).localeCompare(VFColl.label(b))).forEach(([g, vids]) => {
-      if (showHeaders) html += `<div class="folder-header">${escHtml(VFColl.label(g))}</div>`;
-      html += `<div class="video-grid">`;
-      vids.forEach((v) => {
-        const i = allVideos.indexOf(v);
-        const vp = encodeURIComponent(v.video_path);
-        const g2 = escHtml(VFColl.label(v.folder));
-        const jobBadge = (v.job_status && v.job_status !== "completed")
-          ? `<div style="margin-top:6px;font-size:11px;color:var(--color-accent);display:flex;align-items:center;gap:6px">
-               <span>● ${escHtml(t("job.st." + v.job_status).toUpperCase())} (${Math.round(v.job_progress || 0)}%) ${v.job_id ? VFJobs.link(v.job_id) : ""}</span>
-               ${v.job_step ? `<span style="color:var(--color-neutral-500)">${escHtml(VFI18N.stepLabel({ label: v.job_step }))}</span>` : ""}
-             </div>`
-          : "";
-        html += `
-          <div class="card vcard" data-video-idx="${i}">
-            ${thumb(v.video_path)}
-            <div class="vpath">${icon("folder")}${g2}${v.video_id ? `<input type="checkbox" class="vpick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}" ${picked.has(v.video_path) ? "checked" : ""}>` : ""}</div>
-            <div class="card-title" title="${escHtml(v.video_name)}">${escHtml(v.video_name)}</div>
-            <div class="card-meta">${icon("clock")}${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</div>
-            ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${escHtml(n)}</span>`).join("")}</div>` : ""}
-            ${jobBadge}
-            <div class="vcard-actions">
-              <button class="btn btn-primary" data-action="play" data-src="v" data-idx="${i}">${icon("play")}${t("btn.play")}</button>
-              <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>
-              <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>
-              <button class="btn btn-secondary" data-action="download" data-src="v" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
-            </div>
-          </div>`;
-      });
-      html += `</div>`;
-    });
-    contentEl.innerHTML = html;
-    renderMoveBar();
-  }
-
   // ── Content delegation (play / copy / recent / vcard) ───────────────────────
   contentEl.addEventListener("click", (e) => {
     const recent = e.target.closest("[data-recent]");
@@ -947,29 +822,15 @@
       render();
       return;
     }
-    const pick = e.target.closest("[data-pick]");
-    if (pick) {
-      const path = allVideos[+pick.dataset.pick].video_path;
-      if (pick.checked) picked.add(path); else picked.delete(path);
-      renderMoveBar();
-      return;
-    }
-    const moveBtn = e.target.closest("[data-move]");
-    if (moveBtn) return void moveBarClick(moveBtn.dataset.move);
     const actionBtn = e.target.closest("[data-action]");
     if (actionBtn) {
-      const { action, src, idx } = actionBtn.dataset;
-      const item = src === "v" ? allVideos[+idx] : lastResults[+idx];
+      const { action, idx } = actionBtn.dataset;
+      const item = lastResults[+idx];
       if (!item) return;
       if (action === "play") openVideoModal(item);
       if (action === "copy") copyItem(actionBtn, item);
       if (action === "download") openDownloadMenu(actionBtn, item);
       return;
-    }
-    const vcard = e.target.closest(".vcard");
-    if (vcard && !e.target.closest(".vcard-actions")) {
-      const v = allVideos[+vcard.dataset.videoIdx];
-      if (v) window.location.href = `/video?path=${encodeURIComponent(v.video_path)}`;
     }
   });
 
@@ -1154,14 +1015,14 @@
     statsData.scenes = d.sceneDocuments ?? 0;
     renderStatsBtn();
     renderNav();
-    if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
+    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   Promise.all([fetch("/api/folders").then((r) => r.json()), VFColl.load()]).then(([folders]) => {
     foldersCaptions = folders || [];
     statsData.folders = new Set(foldersCaptions.map(VFColl.key).filter(Boolean)).size;
-    if (activeTab !== "videos") buildFolderSelect();
-    if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
+    buildFolderSelect();
+    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   fetch("/api/languages").then((r) => r.json()).then((list) => {
@@ -1172,13 +1033,11 @@
 
   // Video count for stats (independent of tab load)
   fetch("/api/videos").then((r) => r.json()).then((list) => {
-    if (!videosLoaded) {
-      allVideos = list || [];
-      statsData.videos = allVideos.length;
-      renderStatsBtn();
-      renderNav();
-      if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
-    }
+    allVideos = list || [];
+    statsData.videos = allVideos.length;
+    renderStatsBtn();
+    renderNav();
+    if (TEXT_TABS.includes(activeTab) && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
@@ -1193,7 +1052,8 @@
     const inField = tag === "input" || tag === "textarea" || tag === "select";
     if (inField) return;
     if (e.key === "/") {
-      if (!searchField.classList.contains("hidden")) { e.preventDefault(); searchInput.focus(); }
+      if (activeTab === "videos") { e.preventDefault(); VFLibrary.focusSearch(); }
+      else if (!searchField.classList.contains("hidden")) { e.preventDefault(); searchInput.focus(); }
     } else if (e.key === "1") goTab("geral");
     else if (e.key === "2") goTab("legendas");
     else if (e.key === "3") goTab("cenas");
@@ -1739,7 +1599,6 @@
     if (activeTab !== "downloader" || !box) return;
     const list = (dl.data && dl.data.downloads) || [];
     box.innerHTML = list.length ? list.map(dlRowHtml).join("") : `<div class="empty-hint">${icon("download")}<div>${t("dl.empty")}</div></div>`;
-    if (list.some((d) => d.videos.length)) videosLoaded = false;   // a aba Vídeos recarrega com os novos
     clearTimeout(dl.poll);
     if (list.some(dlActive)) dl.poll = setTimeout(dlRefresh, 2000);
     else if (list.some((d) => dlState(d).active)) dl.poll = setTimeout(dlRefresh, 4000);
@@ -1828,6 +1687,8 @@
   renderAboutLinks();
   renderNav();
   document.getElementById("vf-page-tools").append(document.getElementById("stats-btn"));
+  // antes de setTab: a primeira leitura da URL traz os filtros do Acervo
+  VFLibrary.init(document.getElementById("library"), { icon, escHtml, fmtBytes, play: openVideoModal, download: openDownloadMenu });
   const start = new URLSearchParams(location.search);
   if (start.get("group")) markCreativeGroup(start.get("group"));
   setTab(TAB_DEFS.some((d) => d.id === start.get("tab")) ? start.get("tab") : "geral");
