@@ -347,6 +347,7 @@
     .footer-right { font-family: var(--font-heading); font-size: 0.62rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
     .footer-right a { color: var(--muted); text-decoration: none; transition: color 0.15s; text-transform: uppercase; letter-spacing: 0.08em; }
     .footer-right a:hover { color: var(--text); }
+    .footer-left a { color: var(--accent); text-decoration: none; }
     .sep { color: var(--border2); }
 
     /* ── Responsive ───────────────────────────────────────────────────────── */
@@ -357,6 +358,10 @@
       .sub-row, .scene-row { grid-template-columns: 80px 1fr; padding: 10px 16px; }
       .sub-row.active { padding-left: 14px; }
       #video-player { max-height: 40vh; }
+      footer { height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; gap: 4px 12px; }
+      .footer-right .sep, .footer-right .sep ~ a { display: none; }
+      .detail-tab-bar { gap: 2px; overflow-x: auto; overflow-y: hidden; }
+      .detail-tab { flex: none; padding: 7px 8px; letter-spacing: 0.02em; white-space: nowrap; }
     }
   </style>
 </head>
