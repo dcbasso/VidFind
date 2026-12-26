@@ -74,3 +74,11 @@ def test_review_status_reaches_library_and_assistant(env, tmp_path):
     assert agent._LIBRARY_ARGS["review_status"] == "review"
 
     assert put("").get_json()["review"] is None
+
+
+def test_every_web_module_is_copied_into_the_image():
+    """O Dockerfile copia os módulos um a um: um que fique de fora derruba o container ao subir."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[1] / "web"
+    copied = (web / "Dockerfile").read_text()
+    assert [f.name for f in web.glob("*.py") if f"COPY web/{f.name} " not in copied] == []
