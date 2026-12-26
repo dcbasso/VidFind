@@ -61,8 +61,8 @@
   --color-accent-600: color-mix(in srgb, var(--color-accent) 70%, white);
   --color-accent-700: color-mix(in srgb, var(--color-accent) 34%, white);
   --color-accent-800: color-mix(in srgb, var(--color-accent) 15%, white);
-  --color-ok: #12703a;
-  --color-warn: #8a5200;
+  --color-ok: #0c5a2d;
+  --color-warn: #724400;
   --color-err: #b3202f;
   --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(20,30,50,0.16);
   --shadow-lg: 0 0 0 1px var(--color-neutral-700), 0 12px 32px rgba(20,30,50,0.2);
@@ -224,6 +224,7 @@ body.vf-shell { padding-left: 216px; }
   position: sticky; top: 0; z-index: 25; height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 20px;
   background: var(--color-bg); border-bottom: 1px solid var(--color-divider);
 }
+#vf-page-tools { display: flex; min-width: 0; }
 #vf-top .vf-right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 #vf-top .select { width: auto; }
 #vf-menu { display: none; }
@@ -240,6 +241,11 @@ body.vf-shell { padding-left: 216px; }
   #vf-top .vf-right { gap: 6px; }
   #vf-top .select { max-width: 92px; padding-left: 6px; padding-right: 2px; }
   #user-pill, .vf-keys { display: none; }
+}
+
+@media (max-width: 360px) {
+  #vf-top .select { max-width: 74px; }
+  #vf-top .btn { padding-left: 8px; padding-right: 8px; }
 }
 
 /* ── Acessibilidade ────────────────────────────────────────────────────────── */
