@@ -120,10 +120,12 @@ values.
 
 ## Themes (new interface)
 
-Pick a theme in the top bar; the choice is kept per browser: Grafite, Lago, Ameixa, Claro, Studio (colorless
-gray for judging video colors), High contrast, Sepia, Paper, or Automatic (Claro or Grafite, following the
-system). To set the default for new visitors, change `theme` in `web/config.json` (`auto`, `grafite`, `lago`,
-`ameixa`, `claro`, `estudio`, `contraste`, `sepia`, `papel`). Nothing to install.
+Pick a theme in the top bar; the choice is kept per browser: Core, Data Hub, Lineage, Staging, Baseline
+(colorless gray for judging video colors), Validation (high contrast), Legacy, Dictionary, or Automatic (Staging
+or Core, following the system). To set the default for new visitors, change `theme` in `web/config.json`. It
+takes the internal id, not the name on screen: `auto`, `grafite` (Core), `lago` (Data Hub), `ameixa` (Lineage),
+`claro` (Staging), `estudio` (Baseline), `contraste` (Validation), `sepia` (Legacy), `papel` (Dictionary).
+Nothing to install.
 
 ## Testing the new interface side by side (temporary)
 

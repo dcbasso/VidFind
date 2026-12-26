@@ -175,7 +175,8 @@ Feita na branch `redesign-dec-2026-08`. Não há lista pronta: o admin cria os c
 Antes do aceite, com as telas já prontas e em uso.
 
 Na branch `redesign-dec-2026-10`: os quatro atuais ficam; entram Estúdio, Alto contraste, Sépia, Papel e Automático.
-Faltam a sua aprovação e os nomes com foco em MDM.
+Nomes na tela (MDM): Core, Data Hub, Linhagem, Staging, Baseline, Validação (alto contraste), Legado e Dicionário.
+Falta a sua aprovação.
 
 - Rever Grafite, Lago, Ameixa e Claro em todas as telas: cores, contraste, destaque, estados (foco, erro, seleção).
 - Decidir o tema padrão, se algum sai, entra ou muda, e se vale seguir o claro/escuro do sistema.

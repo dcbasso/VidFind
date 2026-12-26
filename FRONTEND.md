@@ -58,6 +58,7 @@ Os tokens ficam **só em `web/static/theme.css`** (nenhuma página redefine core
 `lago`, `ameixa`, `claro`, `estudio` (cinza sem matiz, para avaliar cor), `contraste` (alto contraste, linhas e
 textos secundários reforçados), `sepia` e `papel`. Nos claros (`claro`, `papel`) a rampa do destaque é invertida.
 `auto` é só uma escolha: `data-theme` recebe `claro` ou `grafite` conforme o sistema. O id não muda se o nome na tela mudar.
+Nomes na tela: Core, Data Hub, Linhagem, Staging, Baseline, Validação, Legado e Dicionário (ids na mesma ordem).
 
 ### Roles (definidos por tema) + rampas derivadas
 
