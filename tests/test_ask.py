@@ -270,3 +270,16 @@ def test_agent_falls_back_to_search_when_model_has_no_tools(env, monkeypatch):
     assert ev[-1][0] == "done" and ev[-1][1]["answer"] == "ok [1]"
     conv = c.get(f"/api/ai/conversations/{ev[0][1]['conversation_id']}").get_json()["conversation"]
     assert [x["role"] for x in conv["messages"]] == ["user", "assistant"]
+
+
+def test_subtitle_as_webvtt_for_the_player(env, monkeypatch):
+    """Legenda no vídeo (WCAG 1.2.2): mesmo conteúdo do SRT, sem virar marcação no VTT."""
+    web, db_mod, _ = env
+    monkeypatch.setattr(web, "_fetch_segments", lambda path, lang=None: [
+        {"start": 1.5, "end": 4, "text": "a <b>\n\n& c"}])
+    client = web.app.test_client()
+    _login(client, db_mod, "root@x.com", "admin")
+    r = client.get("/api/subtitle?video_path=x.mp4&format=vtt")
+    assert r.mimetype == "text/vtt" and "Content-Disposition" not in r.headers
+    assert r.get_data(as_text=True) == "WEBVTT\n\n00:00:01.500 --> 00:00:04.000\na &lt;b&gt; &amp; c\n"
+    assert client.get("/api/subtitle?video_path=x.mp4").headers["Content-Disposition"].startswith("attachment")

@@ -82,6 +82,12 @@ Nothing new to install: it uses the models from Admin > AI models. Pick a model 
 searching speech and scenes. The chat bubble is on by default and each person can turn it off in Profile. Answers are
 generated on the server, so leaving the screen does not lose them; restarting the `web` container does.
 
+## Video page in the new interface
+
+Nothing to install. "Captions on video" turns the subtitles on in the player (the choice is remembered in the
+browser) using `GET /api/subtitle?video_path=...&format=vtt`. The **Details** tab needs the technical data above;
+while a file is still being read it says so.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps

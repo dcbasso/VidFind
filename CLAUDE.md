@@ -44,7 +44,7 @@ ad-search/
 ## API web (`web/app.py`)
 
 - `GET /` — serve `index.html`
-- `GET /video` — serve `video.html` (página de detalhe de vídeo)
+- `GET /video` — serve `video.html` (página de detalhe de vídeo): player com legenda, linha do tempo (falas/cenas/cortes, por teclado), painel Transcrição/Cenas/Detalhes/Cortes e **Gerenciar** (baixar, coleção, miniatura, tags, apagar); estilo em `web/static/video.css`
 - `GET /api/config` — configuração injetável (`web/config.json`)
 - `GET /api/search?q=&folder=&limit=` — busca no Meilisearch, retorna hits com texto destacado (`<mark>`)
 - `GET /api/search/scenes?q=&folder=&limit=` — busca no índice de cenas
@@ -85,7 +85,7 @@ ad-search/
 - `GET /api/library` — **Acervo**: `/api/videos` + ficha técnica, com filtros (`folder`, `tag`, `resolution`, `audio` = 0|1|2+, `vcodec`, `acodec`, `alang`, `slang`, `lang`, `status`, `q`), `sort`, `page`, `per_page`; devolve `facets` (contagem por opção) e `without_tech`. A regra fica em `shared/library.py` (o assistente deve usar a mesma); tela em `web/static/library.js`. Os idiomas e a contagem de segmentos vêm de `/documents/fetch` paginado (a busca pararia em 1000)
 - `GET /api/transcript?video_path=` — todos os segmentos de um vídeo
 - `GET /api/scenes?video_path=` — todas as cenas de um vídeo
-- `GET /api/subtitle?video_path=` — download do SRT
+- `GET /api/subtitle?video_path=` — download do SRT; `&format=vtt` devolve a faixa WebVTT usada pelo player
 - `GET /api/transcript/txt?video_path=` — download do TXT sem timestamps
 - `GET /api/scenes/txt?video_path=` — download das descrições de cenas em TXT
 - `GET /api/video?path=` — streaming do vídeo com suporte a byte-range

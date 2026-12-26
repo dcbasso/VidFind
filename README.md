@@ -152,6 +152,7 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Library API | `GET /api/library`: filtering, sorting and pages on the server |
 | Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
 | Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
+| Video page | Player with **captions**, timeline of speech, scenes and cuts (keyboard operable), transcript that follows playback, and a side panel with full technical data. Downloads, collection, thumbnail, tags and delete are under **Manage** |
 | Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |
 
 ---

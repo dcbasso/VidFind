@@ -116,6 +116,8 @@ Base para filtros, tabela e assistente.
 
 ### 4. Página do vídeo
 
+Feita na branch `redesign-dec-2026-05`.
+
 - Player, linha do tempo (falas, cenas, cortes) e painel lateral.
 - **Detalhes** com a ficha completa e a visão em tela larga.
 - "Gerenciar" reúne baixar, mover, miniatura, tags e apagar.

@@ -66,7 +66,7 @@
 
     /* ── Apagar vídeo ─────────────────────────────────────────────────────── */
     .action-btn[hidden] { display: none; }
-    .action-btn.danger { color: var(--accent); border-color: var(--accent); }
+    .action-btn.danger { color: var(--color-err); border-color: var(--color-err); }
     .action-btn:disabled { opacity: 0.45; cursor: default; }
     #del-dialog { max-width: min(520px, 92vw); background: var(--surface); color: inherit; border: 1px solid var(--border2); border-radius: 4px; padding: 20px 24px; margin: auto; }
     #del-dialog::backdrop { background: color-mix(in srgb, black 60%, transparent); }
@@ -156,11 +156,13 @@
           <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
         </div>
-        <button type="button" class="action-btn" id="vp-wide" aria-pressed="false" data-i18n="vp.wide">Ampliar painel</button>
       </div>
-      <div id="content-lang-wrap" class="hidden">
-        <label for="content-lang-select" data-i18n="video.contentLang">Idioma</label>
-        <select id="content-lang-select" class="select"></select>
+      <div class="vp-tools">
+        <div id="content-lang-wrap" class="hidden">
+          <label for="content-lang-select" data-i18n="video.contentLang">Idioma</label>
+          <select id="content-lang-select" class="select"></select>
+        </div>
+        <button type="button" class="action-btn" id="vp-wide" aria-pressed="false" data-i18n="vp.wide">Ampliar painel</button>
       </div>
 
       <div class="detail-pane" id="pane-subtitles" role="tabpanel" aria-labelledby="tab-subtitles" tabindex="0">
@@ -585,7 +587,7 @@
       ["vp.tech.rotation", v.rotation ? v.rotation + "°" : ""]]));
     const lang = (x) => x.language && x.language !== "und" ? x.language : t("vp.tech.noLang");
     html += group("video.metaAudio", !tech.audio.length ? `<p class="cut-note">${t("vp.tech.noAudio")}</p>` :
-      `<div class="tbl"><table class="table"><thead><tr><th>#</th><th>${t("video.metaCodec")}</th><th>${t("vp.tech.language")}</th><th>${t("video.metaChannels")}</th><th>${t("video.metaSampleRate")}</th><th>${t("video.metaBitrate")}</th></tr></thead><tbody>` +
+      `<div class="tbl" tabindex="0" role="group" aria-label="${escHtml(t("video.metaAudio"))}"><table class="table"><thead><tr><th>#</th><th>${t("video.metaCodec")}</th><th>${t("vp.tech.language")}</th><th>${t("video.metaChannels")}</th><th>${t("video.metaSampleRate")}</th><th>${t("video.metaBitrate")}</th></tr></thead><tbody>` +
       tech.audio.map((a, i) => `<tr><td>${i + 1}</td><td>${escHtml(a.codec || "—")}</td><td>${escHtml(lang(a))}${a.title ? " · " + escHtml(a.title) : ""}</td>
         <td>${escHtml(a.channel_layout || a.channels || "—")}</td><td>${a.sample_rate ? a.sample_rate + " Hz" : "—"}</td><td>${kbps(a.bit_rate)}</td></tr>`).join("") + `</tbody></table></div>`);
     html += group("vp.tech.embedded", `<p class="cut-note">${tech.subtitles.length ? escHtml(tech.subtitles.map(x => `${lang(x)} (${x.codec || "?"})`).join(", ")) : t("vp.tech.none")}</p>`);
@@ -665,7 +667,8 @@
   }
 
   // ── Video metadata → fill header info ─────────────────────────────────────
-  Promise.all([fetch(`/api/videos`).then(r => r.json()), VFColl.load()]).then(([list]) => {
+  const videoList = fetch(`/api/videos`).then(r => r.json());
+  Promise.all([videoList, VFColl.load()]).then(([list]) => {
     const v = list.find(x => x.video_path === videoPath);
     if (!v) return;
     document.getElementById("detail-name").textContent   = v.video_name || videoPath;
@@ -700,7 +703,10 @@
       if (all.length > 1) {
         const sel = document.getElementById("content-lang-select");
         sel.innerHTML = all.map(l => `<option value="${escHtml(l)}">${escHtml(l)}</option>`).join("");
-        selectedContentLang = all[0];
+        // abre no idioma original do vídeo; sem essa informação, no da interface
+        const video = await videoList.then(list => list.find(x => x.video_path === videoPath)).catch(() => null);
+        const like = (code) => code && all.find(l => l === code || l.split("-")[0] === code.split("-")[0]);
+        selectedContentLang = like(video && video.primary_lang) || like(document.documentElement.lang) || all[0];
         sel.value = selectedContentLang;
         document.getElementById("content-lang-wrap").classList.remove("hidden");
         refreshDownloadLinks();

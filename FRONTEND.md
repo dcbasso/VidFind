@@ -232,20 +232,18 @@ Ignorados quando o foco está num campo (exceto `Esc`).
 - `path` (obrigatório): caminho do vídeo codificado com `encodeURIComponent`
 - `t` (opcional): timestamp em segundos para iniciar o seek
 
-### Layout (flex coluna, 100vh)
-```
-header (64px)
-─────────────────────────
-video player (max 55vh)
-video-info-bar (nome, pasta, downloads)
-detail-tab-bar (Legenda | Cenas)
-detail-tab-content (flex:1, overflow-y:auto)
-─────────────────────────
-footer (48px)
-```
+### Layout (`web/static/video.css`)
+Duas colunas quando o conteúdo tem 900 px ou mais (container query: conta o menu e o assistente aberto):
+à esquerda player, linha do tempo, nome/ficha resumida, **Gerenciar** e o andamento do job; à direita o painel com
+abas Transcrição, Cenas, Detalhes e Cortes (botão "Ampliar painel"). Abaixo disso vira uma coluna que rola.
 
 ### Comportamento
-- Clicar em linha de legenda → `player.currentTime = seg.start`
+- Legenda no player: `<track kind="captions">` de `/api/subtitle?...&format=vtt`, no idioma escolhido; liga/desliga em `localStorage["vf-captions"]`
+- Falas e cenas são botões (`.sub-row`); a linha atual leva `aria-current` e o painel acompanha, sem puxar quem está com mouse ou foco nele
+- Linha do tempo: `role="slider"`; ← → 5 s, Page Up/Down fala seguinte/anterior, Home/End
+- Detalhes: `GET /api/video/tech` (todas as faixas) + versões com `/api/metadata` sob demanda
+- Gerenciar (`<dialog>`): SRT, TXT, cenas, versões do vídeo, coleção, miniatura, tags e apagar
+- Com mais de um idioma, abre no idioma original do vídeo
 - Download de cenas → `GET /api/scenes/txt?video_path=...`
 - Botão voltar: `history.back()` se `document.referrer` for a mesma origem, senão `/`
 
@@ -278,7 +276,7 @@ footer (48px)
 | `GET/PUT/DELETE` | `/api/downloads/cookies` | `/admin` > Configurações Globais: envia/remove o `cookies.txt` (a API devolve só os domínios) |
 | `GET` | `/api/transcript?video_path=` | Modal de legenda (index), aba Legenda (video.html) |
 | `GET` | `/api/scenes?video_path=` | Aba Cenas (video.html) |
-| `GET` | `/api/subtitle?video_path=` | Download SRT |
+| `GET` | `/api/subtitle?video_path=` | Download SRT; `&format=vtt` é a legenda do player |
 | `GET` | `/api/transcript/txt?video_path=` | Download TXT |
 | `GET` | `/api/scenes/txt?video_path=` | Download descrição de cenas |
 | `GET` | `/api/video?path=&download=1` | Download de vídeo |
