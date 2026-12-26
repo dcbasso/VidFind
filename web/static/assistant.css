@@ -1,0 +1,95 @@
+/* VidFind — assistente (static/assistant.js). Só tokens de theme.css. */
+.vfa { display: flex; flex-direction: column; min-height: 0; height: 100%; color: var(--color-text); font-size: 14px; }
+.vfa [hidden], .vfa-drawer[hidden], .vfa-fab[hidden] { display: none !important; }
+.vfa-head { display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--color-divider); }
+.vfa-title { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vfa-icon {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-neutral-300);
+  font: inherit; font-size: 16px; line-height: 1; text-decoration: none; cursor: pointer;
+}
+.vfa-icon:hover { background: color-mix(in srgb, var(--color-text) 9%, transparent); color: var(--color-text); }
+
+.vfa-body { position: relative; flex: 1; display: flex; min-height: 0; }
+.vfa-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; }
+.vfa-list { display: none; position: absolute; inset: 0; z-index: 1; overflow-y: auto; background: var(--color-surface); padding: 6px; }
+.vfa-listing .vfa-list { display: block; }
+.vfa-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.vfa-list li { display: flex; align-items: center; gap: 2px; border-radius: var(--radius-sm); }
+.vfa-list li.vfa-current { background: color-mix(in srgb, var(--color-text) 10%, transparent); }
+.vfa-list li.vfa-empty { padding: 10px; color: var(--color-neutral-400); }
+.vfa-conv {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; text-align: left;
+  background: none; border: 0; color: inherit; font: inherit; font-size: 13px; cursor: pointer;
+}
+.vfa-conv span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vfa-conv small { color: var(--color-neutral-400); font-size: 11px; }
+
+.vfa-notice { font-size: 12px; color: var(--color-accent-2); }
+.vfa-log { flex: 1; min-height: 80px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px; }
+.vfa-msg { flex: none; max-width: 94%; padding: 9px 12px; border-radius: var(--radius-lg); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vfa-user { align-self: flex-end; background: var(--color-accent-800); color: var(--color-accent-100); }
+.vfa-assistant { align-self: flex-start; background: var(--color-bg); border: 1px solid var(--color-divider); }
+.vfa-error { align-self: flex-start; color: var(--color-err); border: 1px solid var(--color-err); }
+
+.vfa-thinking { align-self: flex-start; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 2px; font-size: 12px; white-space: normal; color: var(--color-neutral-400); }
+.vfa-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--color-divider); border-top-color: var(--color-accent); animation: vfa-spin .9s linear infinite; }
+.vfa-word { color: var(--color-accent); }
+.vfa-time { font-variant-numeric: tabular-nums; }
+.vfa-step { flex-basis: 100%; order: 1; }
+.vfa-step:empty { display: none; }
+@keyframes vfa-spin { to { transform: rotate(360deg); } }
+
+.vfa-cite { display: inline-block; min-width: 18px; padding: 0 5px; margin: 0 1px; text-align: center; font-size: 11px; border-radius: 4px; background: var(--color-accent-700); color: var(--color-accent-100); text-decoration: none; }
+.vfa-sources { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-divider); display: flex; flex-direction: column; gap: 4px; font-size: 12px; white-space: normal; }
+.vfa-sources a { color: var(--color-neutral-300); text-decoration: none; }
+.vfa-sources a:hover { color: var(--color-accent); }
+.vfa-snip { color: var(--color-neutral-400); }
+.vfa-lib { display: block; margin-top: 8px; color: var(--color-accent); text-decoration: underline; }
+.vfa-names { margin: 8px 0 0; padding-left: 18px; max-height: 240px; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
+.vfa-names a { color: var(--color-accent); display: inline-block; padding: 2px 0; }
+.vfa-metrics { margin-top: 6px; font-size: 11px; color: var(--color-neutral-400); font-variant-numeric: tabular-nums; white-space: normal; }
+.vfa-debug { margin-top: 6px; font: 11px/1.5 ui-monospace, monospace; white-space: normal; color: var(--color-neutral-400); }
+.vfa-debug summary { cursor: pointer; }
+.vfa-debug span { display: inline-block; min-width: 118px; }
+.vfa-q { padding-left: 8px; }
+
+.vfa-context { display: flex; align-items: center; gap: 4px; align-self: flex-start; max-width: 100%; padding-left: 10px; font-size: 12px; border: 1px solid var(--color-divider); border-radius: 999px; }
+.vfa-context span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vfa-context .vfa-icon { width: 26px; height: 26px; }
+.vfa-form { display: flex; align-items: flex-end; gap: 8px; }
+.vfa-form .vfa-input { flex: 1; min-width: 0; resize: none; max-height: 140px; font: inherit; }
+.vfa-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.vfa-options .select { width: auto; max-width: 100%; font-size: 12px; }
+
+/* balão e gaveta */
+.vfa-fab {
+  position: fixed; right: 16px; bottom: 16px; z-index: 45; width: 52px; height: 52px; border-radius: 50%; padding: 0;
+  display: flex; align-items: center; justify-content: center; border: 1px solid var(--color-accent);
+  background: var(--color-surface); color: var(--color-accent); box-shadow: var(--shadow-lg); cursor: pointer;
+}
+.vfa-fab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.vfa-fab.vfa-unread::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-accent-2); border: 2px solid var(--color-surface); }
+.vfa-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 45; width: min(400px, 100vw);
+  background: var(--color-surface); border-left: 1px solid var(--color-divider); box-shadow: var(--shadow-lg);
+}
+body.vfa-docked .vfj-tab { right: min(400px, 100vw); }
+body.vfa-has-fab .footer { padding-right: 84px; }
+@media (min-width: 1100px) {
+  body.vfa-docked { padding-right: 400px; }        /* ao lado do conteúdo, sem cobrir o player */
+  .vfa-drawer { box-shadow: none; }
+}
+@media (max-width: 600px) {
+  .vfa-drawer { width: 100vw; }
+  body.vfa-docked .vfj-tab { display: none; }
+}
+
+/* aba Perguntar */
+.vfa-page { max-width: 1100px; width: 100%; margin: 0 auto; flex: 1; min-height: 420px; }
+.vfa-page .vfa-min, .vfa-page .vfa-end, .vfa-page .vfa-expand { display: none; }
+@media (min-width: 1000px) {
+  .vfa-page .vfa-list { position: static; width: 260px; flex: none; background: none; border-right: 1px solid var(--color-divider); }
+}
+
+.vfa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

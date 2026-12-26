@@ -1,0 +1,322 @@
+/* VidFind — Acervo (aba Vídeos): filtros pela ficha técnica, grade com prévia e tabela.
+   Filtragem e páginas vêm de /api/library. Depende de i18n.js, collections.js e jobs.js. */
+(function () {
+  const t = (k, v) => VFI18N.t(k, v);
+  // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
+  const MAIN = [["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
+  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"]];
+  const KEYS = [...MAIN, ...MORE].map(([k]) => k);
+  const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
+  const RES = ["4k", "fhd", "hd", "sd", "vertical"];
+  const COLUMNS = [["name", "lib.col.name"], [null, "coll.label"], ["duration", "lib.col.duration"], ["resolution", "lib.resolution"],
+    [null, "lib.col.codec"], [null, "lib.col.fps"], [null, "lib.col.bitrate"], [null, "lib.audio"], ["size", "lib.col.size"], [null, "lib.status"]];
+
+  let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null;
+  const state = { q: "", sort: "name", page: 1 };
+  const picked = new Set();
+  let view = localStorage.getItem("vf-lib-view") === "table" ? "table" : "grid";
+
+  const $ = (s) => root.querySelector(s);
+  const esc = (s) => h.escHtml(s);
+  const num = (n) => Number(n || 0).toLocaleString(VFI18N.locale());
+
+  function langName(code) {
+    if (code === "und") return t("lib.und");
+    try { return new Intl.DisplayNames([VFI18N.locale()], { type: "language" }).of(code) || code; } catch (e) { return code; }
+  }
+  function label(key, value) {
+    if (key === "folder") return VFColl.label(value);
+    if (key === "resolution") return t("lib.res." + value);
+    if (key === "audio") return t("lib.audio." + value);
+    if (key === "status") return t("lib.st." + value);
+    if (key === "review") return t("rv." + value);
+    if (key === "vcodec" || key === "acodec") return value.toUpperCase();
+    if (key === "alang" || key === "slang" || key === "lang") return langName(value);
+    return value;
+  }
+  const clock = (sec) => {
+    if (sec == null) return "";
+    const s = Math.round(sec), p = (n) => String(n).padStart(2, "0");
+    return (s >= 3600 ? Math.floor(s / 3600) + ":" + p(Math.floor((s % 3600) / 60)) : Math.floor(s / 60)) + ":" + p(s % 60);
+  };
+  const channels = (a) => ({ 1: "1.0", 2: "2.0", 6: "5.1", 8: "7.1" }[a.channels] || (a.channels ? a.channels + "ch" : ""));
+  const audioText = (tech) => tech.audio.length
+    ? tech.audio.map((a) => [(a.codec || "?").toUpperCase(), channels(a), a.language || ""].filter(Boolean).join(" ")).join(" · ")
+    : t("lib.audio.0");
+  const rate = (bps) => (bps ? (bps / 1e6).toLocaleString(VFI18N.locale(), { maximumFractionDigits: 1 }) + " Mb/s" : "");
+  const href = (v) => "/video?path=" + encodeURIComponent(v.video_path);
+  const thumb = (v) => `<img loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(v.video_path)}" onerror="this.remove()">`;
+
+  function statusHtml(v) {
+    if (!v.job_status || v.job_status === "completed") return "";
+    return `<span class="lib-job ${v.status}">${esc(t("job.st." + v.job_status))}${v.status === "processing" ? ` ${Math.round(v.job_progress || 0)}%` : ""}
+      ${v.job_id ? VFJobs.link(v.job_id) : ""}${v.status === "processing" && v.job_step ? `<small>${esc(VFI18N.stepLabel({ label: v.job_step }))}</small>` : ""}</span>`;
+  }
+  const check = (v, i) => v.video_id
+    ? `<input type="checkbox" class="lib-pick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}: ${esc(v.video_name)}" ${picked.has(v.video_path) ? "checked" : ""}>` : "";
+
+  // ── estrutura fixa (só muda com o idioma): os campos não perdem o foco ao filtrar ──
+  function skeleton() {
+    const select = ([key, name]) => `<label class="lib-field"><span>${t(name)}</span><select class="input" data-filter="${key}"></select></label>`;
+    root.innerHTML = `
+      <div class="lib-filters">
+        <label class="lib-field lib-search"><span>${t("lib.search")}</span>
+          <input class="input" id="lib-q" type="search" autocomplete="off" placeholder="${t("lib.searchPh")}" value="${esc(state.q)}"></label>
+        ${MAIN.map(select).join("")}
+        <details class="lib-more"><summary></summary><div class="lib-filters">${MORE.map(select).join("")}</div></details>
+      </div>
+      <div class="lib-toolbar">
+        <p class="lib-count" role="status"></p>
+        <button type="button" class="btn btn-ghost" data-lib="clear">${t("lib.clear")}</button>
+        <span class="lib-spacer"></span>
+        <label class="lib-field lib-inline"><span>${t("lib.sort")}</span>
+          <select class="input" id="lib-sort">${SORTS.map((s) => `<option value="${s}">${t("lib.sort." + s)}</option>`).join("")}</select></label>
+        <div class="lib-views" role="group" aria-label="${t("lib.view")}">
+          <button type="button" class="btn" data-view="grid">${t("lib.grid")}</button>
+          <button type="button" class="btn" data-view="table">${t("lib.table")}</button>
+        </div>
+      </div>
+      <details class="lib-help"><summary>${t("lib.helpTitle")}</summary><p>${t("lib.help")}</p></details>
+      <p class="lib-note" hidden></p>
+      <div class="lib-move"></div>
+      <div class="lib-results"></div>
+      <nav class="lib-pager" aria-label="${t("lib.pages")}"></nav>`;
+    $("#lib-sort").value = state.sort;
+    markView();
+  }
+
+  function markView() {
+    root.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+  }
+
+  function fillFilters() {
+    KEYS.forEach((key) => {
+      const select = $(`[data-filter="${key}"]`), counts = data.facets[key] || {};
+      const values = Object.keys(counts);
+      if (state[key] && !values.includes(state[key])) values.push(state[key]);
+      values.sort(key === "resolution" ? (a, b) => RES.indexOf(a) - RES.indexOf(b) : (a, b) => label(key, a).localeCompare(label(key, b)));
+      select.innerHTML = `<option value="">${t("lib.any")}</option>` +
+        values.map((v) => `<option value="${esc(v)}">${esc(label(key, v))} (${num(counts[v] || 0)})</option>`).join("");
+      select.value = state[key] || "";
+    });
+    const extra = MORE.filter(([k]) => state[k]).length;
+    $(".lib-more > summary").textContent = t("lib.more") + (extra ? ` (${extra})` : "");
+  }
+
+  // ── resultados ──
+  function reviewHtml(v) {
+    const parts = [v.review ? `<span class="lib-review" data-status="${v.review}">${t("rv." + v.review)}</span>` : "",
+      v.open_comments ? `<a href="${href(v)}">${t("cm.open", { n: v.open_comments })}</a>` : ""].filter(Boolean);
+    return parts.length ? `<p class="lib-facts lib-reviewline">${parts.join(" ")}</p>` : "";
+  }
+
+  function card(v, i) {
+    const tc = v.tech;
+    const facts = tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
+      tc.audio.length === 1 ? t("lib.tracks.one") : tc.audio.length ? t("lib.tracks.many", { n: tc.audio.length }) : t("lib.audio.0")].filter(Boolean) : [t("lib.noTech")];
+    const vp = encodeURIComponent(v.video_path);
+    return `<li class="lib-card">
+      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${thumb(v)}
+        ${tc && tc.resolution ? `<span class="lib-badge res">${t("lib.badge." + tc.resolution)}</span>` : ""}
+        ${tc && tc.duration != null ? `<span class="lib-badge time">${clock(tc.duration)}</span>` : ""}</a>
+      <div class="lib-body">
+        <div class="lib-titleline">${check(v, i)}<h2><a href="${href(v)}">${esc(v.video_name)}</a></h2></div>
+        <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
+        <p class="lib-facts">${esc(VFColl.label(v.folder))} · ${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</p>
+        ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
+        ${reviewHtml(v)}
+        ${statusHtml(v)}
+        <div class="lib-actions">
+          <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t("btn.play")}</button>
+          <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>SRT</a>
+          <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>TXT</a>
+          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${h.icon("download")}${t("btn.video")}</button>
+        </div>
+      </div></li>`;
+  }
+
+  function row(v, i) {
+    const tc = v.tech || { audio: [] };
+    return `<tr>
+      <td>${check(v, i)}</td>
+      <th scope="row"><a href="${href(v)}">${esc(v.video_name)}</a></th>
+      <td>${esc(VFColl.label(v.folder))}</td>
+      <td>${clock(tc.duration) || "—"}</td>
+      <td>${tc.width ? `${tc.width}×${tc.height}` : "—"}</td>
+      <td>${tc.video_codec ? esc(tc.video_codec.toUpperCase()) : "—"}</td>
+      <td>${tc.fps ? num(tc.fps) : "—"}</td>
+      <td>${rate(tc.bit_rate) || "—"}</td>
+      <td>${v.tech ? esc(audioText(tc)) : "—"}</td>
+      <td>${tc.size ? h.fmtBytes(tc.size) : "—"}</td>
+      <td>${statusHtml(v) || t("lib.st.ready")}${reviewHtml(v)}</td>
+      <td class="lib-rowactions">
+        <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t("btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
+        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t("btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>
+      </td></tr>`;
+  }
+
+  function table() {
+    const current = state.sort.replace("-", ""), desc = state.sort.startsWith("-");
+    const head = COLUMNS.map(([sort, name]) => !sort ? `<th scope="col">${t(name)}</th>`
+      : `<th scope="col"${current === sort ? ` aria-sort="${desc ? "descending" : "ascending"}"` : ""}>
+          <button type="button" data-sort="${sort}">${t(name)}${current === sort ? (desc ? " ↓" : " ↑") : ""}</button></th>`).join("");
+    return `<div class="lib-tablewrap" tabindex="0" role="region" aria-label="${t("lib.table")}">
+      <table class="lib-table"><thead><tr><th scope="col"><span class="vf-sr">${t("mv.pick")}</span></th>${head}
+      <th scope="col"><span class="vf-sr">${t("lib.col.actions")}</span></th></tr></thead>
+      <tbody>${items.map(row).join("")}</tbody></table></div>`;
+  }
+
+  function results() {
+    $(".lib-results").innerHTML = !items.length ? `<p class="lib-empty">${t("videos.none")}</p>`
+      : view === "table" ? table() : `<ul class="lib-grid">${items.map(card).join("")}</ul>`;
+  }
+
+  function paint() {
+    fillFilters();
+    $(".lib-count").textContent = `${num(data.total)} ${t(data.total === 1 ? "videos.one" : "videos.many")}`;
+    const note = $(".lib-note");
+    note.hidden = !data.without_tech;
+    if (data.without_tech) note.textContent = t("lib.pending", { n: data.without_tech });
+    results();
+    moveBar();
+    $(".lib-pager").innerHTML = data.pages < 2 ? "" : `
+      <button type="button" class="btn" data-page="${data.page - 1}" ${data.page <= 1 ? "disabled" : ""}>${t("lib.prev")}</button>
+      <span>${t("lib.pageOf", { n: data.page, total: data.pages })}</span>
+      <button type="button" class="btn" data-page="${data.page + 1}" ${data.page >= data.pages ? "disabled" : ""}>${t("lib.next")}</button>`;
+  }
+
+  // ── seleção e mudança de coleção ──
+  async function moveBar(msg) {
+    const bar = $(".lib-move");
+    bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("lib.selectPage")}</button>`
+      + (picked.size ? `<span>${t("mv.selected", { n: picked.size })}</span><select class="input" id="move-to" aria-label="${t("mv.to")}"></select>
+        <button type="button" class="btn btn-primary" data-move="go">${t("mv.move")}</button>
+        <button type="button" class="btn btn-ghost" data-move="clear">${t("mv.clear")}</button>` : `<span>${t("mv.hint")}</span>`)
+      + `<span role="status">${esc(msg || "")}</span>`;
+    if (!picked.size) return;
+    await VFColl.load();
+    if ($("#move-to")) VFColl.fill($("#move-to"), { empty: "coll.none" });
+  }
+
+  async function move(what) {
+    if (what === "clear") picked.clear();
+    if (what === "all") items.forEach((v) => { if (v.video_id) picked.add(v.video_path); });
+    if (what !== "go") { results(); return moveBar(); }
+    const folder = $("#move-to").value, target = (await VFColl.load()).find((c) => c.folder === folder);
+    const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_paths: [...picked], collection_id: target.id }) }).catch(() => null);
+    if (!r || !r.ok) return moveBar(t(r && r.status === 409 ? "mv.busy" : "mv.failed"));
+    picked.clear();
+    load();
+  }
+
+  // ── carga: o estado fica na URL, para guardar ou enviar um filtro pronto ──
+  function query() {
+    const p = new URLSearchParams();
+    if (state.q) p.set("q", state.q);
+    KEYS.forEach((k) => { if (state[k]) p.set(k, state[k]); });
+    if (state.sort !== "name") p.set("sort", state.sort);
+    if (state.page > 1) p.set("page", state.page);
+    return p;
+  }
+
+  async function load() {
+    if (root.hidden) return;
+    const mine = ++seq, p = query();
+    history.replaceState(null, "", "/?" + new URLSearchParams([["tab", "videos"], ...p]));
+    $(".lib-results").setAttribute("aria-busy", "true");
+    const [r] = await Promise.all([fetch("/api/library?" + p).then((res) => (res.ok ? res.json() : null)).catch(() => null), VFColl.load()]);
+    if (mine !== seq || root.hidden) return;
+    $(".lib-results").removeAttribute("aria-busy");
+    if (!r) { $(".lib-results").innerHTML = `<p class="lib-empty">${t("error.videos")}</p>`; return; }
+    data = r;
+    items = r.items;
+    state.page = r.page;
+    paint();
+  }
+  const change = (values) => { Object.assign(state, { page: 1 }, values); load(); };
+
+  // ── prévia ao passar o mouse (sem som; respeita "reduzir movimento") ──
+  function preview(box) {
+    const v = items[+box.dataset.preview];
+    if (!v || v.status !== "ready" || box.querySelector("video")) return;
+    const video = document.createElement("video");
+    Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "metadata", src: "/api/video?path=" + encodeURIComponent(v.video_path) });
+    video.addEventListener("loadedmetadata", () => { if (video.duration > 20) video.currentTime = video.duration * 0.1; });
+    video.addEventListener("error", () => video.remove());
+    box.appendChild(video);
+    video.play().catch(() => video.remove());
+  }
+  function stopPreview() {
+    clearTimeout(previewTimer);
+    root.querySelectorAll(".lib-thumb video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); });
+  }
+
+  function init(el, helpers) {
+    root = el;
+    h = helpers;
+    const q = new URLSearchParams(location.search);
+    if (q.get("tab") === "videos") {
+      state.q = q.get("q") || "";
+      KEYS.forEach((k) => { if (q.get(k)) state[k] = q.get(k); });
+      if (SORTS.includes(q.get("sort"))) state.sort = q.get("sort");
+      state.page = Number(q.get("page")) || 1;
+    }
+    skeleton();
+
+    root.addEventListener("input", (e) => {
+      if (e.target.id !== "lib-q") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => change({ q: e.target.value.trim() }), 280);
+    });
+    root.addEventListener("change", (e) => {
+      const el = e.target;
+      if (el.dataset.filter) change({ [el.dataset.filter]: el.value });
+      else if (el.id === "lib-sort") change({ sort: el.value });
+      else if (el.dataset.pick != null) {
+        const path = items[+el.dataset.pick].video_path;
+        if (el.checked) picked.add(path); else picked.delete(path);
+        moveBar();
+      }
+    });
+    root.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.action) return b.dataset.action === "play" ? h.play(items[+b.dataset.idx]) : h.download(b, items[+b.dataset.idx]);
+      if (b.dataset.move) return move(b.dataset.move);
+      if (b.dataset.page) return change({ page: +b.dataset.page });
+      if (b.dataset.sort) return change({ sort: state.sort === b.dataset.sort ? "-" + b.dataset.sort : b.dataset.sort });
+      if (b.dataset.view) {
+        view = b.dataset.view;
+        localStorage.setItem("vf-lib-view", view);
+        markView();
+        return results();
+      }
+      if (b.dataset.lib === "clear") {
+        KEYS.forEach((k) => { delete state[k]; });
+        $("#lib-q").value = "";
+        change({ q: "" });
+      }
+    });
+    if (matchMedia("(hover: hover)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      root.addEventListener("mouseover", (e) => {
+        const box = e.target.closest(".lib-thumb");
+        if (!box || box.contains(e.relatedTarget)) return;
+        previewTimer = setTimeout(() => preview(box), 400);
+      });
+      root.addEventListener("mouseout", (e) => {
+        const box = e.target.closest(".lib-thumb");
+        if (box && !box.contains(e.relatedTarget)) stopPreview();
+      });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") stopPreview(); });
+    }
+  }
+
+  window.VFLibrary = {
+    init,
+    show() { if (root.hidden) { root.hidden = false; } load(); },
+    hide() { stopPreview(); root.hidden = true; },
+    relabel() { skeleton(); if (data && !root.hidden) paint(); },
+    focusSearch() { $("#lib-q").focus(); },
+  };
+})();
