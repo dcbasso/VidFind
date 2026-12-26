@@ -73,7 +73,7 @@ from shared.media import (
     sanitize_filename as _sanitize_filename,
     sanitize_rel_folder as _sanitize_rel_folder,
 )
-from auth import load_current_user, login_required, scope_required, admin_required
+from auth import admin_required, can_create, can_see_queue, load_current_user, login_required, scope_required
 from openapi import build_openapi_spec
 from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
@@ -337,7 +337,9 @@ def auth_logout():
 @app.route("/api/auth/me")
 @login_required
 def auth_me():
-    return jsonify({"user": load_current_user()})
+    me = load_current_user()
+    # o menu usa para mostrar só o que a pessoa pode abrir
+    return jsonify({"user": {**me, "access": {"queue": can_see_queue(me), "create": can_create(me)}}})
 
 
 @app.route("/api/openapi.json")
@@ -367,6 +369,7 @@ def upload_page():
 
 
 @app.route("/admin")
+@app.route("/queue")
 @login_required
 def admin_page():
     return render_template("admin.html")
@@ -400,6 +403,8 @@ def users_update(user_id: int):
     me = load_current_user()
     if user_id == me["id"] and data.get("active") is False:
         return jsonify({"error": "cannot_deactivate_self"}), 400
+    if data.get("create_access", None) not in (True, False, None):
+        return jsonify({"error": "create_access_invalid"}), 400
     try:
         user = update_user(
             user_id,
@@ -407,6 +412,7 @@ def users_update(user_id: int):
             role=data.get("role"),
             active=data.get("active"),
             password=data.get("password") or None,
+            create_access=data.get("create_access", "keep"),
         )
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -475,6 +481,8 @@ def settings_endpoint():
         if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
             return jsonify({"error": "gpu_unavailable"}), 409
         set_setting("conversion_device", data["conversion_device"])
+    if "queue_editors" in data:
+        set_setting("queue_editors", "1" if data["queue_editors"] in (True, "1") else "0")
     if "conversion_force_cpu" in data:
         set_setting("conversion_force_cpu", "1" if data["conversion_force_cpu"] in (True, "1") else "0")
     if "default_timebox_interval" in data:
@@ -1456,7 +1464,10 @@ def jobs_collection():
                 "started_at", "finished_at", "prompt_tokens", "completion_tokens")
         creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
                      for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]
-        return jsonify({"jobs": list_jobs(status=status, limit=limit), "tech": tech.progress(),
+        me = load_current_user()
+        everything = can_see_queue(me)
+        return jsonify({"jobs": list_jobs(status=status, limit=limit, created_by=None if everything else me["id"]),
+                        "tech": tech.progress() if everything else None, "own_only": not everything,
                         "creations": [c for c in creations if not status or c["status"] == status]})
 
     me = load_current_user()
@@ -1513,7 +1524,8 @@ def jobs_collection():
 @login_required
 def job_detail(job_id: int):
     job = get_job_detail(job_id)
-    if not job:
+    me = load_current_user()
+    if not job or (not can_see_queue(me) and job.get("created_by") != me["id"]):
         abort(404)
     return jsonify({"job": job})
 
@@ -1532,7 +1544,8 @@ def _control_job_endpoint(job_id: int, action: str):
     job = get_job_detail(job_id)
     if not job:
         abort(404)
-    if me["role"] != "admin" and job.get("created_by") not in (None, me["id"]):
+    mine = (None, me["id"]) if can_see_queue(me) else (me["id"],)
+    if me["role"] != "admin" and job.get("created_by") not in mine:
         return jsonify({"error": "forbidden"}), 403
     data = request.get_json(silent=True) or {}
     updated = control_job(job_id, action, priority=data.get("priority"))

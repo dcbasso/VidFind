@@ -780,7 +780,7 @@
       if (j.status === "paused") btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'resume')">${t("q.resume")}</button>`);
       if (["failed", "canceled"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'retry')">${t("q.retry")}</button>`);
       if (["queued", "running", "paused"].includes(j.status)) btns.push(`<button class="action-btn" onclick="ctrlJob(${j.id},'cancel')">${t("q.cancel")}</button>`);
-      btns.push(`<a class="action-btn" href="/admin">${t("mt.queue")}</a>`);
+      btns.push(`<a class="action-btn" href="/queue">${t("mt.queue")}</a>`);
       act.innerHTML = btns.join("");
 
       if (!jobPollTimer && ["queued", "running", "canceling"].includes(j.status)) {

@@ -244,7 +244,8 @@ Ignorados quando o foco está num campo (exceto `Esc`).
 ## 5.2 Adicionar (`/upload`) e Admin
 
 - `/upload?src=file|link|folder`: enviar arquivo (no próprio template), de um link (`static/add_link.js`) e pasta de rede (`static/add_folder.js`); estilo em `add.css`. `/?tab=downloader` e `/admin#inbox` redirecionam
-- Admin em quatro grupos (`.adm-nav`): Fila; Acervo (Coleções, Tags, Campos); IA (Modelos, Medições, Skills); Sistema (Usuários, API Keys, Configurações)
+- **Fila** é tela própria (`/queue`, mesmo template do Admin; `/admin#queue` redireciona). Menu: "Admin" só para administradores; "Fila" e "Área criativa" conforme `access` de `/api/auth/me` (editor sem Área criativa vê "Receitas" no menu principal)
+- Admin em três grupos (`.adm-nav`): Acervo (Coleções, Tags, Campos); IA (Modelos, Medições, Skills); Sistema (Usuários, API Keys, Configurações)
 - Campos personalizados: `static/fields.js` + `fields.css` (`VFFields.video`, `.manager`, `.showHits`). Sugestão da IA nunca é gravada sem a pessoa salvar
 
 ---

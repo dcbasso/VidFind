@@ -152,7 +152,7 @@
       ${link("/upload", "nav.add")}
       <hr>
       <a class="vf-link" href="/admin#collections" data-i18n="coll.title"></a>
-      ${link("/admin", "nav.admin")}${link("/profile", "nav.profile")}
+      ${link("/queue", "nav.queue")}${link("/admin", "nav.admin")}${link("/profile", "nav.profile")}
     </nav>${page === "index" ? keys : ""}`;
 
   const top = document.createElement("header");
@@ -206,6 +206,22 @@
     top.querySelector("#vf-q").focus();
   });
 
+  // "Admin" só para quem administra; Fila e Área criativa conforme o que o admin liberou
+  const item = (href) => side.querySelector(`a[href="${href}"]`);
+  item("/admin").hidden = true;
+  function applyAccess() {
+    if (!me || !me.access) return;
+    item("/admin").hidden = me.role !== "admin";
+    item("/queue").hidden = !me.access.queue;
+    if (me.access.create) return;
+    // Receitas mora dentro de Criar: sem a Área criativa, sobe para o menu principal
+    const sub = side.querySelector("#nav-sub-create");
+    const recipes = sub.querySelector('[data-tab="receitas"]');
+    if (recipes) { recipes.classList.remove("nav-sub-item"); sub.before(recipes); }
+    side.querySelector('#nav-list > [data-tab="criar"]').hidden = true;
+    sub.querySelectorAll("[data-group]").forEach((a) => { a.hidden = true; });
+  }
+
   let me = null;
   function render() {
     VFI18N.applyStatic(skip.parentNode);
@@ -239,7 +255,7 @@
     }
     render();
   });
-  fetch("/api/auth/me").then((r) => r.json()).then((d) => { me = d.user || null; render(); }).catch(() => {});
+  fetch("/api/auth/me").then((r) => r.json()).then((d) => { me = d.user || null; render(); applyAccess(); }).catch(() => {});
   config((cfg) => {
     const logo = side.querySelector("#vf-logo");
     // nome diferente do padrão ou logo próprio em config.json substituem o logo em texto

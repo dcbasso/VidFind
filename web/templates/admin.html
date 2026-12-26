@@ -16,6 +16,8 @@
   <link rel="stylesheet" href="/static/fields.css">
   <script src="/static/fields.js"></script>
   <style>
+    .adm.queue-only { grid-template-columns: minmax(0, 1fr); }
+    .adm.queue-only .adm-nav { display: none; }
     .adm { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; align-items: start; }
     .adm-body { min-width: 0; }
     .adm-body > .card { overflow-x: auto; }
@@ -58,10 +60,6 @@
     <div class="adm">
     <nav class="adm-nav" data-i18n-aria="admin.sections">
       <div class="adm-group">
-        <h2 data-i18n="admin.g.queue"></h2>
-          <button class="tab-btn active" data-tab="queue" data-i18n="admin.tab.queue"></button>
-      </div>
-      <div class="adm-group">
         <h2 data-i18n="admin.g.library"></h2>
           <button class="tab-btn" data-tab="collections" data-i18n="coll.title"></button>
           <button class="tab-btn admin-only hidden" data-tab="tags" data-i18n="tags.title"></button>
@@ -83,7 +81,7 @@
     <div class="adm-body">
 
     <!-- TAB: Queue -->
-    <div id="pane-queue" class="card">
+    <div id="pane-queue" class="card hidden">
       <div class="row" style="justify-content:space-between;margin-bottom:14px">
         <div class="section-title" style="margin:0" data-i18n="q.title"></div>
         <div class="row">
@@ -99,6 +97,7 @@
           <button class="btn" onclick="loadJobs()" data-i18n="q.refresh"></button>
         </div>
       </div>
+      <p class="muted hidden" id="queue-own" data-i18n="q.ownOnly" style="margin-bottom:12px"></p>
       <div id="jobs-container" class="muted" data-i18n="q.loading"></div>
     </div>
 
@@ -142,11 +141,11 @@
     <div id="pane-users" class="card hidden">
       <div class="section-title" data-i18n="users.title"></div>
       <form id="create-user-form" class="grid-2" style="margin-bottom:18px">
-        <div class="field"><label data-i18n="common.name"></label><input class="input" id="u-name" required></div>
-        <div class="field"><label data-i18n="common.email"></label><input class="input" id="u-email" type="email" required></div>
-        <div class="field"><label data-i18n="users.password"></label><input class="input" id="u-pass" type="password" required minlength="6"></div>
+        <div class="field"><label for="u-name" data-i18n="common.name"></label><input class="input" id="u-name" required></div>
+        <div class="field"><label for="u-email" data-i18n="common.email"></label><input class="input" id="u-email" type="email" required></div>
+        <div class="field"><label for="u-pass" data-i18n="users.password"></label><input class="input" id="u-pass" type="password" required minlength="6"></div>
         <div class="field">
-          <label data-i18n="common.role"></label>
+          <label for="u-role" data-i18n="common.role"></label>
           <select class="select" id="u-role">
             <option value="editor" data-i18n="role.editor"></option>
             <option value="admin" data-i18n="role.admin"></option>
@@ -155,7 +154,7 @@
         <div><button class="btn btn-primary" type="submit" data-i18n="users.create"></button></div>
       </form>
       <table class="table">
-        <thead><tr><th data-i18n="common.name"></th><th data-i18n="common.email"></th><th data-i18n="common.role"></th><th data-i18n="common.status"></th><th data-i18n="common.actions"></th></tr></thead>
+        <thead><tr><th data-i18n="common.name"></th><th data-i18n="common.email"></th><th data-i18n="common.role"></th><th data-i18n="users.creative"></th><th data-i18n="common.status"></th><th data-i18n="common.actions"></th></tr></thead>
         <tbody id="users-tbody"></tbody>
       </table>
     </div>
@@ -273,6 +272,12 @@
         </div>
         <button class="btn btn-primary" type="submit" data-i18n="set.save"></button>
       </form>
+      <div style="max-width:520px;margin-top:24px">
+        <div class="section-title" data-i18n="set.queueTitle"></div>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:normal">
+          <input type="checkbox" id="set-queue-editors"><span data-i18n="set.queueEditors"></span></label>
+        <p class="muted" data-i18n="set.queueEditorsHelp"></p>
+      </div>
       <div id="cr-box" style="max-width:520px;margin-top:24px">
         <div class="section-title" data-i18n="cr.settingsTitle"></div>
         <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:normal">
@@ -293,7 +298,9 @@
   <script>
 
     let me = null;
-    let activeTab = "queue";
+    // /queue é a Fila (tela própria); /admin são as seções de administração
+    const isQueue = location.pathname === "/queue";
+    let activeTab = isQueue ? "queue" : "";
 
     function esc(s) {
       return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -325,9 +332,14 @@
       }
 
       await VFColl.load();
+      if (isQueue) {
+        document.getElementById("pane-queue").classList.remove("hidden");
+        loadJobs();
+        setInterval(loadJobs, 3000);
+        return;
+      }
       openHash();
-      loadJobs();
-      setInterval(() => { if (activeTab === "queue") loadJobs(); }, 3000);
+      if (!activeTab) document.querySelector(`.tab-btn[data-tab="${me.role === "admin" ? "users" : "collections"}"]`).click();
     }
 
     function renderUser() {
@@ -357,6 +369,7 @@
       box.append(table);
     }
     function openHash() {
+      if (location.hash === "#queue") return location.replace("/queue");              // endereço antigo
       if (location.hash === "#inbox") return location.replace("/upload?src=folder");   // endereço antigo
       const b = location.hash && document.querySelector(`.tab-btn[data-tab="${CSS.escape(location.hash.slice(1))}"]:not(.hidden)`);
       if (b) b.click();
@@ -390,6 +403,7 @@
       const st = document.getElementById("queue-filter").value;
       const url = "/api/jobs" + (st ? `?status=${encodeURIComponent(st)}` : "");
       const data = await fetch(url).then(r => r.json());
+      document.getElementById("queue-own").classList.toggle("hidden", !data.own_only);
       const box = document.getElementById("jobs-container");
       const all = VFJobs.merge(data.jobs || [], data.creations || []);
       if (!all.length) {
@@ -436,7 +450,7 @@
               ${canRetry ? `<button class="btn btn-sm btn-primary" onclick="jobAction(${j.id},'retry')">${t("q.retry")}</button>` : ""}
               ${canCancel ? `<button class="btn btn-sm btn-danger" onclick="jobAction(${j.id},'cancel')">${t("q.cancel")}</button>` : ""}
               ${me && me.role === "admin" && ["queued","paused"].includes(j.status) ? `
-                <select class="select" style="width:auto;padding:3px 6px;font-size:11px" onchange="setJobPrio(${j.id}, this.value)">
+                <select class="select" style="width:auto;padding:3px 6px;font-size:11px" aria-label="${esc(t("q.priorityOf", { id: j.id }))}" onchange="setJobPrio(${j.id}, this.value)">
                   <option value="1" ${j.priority<=2?'selected':''}>${t("prio.low")}</option>
                   <option value="5" ${j.priority>2&&j.priority<8?'selected':''}>${t("prio.normal")}</option>
                   <option value="10" ${j.priority>=8?'selected':''}>${t("prio.high")}</option>
@@ -509,13 +523,19 @@
 
     // Users (Admin)
     async function loadUsers() {
-      const data = await fetch("/api/users").then(r => r.json());
+      const [data, meta] = await Promise.all(["/api/users", "/api/create/meta"].map((u) => fetch(u).then((r) => r.json())));
+      const byDefault = t(meta.editors_enabled ? "users.create.on" : "users.create.off");
+      const createCell = (u) => u.role === "admin" ? `<span class="muted">${t("users.create.always")}</span>` :
+        `<select class="select" style="width:auto" aria-label="${esc(t("users.creative") + ": " + u.name)}" onchange="setCreate(${u.id}, this.value)">${
+          [["", t("users.create.default", { v: byDefault })], ["1", t("users.create.on")], ["0", t("users.create.off")]].map(([v, label]) =>
+            `<option value="${v}" ${v === (u.create_access === null ? "" : u.create_access ? "1" : "0") ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>`;
       const tb = document.getElementById("users-tbody");
       tb.innerHTML = (data.users || []).map(u => `
         <tr>
           <td>${esc(u.name)}</td>
           <td>${esc(u.email)}</td>
           <td><span class="badge">${esc(t("role." + u.role))}</span></td>
+          <td>${createCell(u)}</td>
           <td><span class="badge ${u.active ? "badge-completed" : "badge-canceled"}">${t(u.active ? "users.active" : "users.inactive")}</span></td>
           <td>
             ${u.id !== me.id ? `<button class="btn btn-sm" onclick="toggleUser(${u.id}, ${!u.active})">${t(u.active ? "common.deactivate" : "common.activate")}</button>` : `<span class='muted'>${t("users.you")}</span>`}
@@ -540,6 +560,16 @@
       flash(t("users.created"), false);
       loadUsers();
     });
+
+    async function setCreate(id, value) {
+      const r = await fetch(`/api/users/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ create_access: value === "" ? null : value === "1" }),
+      });
+      flash(t(r.ok ? "set.saved" : "set.error"), !r.ok);
+      if (!r.ok) loadUsers();
+    }
 
     async function toggleUser(id, active) {
       await fetch(`/api/users/${id}`, {
@@ -808,6 +838,14 @@
     async function loadSettings() {
       const data = await fetch("/api/settings").then(r => r.json());
       const s = data.settings || {};
+      const queue = document.getElementById("set-queue-editors");
+      queue.checked = s.queue_editors !== "0";
+      queue.onchange = async () => {
+        const r = await fetch("/api/settings", { method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ queue_editors: queue.checked }) });
+        flash(t(r.ok ? "set.saved" : "set.error"), !r.ok);
+        if (!r.ok) queue.checked = !queue.checked;
+      };
       document.getElementById("set-interval").value = s.default_timebox_interval || 10;
       document.getElementById("set-interval-val").textContent = (s.default_timebox_interval || 10) + "s";
       document.getElementById("set-lang").value = s.default_language || "pt-BR";
@@ -896,6 +934,11 @@
 
     // textos estáticos e os montados por script; trocar o idioma refaz os dois
     function renderStatic() {
+      if (isQueue) {
+        document.querySelector(".adm").classList.add("queue-only");
+        for (const [sel, key] of [["title", "queue.pageTitle"], [".page-title", "queue.title"], [".page-title + p", "queue.intro"]])
+          document.querySelector(sel).setAttribute("data-i18n", key);
+      }
       VFI18N.applyStatic();
       document.querySelectorAll("#mt-period option[value='7'], #mt-period option[value='30']").forEach(o => { o.textContent = t("mt.days", { n: o.value }); });
     }

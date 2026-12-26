@@ -193,3 +193,10 @@ Se nada for dito, vale a coluna "Proposta".
 | Menu lateral ou no topo? | lateral |
 | Quem muda o status de revisão? | admin e editor |
 | Lista dos campos personalizados | definir antes da etapa 9 |
+
+## Ajustes finos depois das etapas (branch redesign-dec-2026-11)
+
+- [x] Menu: Fila separada do Admin; Admin só para administradores
+- [x] Admin escolhe se editores veem a fila (padrão: veem)
+- [x] Área criativa liberada ou bloqueada por usuário
+- [ ] Teste do usuário

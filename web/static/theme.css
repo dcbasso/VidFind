@@ -237,6 +237,7 @@ body.vf-shell { padding-left: 216px; }
   display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px; border-radius: var(--radius-sm);
   color: var(--color-neutral-400); text-decoration: none; font-size: 14px;
 }
+#nav-list a[hidden] { display: none; }
 #nav-list a:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); color: var(--color-text); }
 #nav-list a.active { background: color-mix(in srgb, var(--color-text) 11%, transparent); color: var(--color-text); font-weight: 600; }
 #nav-list .nav-label { flex: 1; }

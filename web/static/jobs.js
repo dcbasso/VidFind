@@ -136,7 +136,7 @@
   function render() {
     const active = [...jobs, ...creations].filter((j) => ACTIVE.includes(j.status)).length;
     tab.innerHTML = `${esc(t("jobs.tab"))}${active ? ` <b>${active}</b>` : ""}`;
-    tab.setAttribute("aria-label", t("jobs.title"));
+    tab.setAttribute("aria-label", `${t("jobs.tab")}${active ? ` ${active}` : ""} — ${t("jobs.title")}`);
     if (panel.hidden) return;
     const list = merge(extra ? [extra, ...jobs] : jobs, creations);
     const top = panel.scrollTop;

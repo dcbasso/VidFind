@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
+    "queue_editors": "1",          # editores veem a fila toda (0 = só os próprios envios)
     "conversion_device": "auto",
     "conversion_force_cpu": "0",
     "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
@@ -631,6 +632,9 @@ def init_db(db_path: str | None = None) -> None:
             for column in columns:
                 if column.split()[0] not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+        # Área criativa por pessoa: NULL segue o padrão (setting `create_editors`)
+        if "create_access" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}:
+            conn.execute("ALTER TABLE users ADD COLUMN create_access INTEGER")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -761,6 +765,7 @@ def update_user(
     role: str | None = None,
     active: bool | None = None,
     password: str | None = None,
+    create_access: bool | str | None = "keep",     # True/False liga ou bloqueia, None volta ao padrão
     db_path: str | None = None,
 ) -> dict | None:
     fields, params = [], []
@@ -775,6 +780,9 @@ def update_user(
     if active is not None:
         fields.append("active = ?")
         params.append(1 if active else 0)
+    if create_access != "keep":
+        fields.append("create_access = ?")
+        params.append(None if create_access is None else int(bool(create_access)))
     if password:
         fields.append("password_hash = ?")
         params.append(hash_password(password))
@@ -797,6 +805,7 @@ def _user_dict(row: sqlite3.Row) -> dict:
         "role": row["role"],
         "active": bool(row["active"]),
         "created_at": row["created_at"],
+        "create_access": None if row["create_access"] is None else bool(row["create_access"]),
     }
 
 
@@ -845,7 +854,7 @@ def authenticate_api_key(raw_key: str, db_path: str | None = None) -> dict | Non
         row = conn.execute(
             """
             SELECT k.id AS key_id, k.scopes, k.expires_at, k.revoked_at,
-                   u.id, u.email, u.name, u.role, u.active, u.created_at
+                   u.id, u.email, u.name, u.role, u.active, u.created_at, u.create_access
             FROM api_keys k
             JOIN users u ON u.id = k.user_id
             WHERE k.key_hash = ?
@@ -1666,12 +1675,16 @@ def list_jobs(
     *,
     status: str | None = None,
     video_id: int | None = None,
+    created_by: int | None = None,
     limit: int = 100,
     db_path: str | None = None,
 ) -> list[dict]:
     conn = get_db(db_path)
     try:
         clauses, params = [], []
+        if created_by is not None:
+            clauses.append("j.created_by = ?")
+            params.append(created_by)
         if status:
             clauses.append("j.status = ?")
             params.append(status)

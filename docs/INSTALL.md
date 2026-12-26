@@ -127,6 +127,18 @@ takes the internal id, not the name on screen: `auto`, `grafite` (Core), `lago` 
 `claro` (Staging), `estudio` (Baseline), `contraste` (Validation), `sepia` (Legacy), `papel` (Dictionary).
 Nothing to install.
 
+## Who sees the queue and the creative area (new interface)
+
+The queue has its own menu entry, **Queue**; **Admin** appears only for administrators (editors reach their API keys from
+**Profile**). Nothing to install.
+
+- **Queue for editors** — on by default. **Admin > Global Settings > Processing queue** turns it off: the menu entry is
+  hidden and each editor only follows their own submissions.
+- **Creative area per person** — **Admin > Users**, column *Creative area*: *Default*, *Allowed* or *Blocked*. *Default*
+  follows the switch in **Admin > Global Settings**. Administrators are always allowed.
+
+Both rules apply to the new interface only; the old one on port 8080 does not enforce them.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
