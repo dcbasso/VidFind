@@ -115,7 +115,7 @@ http://localhost:8080
 |---|---|
 | **Subtitles** | Spoken words — indexed from Whisper transcription |
 | **Scenes** | Visual content — indexed from LLaVA frame descriptions |
-| **Videos** | Lists all indexed videos |
+| **Videos** | The library: every video with its technical data and filters |
 
 ---
 
@@ -125,7 +125,7 @@ http://localhost:8080
 |---|---|
 | Search by speech | "Subtitles" tab — type any word |
 | Search by scene | "Scenes" tab — describe what you see |
-| Filter by collection | Left sidebar |
+| Filter by collection | "Collection" selector |
 | Watch exact moment | "▶ Watch" button on result |
 | View full transcript | "≡ Subtitles" button on result |
 | Download subtitle (.srt) | "↓ SRT" button |
@@ -133,6 +133,29 @@ http://localhost:8080
 | Download video | "↓ Video" button |
 | Import from YouTube, Instagram, TikTok… | "Downloader" tab — paste the links ([docs](docs/DOWNLOADER.md)); requires `docker compose up -d --build downloader web` |
 | Choose conversion formats (H.264, H.265…) | Profile > "Perfis de conversão" ([docs](docs/CONVERSION.md)) |
+
+---
+
+## New in the redesign (preview)
+
+These are on the `redesign-dec-2026` branch, not on `main` yet. The new interface runs next to the current one, on
+port 8090, over the same data ([how to start it](docs/INSTALL.md#testing-the-new-interface-side-by-side-temporary)).
+Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
+
+| Feature | What it does |
+|---|---|
+| Technical data | Container, video, **every** audio track and embedded subtitles of each file, read automatically (`GET /api/video/tech`) |
+| New layout | Side menu and top bar on every screen; themes Grafite, Lago, Ameixa and Claro; works on phones |
+| Library | "Videos": filter by collection, tag, resolution (4K, Full HD, HD, vertical), number of audio tracks, status, codec and language, e.g. *which videos have 2 audio tracks* |
+| Grid and technical table | Silent preview on hover; sortable table with resolution, codec, fps, bit rate, audio and size |
+| Shareable filters | The page address keeps the filter (`/?tab=videos&resolution=fhd&audio=2`) |
+| Library API | `GET /api/library`: filtering, sorting and pages on the server |
+| Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
+| Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
+| Video page | Player with **captions**, timeline of speech, scenes and cuts (keyboard operable), transcript that follows playback, and a side panel with full technical data. Downloads, collection, thumbnail, tags and delete are under **Manage** |
+| Comments | Notes tied to a moment of the video, shown on the timeline, with replies, resolve and *Cut from here* |
+| Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |
+| Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |
 
 ---
 

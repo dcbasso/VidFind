@@ -6,7 +6,7 @@ Protótipo de referência (privado, dados fictícios): https://claude.ai/artifac
 ## Regras para todas as etapas
 
 - Vanilla JS/CSS, sem framework nem build. Nenhuma cor ou texto fixo; texto novo em pt, en e es.
-- Uma branch e um PR por etapa, testada na VM (`llms-env`) antes do merge. O destino do merge está em "Duas interfaces".
+- Uma branch (`redesign-dec-2026-01`, `-02`, …) e um PR por etapa, sempre para `redesign-dec-2026`, testada na VM (`llms-env`) antes do merge. A `main` só muda no aceite.
 - Banco: só mudanças que acrescentam (tabelas e colunas novas). Cópia do `vidfind.db` antes do deploy.
 - Cada etapa sai com explicação na tela, `docs/INSTALL.md`, `scripts/install.sh`, `FRONTEND.md` e OpenAPI atualizados quando afetados.
 - Tela conferida em 1440 px e 390 px, nos quatro temas, e pelos critérios de "Acessibilidade".
@@ -21,9 +21,9 @@ Protótipo de referência (privado, dados fictícios): https://claude.ai/artifac
 - A nova é um segundo container web (`web-next`, em `docker-compose.next.yml`), construído de uma segunda pasta do repositório na VM. Só o web é duplicado.
 - Banco, vídeos, legendas, busca, fila e GPU são os mesmos. O que for enviado, editado ou **apagado na 8090 vale também na 8080**.
 - Mesmo `SECRET_KEY`: um login serve para as duas. Tema e idioma ficam separados por porta.
-- Telas vão para a `redesign-dec-2026`. Mudanças no indexer e nos dados comuns (etapa 1, por exemplo) vão para a `main`, porque há um só indexer; precisam funcionar com a interface atual.
+- Tudo vai para a `redesign-dec-2026`, inclusive indexer e dados. Há um só indexer na VM, construído dessa branch; o que ele mudar precisa funcionar com a interface atual.
 - A tarefa que preenche a ficha técnica também pega o que for enviado pela 8080 e limpa sobras de vídeos apagados.
-- A `main` é trazida para a `redesign-dec-2026` a cada etapa.
+- Se a `main` receber correções, elas são trazidas para a `redesign-dec-2026`.
 
 ### Aceite e troca
 
@@ -116,12 +116,18 @@ Base para filtros, tabela e assistente.
 
 ### 4. Página do vídeo
 
+Feita na branch `redesign-dec-2026-05`.
+
 - Player, linha do tempo (falas, cenas, cortes) e painel lateral.
 - **Detalhes** com a ficha completa e a visão em tela larga.
 - "Gerenciar" reúne baixar, mover, miniatura, tags e apagar.
 - Manter o que já existe: progresso ao vivo, idiomas, resoluções, skills.
 
 ### 5. Assistente em qualquer tela
+
+Feita antes da etapa 4, a pedido (branch `redesign-dec-2026-04`): balão que pode ser desligado no Perfil, conversa que
+acompanha a navegação, agente sempre ligado com a ficha técnica e espera compacta com palavras do ofício.
+
 
 - Painel lateral (botão **IA** e Ctrl+J) e página cheia, com o mesmo conteúdo.
 - Conversas: criar, renomear, apagar, agrupadas por data. Aproveita `ai_conversations`.
@@ -130,6 +136,9 @@ Base para filtros, tabela e assistente.
 - **Pronto quando:** "quais vídeos têm 2 áudios?" devolve o mesmo resultado que o filtro do Acervo.
 
 ### 6. Comentários e status de revisão
+
+Feita na branch `redesign-dec-2026-06`: comentários com instante, respostas e resolver; marcadores na linha do tempo;
+"criar corte daqui"; status no vídeo, filtro e selo no Acervo e no assistente.
 
 - Comentário com o instante do vídeo, respostas e resolver; marcadores na linha do tempo; "criar corte daqui".
 - Status: em revisão, ajustar, aprovado.
@@ -150,6 +159,15 @@ Base para filtros, tabela e assistente.
 
 - Campos definidos pelo admin por coleção, pesquisáveis.
 - Sugestão de preenchimento pela IA, sempre revisada por uma pessoa.
+
+### 10. Revisão dos temas
+
+Antes do aceite, com as telas já prontas e em uso.
+
+- Rever Grafite, Lago, Ameixa e Claro em todas as telas: cores, contraste, destaque, estados (foco, erro, seleção).
+- Decidir o tema padrão, se algum sai, entra ou muda, e se vale seguir o claro/escuro do sistema.
+- Levar ao mesmo padrão o que ainda tiver estilo próprio nas telas antigas (botões, rótulos em maiúsculas, tabelas).
+- **Pronto quando:** você aprovar os temas na 8090 e o axe-core não apontar falhas em nenhum deles.
 
 ## Decisões em aberto
 
