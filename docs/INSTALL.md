@@ -69,6 +69,23 @@ stores the result. Nothing to enable: after an update it reads the existing arch
 file, and the jobs panel shows the progress. Missing or unreadable files are listed in `docker compose logs indexer`
 (lines with `Ficha técnica`). Query one video with `GET /api/video/tech?video_path=`.
 
+## Testing the new interface side by side (temporary)
+
+While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
+the current screens. Database, videos, search, queue and GPU are **shared**: anything uploaded, edited or deleted on
+8090 also changes on 8080. From the installation folder:
+
+```bash
+git fetch && git worktree add --detach ../vidfind-next origin/redesign-dec-2026
+# .env: append ":../vidfind-next/docker-compose.next.yml" to COMPOSE_FILE
+#       (create COMPOSE_FILE=docker-compose.yml:... if absent) and add NEXT_SOURCE=../vidfind-next
+docker compose build web-next && docker compose up -d --no-deps web-next
+```
+
+To update it: `git -C ../vidfind-next fetch && git -C ../vidfind-next checkout --detach origin/redesign-dec-2026`, then
+run the last command again. Do not rebuild `web` from a folder that already has the new screens.
+To remove it: `docker compose rm -sf web-next`, then undo the two `.env` lines.
+
 ## Área criativa (vídeos e ebooks)
 
 Cadastros, roteiro, ebook (PDF, EPUB, HTML) e a montagem de vídeo já vêm com o `web` e o `indexer`. São opcionais:
