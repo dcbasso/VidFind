@@ -2,7 +2,7 @@
    Carregado como primeiro elemento do <body>: o menu já existe quando o script da página roda.
    data-page="login" aplica só o tema; dentro de um quadro (?embed=1) também. Depende de i18n.js. */
 (function () {
-  const THEMES = ["grafite", "lago", "ameixa", "claro"];
+  const THEMES = ["auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"];
   const OLD = { nocturne: "grafite", onedark: "grafite", ocean: "lago", palenight: "ameixa" };
   const page = document.currentScript.dataset.page || "";
   const embed = new URLSearchParams(location.search).get("embed") === "1";
@@ -10,16 +10,22 @@
   const t = (k, v) => VFI18N.t(k, v);
   const known = (id) => (THEMES.includes(id) ? id : OLD[id] || null);
   const saved = known(localStorage.getItem("vf-theme"));
+  // "auto" é a escolha; em data-theme vai sempre um tema de verdade (claro ou grafite, como o sistema)
+  const light = matchMedia("(prefers-color-scheme: light)");
+  const resolve = (id) => (id === "auto" ? (light.matches ? "claro" : "grafite") : id);
+  let choice = "grafite";
 
   function setTheme(id, remember) {
     id = known(id) || "grafite";
-    root.setAttribute("data-theme", id);
+    choice = id;
+    root.setAttribute("data-theme", resolve(id));
     if (remember) localStorage.setItem("vf-theme", id);
     const sel = document.getElementById("vf-theme-sel");
     if (sel) sel.value = id;
   }
   setTheme(saved || "grafite", !!saved);
   window.VFTheme = { list: THEMES, set: setTheme };
+  light.addEventListener("change", () => { if (choice === "auto") setTheme("auto"); });
 
   // config.json: nome, logo próprio, tema e idioma padrão (a escolha da pessoa vale mais)
   function config(apply) {
@@ -102,7 +108,7 @@
     if (e.key === "Escape" && document.body.classList.contains("vf-open")) { showMenu(false); menu.focus(); }
   });
 
-  setTheme(root.getAttribute("data-theme"));
+  setTheme(choice);
   top.querySelector("#vf-theme-sel").addEventListener("change", (e) => setTheme(e.target.value, true));
   top.querySelector("#logout-btn").addEventListener("click", async () => {
     await fetch("/api/auth/logout", { method: "POST" });

@@ -174,6 +174,9 @@ Feita na branch `redesign-dec-2026-08`. Não há lista pronta: o admin cria os c
 
 Antes do aceite, com as telas já prontas e em uso.
 
+Na branch `redesign-dec-2026-10`: os quatro atuais ficam; entram Estúdio, Alto contraste, Sépia, Papel e Automático.
+Faltam a sua aprovação e os nomes com foco em MDM.
+
 - Rever Grafite, Lago, Ameixa e Claro em todas as telas: cores, contraste, destaque, estados (foco, erro, seleção).
 - Decidir o tema padrão, se algum sai, entra ou muda, e se vale seguir o claro/escuro do sistema.
 - Levar ao mesmo padrão o que ainda tiver estilo próprio nas telas antigas (botões, rótulos em maiúsculas, tabelas).

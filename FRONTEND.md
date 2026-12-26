@@ -31,7 +31,7 @@ Permite que quem usa o projeto personalize a identidade visual **sem alterar có
 |-------|------|-----------|
 | `logo_url` | string ou null | URL/path da logo. Vazio (padrão) mostra o logo em texto. |
 | `title` | string ou null | Nome exibido no menu lateral (no lugar do logo em texto) e na aba do navegador. |
-| `theme` | `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` | Tema padrão (pode ser sobrescrito pelo usuário via seletor). |
+| `theme` | `"auto"` \| `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` \| `"estudio"` \| `"contraste"` \| `"sepia"` \| `"papel"` | Tema padrão (pode ser sobrescrito pelo usuário via seletor). |
 | `lang` | `"pt"` \| `"en"` \| `"es"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário via seletor). |
 | `resolutions` | string[] | Tokens de resolução para o menu de download, em ordem de exibição. Ver §4.3. |
 
@@ -55,7 +55,9 @@ sombras **derivam por fórmula** (`color-mix`) desses 5 valores. Assim um tema n
 precisa dessas 5 linhas.
 
 Os tokens ficam **só em `web/static/theme.css`** (nenhuma página redefine cores). Temas: `grafite` (padrão),
-`lago`, `ameixa` e `claro`. No tema claro a rampa do destaque é invertida (texto escuro sobre fundo claro).
+`lago`, `ameixa`, `claro`, `estudio` (cinza sem matiz, para avaliar cor), `contraste` (alto contraste, linhas e
+textos secundários reforçados), `sepia` e `papel`. Nos claros (`claro`, `papel`) a rampa do destaque é invertida.
+`auto` é só uma escolha: `data-theme` recebe `claro` ou `grafite` conforme o sistema. O id não muda se o nome na tela mudar.
 
 ### Roles (definidos por tema) + rampas derivadas
 
@@ -325,8 +327,8 @@ Todo estado vive em variáveis module-level no `<script>`:
 ## 9. Regras de extensão
 
 - **Novo tema**: adicionar `[data-theme="nome"] { --color-bg/surface/text/accent/accent-2 }`
-  (só 5 roles — as rampas caem por fórmula) + incluir em `THEME_DEFS`/`THEMES` do JS
-  (em `index.html` e `video.html`).
+  (só 5 roles — as rampas caem por fórmula) + incluir em `THEMES` de
+  `web/static/shell.js` e o nome `theme.<id>` nos três idiomas do `i18n.js`.
 - **Texto novo**: entra em `pt`, `en` e `es`; com marcação própria use `data-i18n-html`
 - **Novo idioma**: adicionar uma entrada em `TRANSLATIONS` e em `LANGS` no
   `web/static/i18n.js` (traduzindo todas as chaves existentes). Nada mais a mudar.

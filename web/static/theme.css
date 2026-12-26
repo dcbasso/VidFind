@@ -1,5 +1,5 @@
 /* VidFind — tokens de tema, base das telas e componentes comuns (ver FRONTEND.md).
-   4 temas (grafite, lago, ameixa, claro), 5 papéis por tema + rampas por color-mix, sem build. */
+   8 temas (grafite, lago, ameixa, claro, estudio, contraste, sepia, papel), 5 papéis por tema + rampas por color-mix, sem build. */
 
 :root, [data-theme="grafite"] {
   --color-bg: #1b1d22; --color-surface: #24272e; --color-text: #eceef2;
@@ -17,6 +17,24 @@
 [data-theme="claro"] {
   --color-bg: #eef1f5; --color-surface: #ffffff; --color-text: #18212d;
   --color-accent: #2456d6; --color-accent-2: #8a5200;
+  color-scheme: light;
+}
+/* cinza sem matiz, para não influenciar a percepção das cores do vídeo */
+[data-theme="estudio"] {
+  --color-bg: #1c1c1c; --color-surface: #262626; --color-text: #ececec;
+  --color-accent: #d4d4d4; --color-accent-2: #f0b84a;
+}
+[data-theme="contraste"] {
+  --color-bg: #000000; --color-surface: #101010; --color-text: #ffffff;
+  --color-accent: #ffd60a; --color-accent-2: #5ce1ff;
+}
+[data-theme="sepia"] {
+  --color-bg: #1f1a16; --color-surface: #2a241f; --color-text: #f1e9df;
+  --color-accent: #e3a857; --color-accent-2: #8fbf9f;
+}
+[data-theme="papel"] {
+  --color-bg: #f4f1ea; --color-surface: #fdfcf8; --color-text: #24201a;
+  --color-accent: #1f6f5f; --color-accent-2: #8a4b00;
   color-scheme: light;
 }
 
@@ -52,8 +70,8 @@
   --radius-sm: 6px; --radius-md: 9px; --radius-lg: 12px;
 }
 
-/* tema claro: a rampa do destaque inverte (texto escuro sobre fundo claro) */
-[data-theme="claro"] {
+/* temas claros: a rampa do destaque inverte (texto escuro sobre fundo claro) */
+[data-theme="claro"], [data-theme="papel"] {
   --color-accent-100: color-mix(in srgb, var(--color-accent) 60%, black);
   --color-accent-200: color-mix(in srgb, var(--color-accent) 74%, black);
   --color-accent-300: color-mix(in srgb, var(--color-accent) 88%, black);
@@ -66,6 +84,15 @@
   --color-err: #97141f;
   --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(20,30,50,0.16);
   --shadow-lg: 0 0 0 1px var(--color-neutral-700), 0 12px 32px rgba(20,30,50,0.2);
+}
+
+/* alto contraste: linhas e textos secundários quase brancos */
+[data-theme="contraste"] {
+  --color-neutral-700: color-mix(in srgb, var(--color-text) 55%, var(--color-bg));
+  --color-neutral-600: color-mix(in srgb, var(--color-text) 80%, var(--color-bg));
+  --color-neutral-500: color-mix(in srgb, var(--color-text) 84%, var(--color-bg));
+  --color-neutral-400: color-mix(in srgb, var(--color-text) 90%, var(--color-bg));
+  --color-divider: color-mix(in srgb, var(--color-text) 55%, transparent);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
