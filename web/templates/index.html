@@ -1,68 +1,26 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VidFind</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/home.css">
+  <script src="/static/home.js"></script>
+  <link rel="stylesheet" href="/static/library.css">
   <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
+  <script src="/static/library.js"></script>
+  <link rel="stylesheet" href="/static/fields.css">
+  <script src="/static/fields.js"></script>
   <style>
-    /* ── Theme tokens: 5 roles per theme; ramps derived by formula ─────────── */
-    :root, [data-theme="nocturne"] {
-      --color-bg: #161826;
-      --color-surface: #232532;
-      --color-text: #e9e9ed;
-      --color-accent: #9184d9;
-      --color-accent-2: #a7a1db;
-    }
-    [data-theme="ocean"] {
-      --color-bg: #0b0f17; --color-surface: #121826; --color-text: #d4dced;
-      --color-accent: #4fd8c4; --color-accent-2: #5ec2e0;
-    }
-    [data-theme="palenight"] {
-      --color-bg: #1b1e2b; --color-surface: #242840; --color-text: #eae9f5;
-      --color-accent: #c895ea; --color-accent-2: #f07bb0;
-    }
-    [data-theme="onedark"] {
-      --color-bg: #21252b; --color-surface: #282c34; --color-text: #c7ccd6;
-      --color-accent: #61afef; --color-accent-2: #e5c07b;
-    }
-    :root {
-      --color-accent-100: color-mix(in srgb, var(--color-accent) 16%, white);
-      --color-accent-200: color-mix(in srgb, var(--color-accent) 34%, white);
-      --color-accent-300: color-mix(in srgb, var(--color-accent) 55%, white);
-      --color-accent-400: color-mix(in srgb, var(--color-accent) 76%, white);
-      --color-accent-500: var(--color-accent);
-      --color-accent-600: color-mix(in srgb, var(--color-accent) 82%, black);
-      --color-accent-700: color-mix(in srgb, var(--color-accent) 62%, black);
-      --color-accent-800: color-mix(in srgb, var(--color-accent) 40%, black);
-      --color-accent-900: color-mix(in srgb, var(--color-accent) 25%, black);
-
-      --color-neutral-900: var(--color-bg);
-      --color-neutral-800: var(--color-surface);
-      --color-neutral-700: color-mix(in srgb, var(--color-text) 28%, var(--color-bg));
-      --color-neutral-600: color-mix(in srgb, var(--color-text) 44%, var(--color-bg));
-      --color-neutral-500: color-mix(in srgb, var(--color-text) 58%, var(--color-bg));
-      --color-neutral-400: color-mix(in srgb, var(--color-text) 72%, var(--color-bg));
-      --color-neutral-300: color-mix(in srgb, var(--color-text) 84%, var(--color-bg));
-      --color-neutral-200: color-mix(in srgb, var(--color-text) 92%, var(--color-bg));
-      --color-neutral-100: var(--color-text);
-
-      --color-divider: color-mix(in srgb, var(--color-text) 16%, transparent);
-      --shadow-sm: 0 0 0 1px var(--color-neutral-800);
-      --shadow-md: 0 0 0 1px var(--color-neutral-700), 0 6px 18px rgba(0,0,0,0.55);
-      --shadow-lg: 0 0 0 1px var(--color-neutral-500), 0 16px 40px rgba(0,0,0,0.65);
-
-      --font-heading: 'Inter', system-ui, sans-serif;
-      --font-body: 'Inter', system-ui, sans-serif;
-      --radius-sm: 4px; --radius-md: 8px; --radius-lg: 14px;
-    }
-
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     @keyframes vf-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
     @keyframes vf-modal-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
@@ -86,26 +44,7 @@
     }
 
     /* ── App shell ─────────────────────────────────────────────────────────── */
-    .app { min-height: 100vh; display: flex; flex-direction: column; }
-
-    /* ── Nav (top) ─────────────────────────────────────────────────────────── */
-    .nav {
-      display: flex; align-items: center; gap: 16px;
-      padding: 12px 24px; border-bottom: 1px solid var(--color-divider); flex: none;
-    }
-    .brand {
-      display: flex; align-items: center; gap: 9px;
-      font-family: var(--font-heading); font-weight: 500; font-size: 17px;
-    }
-    .brand-mark {
-      width: 28px; height: 28px; border-radius: var(--radius-md);
-      background: color-mix(in srgb, var(--color-accent) 18%, transparent);
-      display: grid; place-items: center; color: var(--color-accent); flex: none;
-    }
-    .brand-mark svg { width: 16px; height: 16px; }
-    .brand img { height: 28px; width: auto; display: block; }
-    .brand-sub { font-size: 10px; letter-spacing: .08em; color: var(--color-neutral-500); font-weight: 400; margin-left: 4px; }
-    .nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+    .app { min-height: calc(100vh - 56px); display: flex; flex-direction: column; }
 
     .stats-btn {
       display: flex; align-items: center; gap: 6px;
@@ -117,35 +56,6 @@
     .stats-btn .dot-sep { opacity: .4; }
     .stats-btn .info-i { color: var(--color-accent); margin-left: 2px; }
     .stats-btn:hover { border-color: var(--color-neutral-600); }
-
-    .theme-wrap { position: relative; }
-    .theme-swatch {
-      width: 12px; height: 12px; border-radius: 50%;
-      background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
-      display: inline-block; box-shadow: 0 0 0 1px var(--color-divider);
-    }
-    .theme-pop {
-      position: absolute; right: 0; top: calc(100% + 8px); width: 210px;
-      background: var(--color-surface); border-radius: var(--radius-md);
-      box-shadow: var(--shadow-lg); padding: 6px; z-index: 40; animation: vf-fade-in .15s ease-out;
-    }
-    .cfg-pop { width: 220px; }
-    .cfg-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
-      color: var(--color-neutral-500); padding: 8px 8px 4px; }
-    .theme-opt {
-      width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px;
-      border-radius: var(--radius-sm); border: none; background: transparent;
-      cursor: pointer; font: inherit; color: var(--color-text); text-align: left;
-    }
-    .theme-opt:hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
-    .theme-opt .sw {
-      width: 20px; height: 20px; border-radius: 6px; flex: none;
-      box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), 0 0 0 1px var(--color-divider);
-      position: relative; overflow: hidden;
-    }
-    .theme-opt .sw span { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-top-left-radius: 5px; }
-    .theme-opt .lbl { flex: 1; font-size: 13px; }
-    .theme-opt svg { width: 15px; height: 15px; color: var(--color-accent); }
 
     /* ── Download resolution menu (floating) ───────────────────────────────── */
     .dl-menu {
@@ -165,42 +75,6 @@
 
 
     /* ── Perguntar ao acervo ───────────────────────────────────────────────── */
-    .ask { max-width: 860px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1; }
-    .ask-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .ask-bar .input { width: auto; min-width: 160px; }
-    .ask-badge {
-      font-family: var(--font-heading); font-size: 10px; letter-spacing: .06em; padding: 3px 8px;
-      border-radius: 999px; border: 1px solid var(--color-divider); color: var(--color-neutral-300);
-    }
-    .ask-badge.local { color: var(--color-accent-200); border-color: var(--color-accent-700); }
-    .ask-badge.remote { color: var(--color-accent-2); border-color: var(--color-accent-2); }
-    .ask-notice {
-      font-size: 12px; padding: 8px 12px; border-radius: var(--radius-md);
-      background: color-mix(in srgb, var(--color-accent-2) 12%, transparent);
-      border: 1px solid color-mix(in srgb, var(--color-accent-2) 40%, transparent); color: var(--color-neutral-200);
-    }
-    .ask-log { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 160px; overflow-y: auto; padding: 4px 2px; }
-    .ask-msg { max-width: 92%; padding: 10px 14px; border-radius: var(--radius-lg); font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
-    .ask-msg.user { align-self: flex-end; background: var(--color-accent-800); color: var(--color-accent-100); }
-    .ask-msg.assistant { align-self: flex-start; background: var(--color-surface); box-shadow: var(--shadow-sm); }
-    .ask-msg.error { align-self: flex-start; color: var(--color-accent-2); border: 1px solid var(--color-accent-2); }
-    .cite {
-      display: inline-block; min-width: 18px; text-align: center; font-size: 11px; padding: 0 5px; margin: 0 1px;
-      border-radius: 4px; background: var(--color-accent-700); color: var(--color-accent-100); text-decoration: none;
-    }
-    .cite:hover { background: var(--color-accent-600); }
-    .ask-sources { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--color-divider); display: flex; flex-direction: column; gap: 4px; font-size: 12px; white-space: normal; }
-    .ask-sources a { color: var(--color-neutral-300); text-decoration: none; }
-    .ask-sources a:hover { color: var(--color-accent); }
-    .ask-sources .snip { color: var(--color-neutral-500); }
-    .ask-agent { font-size: 12px; color: var(--color-neutral-300); display: flex; align-items: center; gap: 5px; cursor: pointer; }
-    .ask-metrics { font-size: 11px; color: var(--color-neutral-400); margin-top: 6px; font-variant-numeric: tabular-nums; }
-    .ask-debug { margin-top: 8px; padding: 8px 10px; font: 11px/1.5 ui-monospace, monospace; color: var(--color-neutral-400);
-      border: 1px dashed var(--color-divider); border-radius: var(--radius-sm); }
-    .ask-debug span { display: inline-block; min-width: 118px; color: var(--color-neutral-500); }
-    .ask-debug .dbg-h { margin-top: 4px; color: var(--color-neutral-500); }
-    .ask-debug .dbg-q { padding-left: 8px; word-break: break-word; }
-    .ask-step { font-size: 12px; color: var(--color-neutral-400); margin-bottom: 4px; }
     .rcp { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
     .rcp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .rcp-head h2 { margin: 0; font-size: 16px; flex: 1; }
@@ -221,68 +95,10 @@
     .rcp-row .note { color: var(--color-neutral-400); font-size: 12px; }
     .rcp-row select.input { width: auto; }
     .rcp-ro { font-size: 12px; color: var(--color-neutral-400); }
-    .dl-grid { display: flex; gap: 10px; flex-wrap: wrap; }
-    .dl-grid label { flex: 1; min-width: 150px; }
-    .rcp-form .dl-checks { display: flex; gap: 6px 16px; flex-wrap: wrap; }
-    .rcp-form .dl-checks label { flex-direction: row; align-items: center; gap: 6px; }
-    .dl-block { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--color-neutral-800); padding-top: 10px; }
-    .dl-block > b { font-size: 13px; }
-    .dl-block > b span { color: var(--color-accent); margin-right: 6px; }
-    .dl-bar { height: 4px; border-radius: 999px; background: var(--color-neutral-800); overflow: hidden; }
-    .dl-bar i { display: block; height: 100%; background: var(--color-accent); }
-    .dl-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #dl-list { display: flex; flex-direction: column; gap: 10px; }
-    .ask-form { display: flex; gap: 8px; align-items: flex-end; }
-    .ask-form textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; font: inherit; }
-    /* ── Body: sidebar + main ──────────────────────────────────────────────── */
+    /* ── Conteúdo ──────────────────────────────────────────────────────────── */
     .body { display: flex; flex: 1; min-height: 0; }
 
-    .sidebar {
-      position: relative; width: 216px; min-width: 160px; max-width: 420px; flex: none;
-      border-right: 1px solid var(--color-divider); padding: 18px 12px;
-      overflow-y: auto; display: flex; flex-direction: column; gap: 18px;
-    }
-    .resize-handle {
-      position: absolute; right: -4px; top: 0; bottom: 0; width: 8px;
-      cursor: col-resize; z-index: 20; background: transparent; transition: background .15s;
-    }
-    .resize-handle:hover, .resize-handle.dragging { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
-
-    .nav-list { display: flex; flex-direction: column; gap: 2px; }
-    .nav-item {
-      display: flex; align-items: center; gap: 10px; padding: 9px 10px;
-      border-radius: var(--radius-sm); border: none; cursor: pointer; font: inherit;
-      font-family: var(--font-heading); font-size: 13px; letter-spacing: .02em;
-      color: var(--color-neutral-400); background: transparent; text-align: left;
-    }
-    .nav-item svg { width: 15px; height: 15px; flex: none; }
-    .nav-item .nav-label { flex: 1; }
-    .nav-item .nav-count { font-size: 10px; color: var(--color-neutral-500); font-weight: 400; }
-    .nav-item:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-    .nav-item.active { color: var(--color-accent-100); background: var(--color-accent-800); }
-    .nav-item.active .nav-count { color: var(--color-accent-200); }
-
-    /* submenu: aparece com o item de cima ativo */
-    .nav-sub { display: flex; flex-direction: column; gap: 2px; margin-left: 17px; padding-left: 9px; border-left: 1px solid var(--color-divider); }
-    .nav-sub.hidden { display: none; }
-    .nav-sub-item {
-      padding: 7px 10px; border-radius: var(--radius-sm); border: none; cursor: pointer; text-align: left;
-      font: inherit; font-family: var(--font-heading); font-size: 12px; color: var(--color-neutral-400); background: transparent;
-    }
-    .nav-sub-item:hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); }
-    .nav-sub-item.active { color: var(--color-accent); }
-
-    .hr { height: 1px; background: var(--color-divider); }
-
-    .shortcuts { display: flex; flex-direction: column; gap: 8px; }
-    .shortcuts label {
-      font-family: var(--font-heading); letter-spacing: .06em; font-size: 11px; color: var(--color-neutral-400);
-    }
-    .shortcuts .rows { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--color-neutral-500); }
-    .shortcuts .row { display: flex; justify-content: space-between; align-items: center; }
-    .shortcuts kbd { background: var(--color-neutral-800); padding: 2px 6px; border-radius: 4px; font-size: 10px; }
-
-    .main { flex: 1; padding: 24px 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
+    .main { flex: 1; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
 
     /* ── Filter bar ────────────────────────────────────────────────────────── */
     /* Área criativa: página própria dentro do quadro, na altura do conteúdo (rola a tela, não o quadro) */
@@ -296,8 +112,6 @@
     }
     .field.grow { flex: 1; min-width: 260px; max-width: 440px; }
     .field.folder { width: 240px; }
-    .nav-link { display: block; padding: 8px 10px; font-size: 13px; color: var(--color-neutral-300); text-decoration: none; }
-    .nav-link:hover { color: var(--color-accent); }
     .input {
       width: 100%; background: var(--color-surface); border: 1px solid var(--color-divider);
       border-radius: var(--radius-sm); color: var(--color-text); font-family: var(--font-body);
@@ -377,18 +191,8 @@
     .no-results svg { width: 30px; height: 30px; display: block; margin: 0 auto 12px; }
     .no-results div { font-family: var(--font-heading); font-size: 14px; }
 
-    /* ── Video grid ────────────────────────────────────────────────────────── */
     .vthumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-md); }
     .rthumb { width: 100%; }
-    .vpick { margin-left: auto; accent-color: var(--color-accent); cursor: pointer; }
-    .move-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; }
-    .move-bar select { width: auto; min-width: 180px; }
-    .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-    .vcard { gap: 10px; cursor: pointer; }
-    .vcard .vpath { font-size: 11px; color: var(--color-neutral-500); display: flex; align-items: center; gap: 6px; }
-    .vcard .vpath svg { width: 12px; height: 12px; }
-    .vcard-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-    .folder-header { font-family: var(--font-heading); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-neutral-500); margin: 8px 0 2px; }
 
     /* ── Loading ───────────────────────────────────────────────────────────── */
     .loading { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 80px; }
@@ -401,10 +205,10 @@
     .footer {
       display: flex; justify-content: space-between; align-items: center;
       padding: 8px 24px; border-top: 1px solid var(--color-divider);
-      font-size: 11px; color: var(--color-neutral-600); flex: none;
+      font-size: 11px; color: var(--color-neutral-400); flex: none;
     }
     .footer a { color: var(--color-accent); text-decoration: none; }
-    .footer .about-btn { background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--color-neutral-600); }
+    .footer .about-btn { background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--color-neutral-400); }
     .footer .about-btn:hover { color: var(--color-accent); }
 
     /* ── Dialogs ───────────────────────────────────────────────────────────── */
@@ -439,30 +243,15 @@
 
     /* ── Responsive ────────────────────────────────────────────────────────── */
     @media (max-width: 700px) {
+      .footer { padding: 8px 16px; }
+      .stats-btn { padding: 5px 8px; }
       .body { flex-direction: column; }
-      .sidebar { width: 100% !important; max-width: none; border-right: none; border-bottom: 1px solid var(--color-divider); }
-      .resize-handle { display: none; }
-      .nav, .footer { padding: 8px 16px; }
       .main { padding: 16px; }
-      .brand-sub { display: none; }
       .stats-btn .lbl-full { display: none; }
       /* cabe na largura do celular: topo quebra linha e o menu vira botões lado a lado */
-      .nav, .nav-right { flex-wrap: wrap; gap: 8px; }
-      .sidebar { padding: 10px 12px; gap: 8px; flex: none; }
-      .nav-list { flex-direction: row; flex-wrap: wrap; gap: 4px; }
-      .nav-item { width: auto; }
-      .nav-item .nav-label { flex: none; }
-      .nav-sub { order: 1; width: 100%; flex-direction: row; flex-wrap: wrap; margin: 0; padding: 4px 0 0; border: 0; border-top: 1px solid var(--color-divider); }
-      .sidebar .shortcuts, .sidebar .hr { display: none; }
       .main { overflow: visible; min-width: 0; }
       /* topo, menu e filtros compactos: o conteúdo precisa caber na primeira tela */
-      .nav-right .btn, .stats-btn { padding: 5px 8px; }
       .stats-btn > :not(.info-i) { display: none; }
-      .nav-list, .nav-sub { flex-wrap: nowrap; overflow-x: auto; }
-      .nav-list { scrollbar-width: none; }
-      .nav-item, .nav-sub-item { flex: none; white-space: nowrap; }
-      .nav-sub { order: 0; width: auto; flex: none; border-top: 0; padding: 0; }
-      .sidebar .nav-link { padding-top: 0; padding-bottom: 0; }
       .filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .filter-bar .field { width: auto; min-width: 0; }
       .filter-bar .field.grow { grid-column: 1 / -1; min-width: 0; max-width: none; }
@@ -471,89 +260,37 @@
       .rcard .rthumb { order: 1; margin: 0; }
       .rcard .rbody { width: 100%; }
     }
-    #tag-field[hidden] { display: none; }
     .vtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .vtags span { font-size: 11px; color: var(--color-accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; }
+    .card { border: 0; }
+    .card + .card { margin-top: 0; }
+    .field { margin-bottom: 0; gap: 0; }
   </style>
 </head>
 <body>
+<script src="/static/shell.js" data-page="index"></script>
 <div class="app">
-
-  <!-- ═══ Nav ═══ -->
-  <div class="nav">
-    <div class="brand" id="brand">
-      <span class="brand-mark" id="brand-mark"></span>
-      <span id="brand-title">VidFind</span>
-      <span class="brand-sub" data-i18n="brand.sub">MEDIA INDEX</span>
-    </div>
-    <div class="nav-right">
-      <button class="stats-btn" id="stats-btn"></button>
-      <a class="btn btn-primary" href="/upload" data-i18n="nav.upload">+ Enviar Vídeo</a>
-      <a class="btn btn-secondary" href="/admin" data-i18n="nav.admin">Fila &amp; Admin</a>
-      <div class="theme-wrap">
-        <button class="btn btn-secondary" id="cfg-btn" aria-haspopup="true">
-          <span id="cfg-icon"></span>
-          <span data-i18n="nav.config">Config</span>
-        </button>
-        <div class="theme-pop cfg-pop hidden" id="cfg-pop">
-          <div class="cfg-h" data-i18n="cfg.language">Idioma</div>
-          <div id="lang-pop"></div>
-          <div class="cfg-h" data-i18n="cfg.theme">Tema</div>
-          <div id="theme-pop"></div>
-        </div>
-      </div>
-      <a class="btn btn-secondary" href="/profile" data-i18n="nav.profile">Perfil</a>
-      <button class="btn btn-secondary" id="logout-btn" data-i18n="nav.logout">Sair</button>
-    </div>
-  </div>
 
   <!-- ═══ Body ═══ -->
   <div class="body">
-    <aside class="sidebar" id="sidebar">
-      <div class="nav-list" id="nav-list">
-        <button class="nav-item active" data-tab="geral"></button>
-        <button class="nav-item" data-tab="legendas"></button>
-        <button class="nav-item" data-tab="cenas"></button>
-        <button class="nav-item" data-tab="videos"></button>
-        <button class="nav-item" data-tab="perguntar"></button>
-        <button class="nav-item" data-tab="receitas"></button>
-        <button class="nav-item" data-tab="criar" aria-controls="nav-sub-create"></button>
-        <div class="nav-sub hidden" id="nav-sub-create">
-          <button class="nav-sub-item active" data-group="projects" data-i18n="cr.videos"></button>
-          <button class="nav-sub-item" data-group="images" data-i18n="cr.images"></button>
-          <button class="nav-sub-item" data-group="elements" data-i18n="cr.elements"></button>
-        </div>
-        <button class="nav-item" data-tab="downloader"></button>
-      </div>
-      <a class="nav-link" href="/admin#collections" data-i18n="coll.title">Coleções</a>
-      <div class="hr"></div>
-      <div class="shortcuts">
-        <label data-i18n="shortcuts.title">ATALHOS</label>
-        <div class="rows">
-          <div class="row"><span data-i18n="shortcuts.search">Buscar</span><kbd>/</kbd></div>
-          <div class="row"><span data-i18n="shortcuts.switchTab">Trocar aba</span><kbd>1·2·3·4·5·6·7</kbd></div>
-          <div class="row"><span data-i18n="shortcuts.closePlayer">Fechar player</span><kbd>Esc</kbd></div>
-        </div>
-      </div>
-      <div class="resize-handle"></div>
-    </aside>
-
     <main class="main">
+      <h1 class="vf-sr" id="page-h1"></h1>
       <div class="filter-bar">
-        <div class="field grow" id="search-field">
-          <label id="search-label">BUSCAR FALA</label>
-          <div class="search-wrap">
-            <span id="search-icon"></span>
-            <input class="input" id="search-input" autocomplete="off">
-          </div>
+        <div class="field folder" id="type-field">
+          <label for="type-select" data-i18n="filter.type">ONDE BUSCAR</label>
+          <select class="input" id="type-select">
+            <option value="geral" data-i18n="type.all">Falas e cenas</option>
+            <option value="legendas" data-i18n="type.speech">Só falas</option>
+            <option value="cenas" data-i18n="type.scenes">Só cenas</option>
+          </select>
         </div>
         <div class="field folder" id="lang-field">
           <label data-i18n="filter.lang">IDIOMA</label>
-          <select class="input" id="content-lang-select"></select>
+          <select class="input" id="content-lang-select" data-i18n-aria="filter.lang"></select>
         </div>
         <div class="field folder" id="mode-field">
           <label data-i18n="filter.mode">MODO DE BUSCA</label>
-          <select class="input" id="mode-select">
+          <select class="input" id="mode-select" data-i18n-aria="filter.mode">
             <option value="hybrid" data-i18n="mode.hybrid">Inteligente (híbrida)</option>
             <option value="keyword" data-i18n="mode.keyword">Palavra exata</option>
             <option value="semantic" data-i18n="mode.semantic">Por significado</option>
@@ -561,14 +298,16 @@
         </div>
         <div class="field folder" id="folder-field">
           <label data-i18n="filter.folder">FILTRAR COLEÇÃO</label>
-          <select class="input" id="folder-select"></select>
-        </div>
-        <div class="field folder" id="tag-field" hidden>
-          <label data-i18n="tags.filter">FILTRAR TAG</label>
-          <select class="input" id="tag-select"></select>
+          <select class="input" id="folder-select" data-i18n-aria="filter.folder"></select>
         </div>
       </div>
+      <section id="home" hidden>
+        <div class="home-head"><button class="stats-btn" id="stats-btn"></button></div>
+        <div id="home-body"></div>
+      </section>
+      <section id="field-hits" hidden></section>
       <div id="content"></div>
+      <section id="library" hidden></section>
       <iframe id="creative" class="hidden" data-i18n-title="nav.create"></iframe>
     </main>
   </div>
@@ -690,79 +429,18 @@
   }
   const num = (n) => Number(n || 0).toLocaleString(locale());
 
-  // ── Theme ───────────────────────────────────────────────────────────────────
-  const THEME_DEFS = [
-    { id: "nocturne", label: "Nocturne", bg: "#161826", accent: "#9184d9", divider: "#3f424d" },
-    { id: "ocean", label: "Ocean", bg: "#0b0f17", accent: "#4fd8c4", divider: "#1c2433" },
-    { id: "palenight", label: "Palenight", bg: "#1b1e2b", accent: "#c895ea", divider: "#333752" },
-    { id: "onedark", label: "One Dark", bg: "#21252b", accent: "#61afef", divider: "#3a3f47" },
-  ];
-  const THEMES = THEME_DEFS.map((t) => t.id);
-  let currentTheme = "nocturne";
-
-  function applyTheme(t) {
-    if (!THEMES.includes(t)) t = "nocturne";
-    currentTheme = t;
-    document.documentElement.setAttribute("data-theme", t);
-    localStorage.setItem("vf-theme", t);
-    renderThemePop();
-  }
-  function renderThemePop() {
-    document.getElementById("theme-pop").innerHTML = THEME_DEFS.map((t) => `
-      <button class="theme-opt" data-theme-id="${t.id}">
-        <span class="sw" style="background:${t.bg}"><span style="background:${t.accent}"></span></span>
-        <span class="lbl">${t.label}</span>
-        ${t.id === currentTheme ? icon("check") : ""}
-      </button>`).join("");
-  }
-  const savedTheme = localStorage.getItem("vf-theme");
-  if (savedTheme && THEMES.includes(savedTheme)) applyTheme(savedTheme);
-  else applyTheme("nocturne");
-
-  // Menu único "Config": idioma e tema
-  const cfgPop = document.getElementById("cfg-pop");
-  document.getElementById("cfg-btn").addEventListener("click", (e) => {
-    e.stopPropagation();
-    cfgPop.classList.toggle("hidden");
-  });
-  cfgPop.addEventListener("click", (e) => e.stopPropagation());
-  document.addEventListener("click", () => cfgPop.classList.add("hidden"));
-  document.getElementById("theme-pop").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-theme-id]");
-    if (b) applyTheme(b.dataset.themeId);       // o menu fica aberto: dá para ver o tema mudar
-  });
-
   // ── Static icon injection ───────────────────────────────────────────────────
-  document.getElementById("brand-mark").innerHTML = icon("waveform");
   document.getElementById("about-mark").innerHTML = icon("waveform");
-  document.getElementById("search-icon").innerHTML = icon("search");
   document.getElementById("about-x").innerHTML = icon("x");
   document.getElementById("about-repo-icon").innerHTML = icon("external");
-  document.getElementById("cfg-icon").innerHTML = icon("gear");
-
-  // ── Language selector ───────────────────────────────────────────────────────
-  function renderLangPop() {
-    document.getElementById("lang-pop").innerHTML = VFI18N.langs.map((l) => `
-      <button class="theme-opt" data-lang-id="${l.id}">
-        <span class="lbl">${l.label}</span>
-        ${l.id === VFI18N.lang ? icon("check") : ""}
-      </button>`).join("");
-  }
-  renderLangPop();
-  document.getElementById("lang-pop").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-lang-id]");
-    if (b) VFI18N.setLang(b.dataset.langId);
-  });
 
   function refreshI18n() {
-    renderLangPop();
     VFI18N.applyStatic();
     renderNav();
     renderStatsBtn();
     renderAboutLinks();
-    if (!searchField.classList.contains("hidden")) {
-      applySearchLabels(activeTab);
-    }
+    VFLibrary.relabel();
+    VFHome.redraw();
     buildFolderSelect();
     buildContentLangSelect();
     render();
@@ -772,21 +450,6 @@
 
   // ── Config ──────────────────────────────────────────────────────────────────
   fetch("/api/config").then((r) => r.json()).then((cfg) => {
-    if (cfg.title) {
-      document.getElementById("brand-title").textContent = cfg.title;
-      document.title = cfg.title;
-    }
-    if (cfg.logo_url) {
-      const img = new Image();
-      img.src = cfg.logo_url;
-      img.alt = cfg.title || "Logo";
-      img.onload = () => {
-        const brand = document.getElementById("brand");
-        brand.querySelector(".brand-mark").replaceWith(img);
-        document.getElementById("brand-title").classList.add("hidden");
-      };
-    }
-    if (!savedTheme && cfg.theme && THEMES.includes(cfg.theme)) applyTheme(cfg.theme);
     if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
     if (Array.isArray(cfg.hidden_folder_segments)) VFColl.hide(cfg.hidden_folder_segments);
   }).catch(() => {});
@@ -794,29 +457,22 @@
   // ── Folder display ──────────────────────────────────────────────────────────
 
   // ── State ───────────────────────────────────────────────────────────────────
-  let activeTab = "geral";
+  let activeTab = "inicio";
   let foldersCaptions = [];
   let allVideos = [];
-  let videosLoaded = false;
-  const folderByTab = { geral: "", legendas: "", cenas: "", videos: "", perguntar: "", receitas: "", downloader: "" };
-  const NO_SEARCH_TABS = ["perguntar", "receitas", "downloader", "criar"]; // abas com tela própria
-  const TEXT_TABS = ["geral", "legendas", "cenas"];
-  const SEARCH_LABELS = {
-    geral: ["filter.searchAll", "filter.searchAllPh"],
-    legendas: ["filter.searchSpeech", "filter.searchSpeechPh"],
-    cenas: ["filter.searchScene", "filter.searchScenePh"],
-  };
+  const folderByTab = { inicio: "", geral: "", assistente: "", receitas: "" };
+  const NO_SEARCH_TABS = ["inicio", "assistente", "receitas", "criar"]; // abas com tela própria
   const SEARCH_ENDPOINTS = { geral: "/api/search/all", legendas: "/api/search", cenas: "/api/search/scenes" };
   let searchMode = localStorage.getItem("vf-search-mode") || "hybrid";
   const statsData = { captions: 0, scenes: 0, videos: 0, folders: 0 };
   let searchDebounce = null;
   let lastResults = [];
-  let lastVideos = [];
 
   const contentEl = document.getElementById("content");
-  const searchField = document.getElementById("search-field");
-  const searchInput = document.getElementById("search-input");
-  const searchLabel = document.getElementById("search-label");
+  const searchInput = document.getElementById("vf-q"); // a busca fica na barra do topo (shell.js)
+  const typeSelect = document.getElementById("type-select");
+  const homeEl = document.getElementById("home");
+  let searchType = "geral";
   const folderSelect = document.getElementById("folder-select");
   const modeField = document.getElementById("mode-field");
   const langField = document.getElementById("lang-field");
@@ -850,20 +506,14 @@
     localStorage.setItem("vf-search-mode", searchMode);
     render();
   });
-  function applySearchLabels(tab) {
-    const [labelKey, phKey] = SEARCH_LABELS[tab];
-    searchLabel.textContent = t(labelKey);
-    searchInput.placeholder = t(phKey);
-  }
+  typeSelect.addEventListener("change", () => { searchType = typeSelect.value; render(); });
 
   const TAB_DEFS = [
-    { id: "geral", labelKey: "nav.all", icon: "search" },
-    { id: "legendas", labelKey: "nav.captions", icon: "caption" },
-    { id: "cenas", labelKey: "nav.scenes", icon: "scene" },
+    { id: "inicio", labelKey: "nav.home", icon: "stack" },
+    { id: "geral", labelKey: "nav.search", icon: "search" },
     { id: "videos", labelKey: "nav.videos", icon: "film" },
-    { id: "perguntar", labelKey: "nav.ask", icon: "chat" },
+    { id: "assistente", labelKey: "nav.assistant", icon: "chat" },
     { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
-    { id: "downloader", labelKey: "nav.downloader", icon: "download" },
     { id: "criar", labelKey: "nav.create", icon: "scene" },
   ];
 
@@ -882,27 +532,35 @@
 
   // ── Sidebar nav ─────────────────────────────────────────────────────────────
   function renderNav() {
-    document.querySelectorAll(".nav-item").forEach((b) => {
-      const def = TAB_DEFS.find((t) => t.id === b.dataset.tab);
+    document.querySelectorAll("#nav-list .nav-item").forEach((b) => {
       const tab = b.dataset.tab;
-      const count = tab === "geral" ? statsData.captions + statsData.scenes
-        : tab === "legendas" ? statsData.captions : tab === "cenas" ? statsData.scenes : NO_SEARCH_TABS.includes(tab) ? 0 : statsData.videos;
-      b.classList.toggle("active", b.dataset.tab === activeTab);
-      b.innerHTML = `${icon(def.icon)}<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
+      const def = TAB_DEFS.find((t) => t.id === tab);
+      const count = tab === "videos" ? statsData.videos : 0;
+      const active = tab === activeTab;
+      b.classList.toggle("active", active);
+      if (active) { b.setAttribute("aria-current", "page"); document.getElementById("page-h1").textContent = t(def.labelKey); }
+      else b.removeAttribute("aria-current");
+      b.innerHTML = `<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
     });
+  }
+  // troca de aba sem recarregar; com Ctrl/⌘ o link abre em outra aba do navegador
+  function goTab(tab) {
+    history.replaceState(null, "", "/?tab=" + tab);
+    searchInput.value = "";
+    setTab(tab);
   }
   document.getElementById("nav-list").addEventListener("click", (e) => {
     const b = e.target.closest(".nav-item");
-    if (!b) return;
-    setTab(b.dataset.tab);
+    if (!b || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    goTab(b.dataset.tab);
   });
 
   // ── Folder select ───────────────────────────────────────────────────────────
   // o valor do filtro é a coleção; "." = sem coleção ("" é "todas")
   const collOf = (folder) => VFColl.key(folder) || ".";
   function buildFolderSelect() {
-    const folders = activeTab === "videos" ? allVideos.map((v) => v.folder).filter(Boolean) : foldersCaptions;
-    const opts = [...new Set(folders.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
+    const opts = [...new Set(foldersCaptions.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
     folderSelect.innerHTML =
       `<option value="">${t("filter.allFolders")}</option>` +
       opts.map((f) => `<option value="${escHtml(f)}">${escHtml(VFColl.label(f))}</option>`).join("");
@@ -913,19 +571,6 @@
     if (NO_SEARCH_TABS.includes(activeTab)) return; // nada a refazer ao trocar a pasta
     render();
   });
-
-  // ── Filtro por tag (só na aba Vídeos) ───────────────────────────────────────
-  const tagSelect = document.getElementById("tag-select");
-  let tagFilter = "";
-  function buildTagSelect() {
-    const names = [...new Set(allVideos.flatMap((v) => v.tags || []))].sort((a, b) => a.localeCompare(b));
-    if (!names.includes(tagFilter)) tagFilter = "";
-    tagSelect.innerHTML = `<option value="">${t("tags.all")}</option>` +
-      names.map((n) => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("");
-    tagSelect.value = tagFilter;
-    document.getElementById("tag-field").hidden = activeTab !== "videos" || !names.length;
-  }
-  tagSelect.addEventListener("change", () => { tagFilter = tagSelect.value; renderVideos(); });
 
   // ── Tab switching ───────────────────────────────────────────────────────────
   // ── Área criativa ───────────────────────────────────────────────────────────
@@ -938,8 +583,9 @@
     subCreate.querySelectorAll(".nav-sub-item").forEach((b) => b.classList.toggle("active", b.dataset.group === group));
   }
   subCreate.addEventListener("click", (e) => {
-    const b = e.target.closest(".nav-sub-item");
+    const b = e.target.closest(".nav-sub-item[data-group]");
     if (!b) return;
+    e.preventDefault();
     const page = creative.contentWindow;
     // o quadro pode recusar (texto não salvo) e ainda pode estar carregando
     if (page && page.VFCreate) { if (page.VFCreate.setGroup(b.dataset.group)) markCreativeGroup(b.dataset.group); }
@@ -952,8 +598,6 @@
   function showCreative(on) {
     creative.classList.toggle("hidden", !on);
     contentEl.classList.toggle("hidden", on);
-    subCreate.classList.toggle("hidden", !on);
-    document.querySelector(".filter-bar").classList.toggle("hidden", on);
     if (on && !creative.getAttribute("src")) creative.src = "/create?embed=1";
   }
   creative.addEventListener("load", () => {
@@ -975,60 +619,59 @@
   VFI18N.onChange(syncCreative);
 
   function setTab(tab) {
+    if (tab === "legendas" || tab === "cenas") { searchType = tab; tab = "geral"; } // endereços antigos
     activeTab = tab;
+    typeSelect.value = searchType;
+    homeEl.hidden = tab !== "inicio";
     showCreative(tab === "criar");
-    document.getElementById("tag-field").hidden = true;
+    subCreate.classList.toggle("hidden", tab !== "criar" && tab !== "receitas");   // Receitas fica dentro de Criar
+    const isLibrary = tab === "videos";
+    contentEl.classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
+    document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
+    if (!isLibrary) VFLibrary.hide();
     renderNav();
-    searchInput.value = "";
-    const isText = TEXT_TABS.includes(tab);
-    searchField.classList.toggle("hidden", !isText);
-    modeField.classList.toggle("hidden", !isText);
-    langField.classList.toggle("hidden", !isText);
-    if (isText) applySearchLabels(tab);
-    document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas" || tab === "downloader");
+    const isSearch = tab === "geral";
+    ["type-field", "mode-field", "lang-field"].forEach((id) => document.getElementById(id).classList.toggle("hidden", !isSearch));
+    document.getElementById("folder-field").classList.toggle("hidden", tab === "receitas");
     buildFolderSelect();
-    if (tab === "videos" && !videosLoaded) loadVideos();
-    else render();
+    render();
   }
 
   // ── Render router ───────────────────────────────────────────────────────────
   function render() {
+    if (activeTab !== "assistente") VFAssistant.leavePage();
+    VFFields.hideHits();
     if (activeTab === "criar") return;
-    if (activeTab === "videos") return renderVideos();
-    if (activeTab === "perguntar") return renderAsk();
+    if (activeTab === "videos") return VFLibrary.show();
+    if (activeTab === "inicio") return VFHome.show();
+    if (activeTab === "assistente") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
-    if (activeTab === "downloader") return renderDownloader();
     const q = searchInput.value.trim();
     if (!q) return renderEmptyState();
     runTextSearch(q);
   }
 
+  // na Busca, procura enquanto se digita; nas outras telas, Enter abre a Busca (sem trocar de tela a cada letra)
   searchInput.addEventListener("input", () => {
     clearTimeout(searchDebounce);
-    searchDebounce = setTimeout(render, 280);
+    if (activeTab === "geral") searchDebounce = setTimeout(render, 280);
+  });
+  document.getElementById("vf-search").addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearTimeout(searchDebounce);
+    if (activeTab === "geral") return render();
+    history.replaceState(null, "", "/?tab=geral");
+    setTab("geral");
   });
 
   // ── Empty state ─────────────────────────────────────────────────────────────
   function renderEmptyState() {
     if (NO_SEARCH_TABS.includes(activeTab)) return;
-    const hint = t(activeTab === "geral" ? "empty.hintAll" : activeTab === "legendas" ? "empty.hintSpeech" : "empty.hintScene");
-    const stats = [
-      { icon: "caption", value: num(statsData.captions), label: t("empty.captionsIndexed") },
-      { icon: "scene", value: num(statsData.scenes), label: t("empty.scenesDescribed") },
-      { icon: "film", value: num(statsData.videos), label: t("empty.videos") },
-      { icon: "folder", value: num(statsData.folders), label: t("empty.folders") },
-    ];
+    history.replaceState(null, "", "/?tab=geral");
+    const hint = t(searchType === "geral" ? "empty.hintAll" : searchType === "legendas" ? "empty.hintSpeech" : "empty.hintScene");
     const recent = getRecent();
     contentEl.innerHTML = `
       <div class="empty">
-        <div class="quick-stats">
-          ${stats.map((s) => `
-            <div class="card stat-card">
-              ${icon(s.icon)}
-              <div class="val">${s.value}</div>
-              <div class="lbl">${s.label}</div>
-            </div>`).join("")}
-        </div>
         ${recent.length ? `
           <div>
             <label class="recent-label">${t("empty.recent")}</label>
@@ -1046,17 +689,19 @@
   // ── Text search (geral / legendas / cenas) ──────────────────────────────────
   let searchSeq = 0;
   function runTextSearch(q) {
-    const tab = activeTab;
-    const folder = folderByTab[tab];
+    const tab = searchType;
+    const folder = folderByTab.geral;
     const seq = ++searchSeq;
     contentEl.innerHTML = loading();
+    VFFields.showHits(document.getElementById("field-hits"), q, folder);
     const params = new URLSearchParams({ q, limit: 100, mode: searchMode });
     if (folder) params.set("folder", folder);
     if (contentLang) params.set("lang", contentLang);
+    history.replaceState(null, "", "/?" + new URLSearchParams({ tab: "geral", q, ...(tab === "geral" ? {} : { type: tab }) }));
     fetch(`${SEARCH_ENDPOINTS[tab]}?${params}`)
       .then((r) => r.json())
       .then((data) => {
-        if (seq !== searchSeq || tab !== activeTab) return; // resposta obsoleta
+        if (seq !== searchSeq || tab !== searchType || activeTab !== "geral") return; // resposta obsoleta
         addRecent(q);
         renderResults(data, tab, q);
       })
@@ -1083,138 +728,65 @@
       isScenes: tab === "cenas" || h.type === "scene",
       lang: h.lang,
     }));
-    const meta = `<div class="result-count"><strong>${hits.length}</strong> ${t(hits.length === 1 ? "results.one" : "results.many")}</div>`;
-    const cards = lastResults.map((r, i) => {
-      const isScenes = r.isScenes;
-      const folderLbl = escHtml(VFColl.label(r.folder));
-      const vp = encodeURIComponent(r.video_path);
-      return `
-        <div class="card rcard">
-          <div class="ts-col">
-            <span class="ts-time">${escHtml(r.timestamp)}</span>
-            ${thumb(r.video_path, "rthumb")}
-            <span class="tag tag-accent">${t(isScenes ? "tag.scene" : "tag.caption")}</span>
-            ${!contentLang && r.lang ? `<span class="tag">${escHtml(r.lang)}</span>` : ""}
-          </div>
-          <div class="rbody">
-            <div class="rpath">${icon("folder")}${folderLbl}<span style="opacity:.5">/</span><span class="cam">${escHtml(r.video_name)}</span></div>
-            <div class="rtext">${r.textHtml || ""}</div>
-            <div class="ractions">
-              <button class="btn btn-primary" data-action="play" data-src="r" data-idx="${i}">${icon("play")}${t("btn.play")}</button>
-              <a class="btn btn-secondary" href="/video?path=${vp}&t=${Math.floor(r.start)}">${icon("external")}${t("btn.goto")}</a>
-              ${!isScenes ? `<a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>` : ""}
-              ${!isScenes ? `<a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>` : ""}
-              <button class="btn btn-secondary" data-action="download" data-src="r" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
-              <button class="btn btn-ghost" data-action="copy" data-src="r" data-idx="${i}">${icon("copy")}${t("btn.copy")}</button>
-            </div>
-          </div>
-        </div>`;
-    }).join("");
-    contentEl.innerHTML = fallbackNote + meta + `<div class="results" style="margin-top:12px">${cards}</div>`;
+    const groups = new Map(); // na ordem do melhor trecho de cada vídeo
+    lastResults.forEach((r, i) => {
+      if (!groups.has(r.video_path)) groups.set(r.video_path, []);
+      groups.get(r.video_path).push({ r, i });
+    });
+    const more = (data.total || 0) > hits.length ? ` · ${t("results.top", { n: num(hits.length) })}` : "";
+    const meta = `<div class="result-count" role="status">${t(hits.length === 1 ? "results.momentOne" : "results.momentMany", { n: `<strong>${num(hits.length)}</strong>` })}
+      ${t(groups.size === 1 ? "results.videoOne" : "results.videoMany", { n: `<strong>${num(groups.size)}</strong>` })}${more}</div>`;
+    contentEl.innerHTML = fallbackNote + meta + `<div class="results" style="margin-top:12px">${[...groups.values()].map(groupHtml).join("")}</div>`;
   }
 
-  // ── Videos ──────────────────────────────────────────────────────────────────
-  function loadVideos() {
-    contentEl.innerHTML = loading();
-    fetch("/api/videos")
-      .then((r) => r.json())
-      .then((list) => {
-        allVideos = list || [];
-        videosLoaded = true;
-        statsData.videos = allVideos.length;
-        renderNav();
-        buildFolderSelect();
-        buildTagSelect();
-        renderVideos();
-      })
-      .catch(() => {
-        contentEl.innerHTML = `<div class="no-results">${icon("info")}<div>${t("error.videos")}</div></div>`;
-      });
+  const MOMENTS_SHOWN = 3;
+  function momentHtml({ r, i }) {
+    const at = `/video?path=${encodeURIComponent(r.video_path)}&t=${Math.floor(r.start)}`;
+    return `<li class="moment">
+      <button type="button" class="moment-time" data-action="play" data-idx="${i}" aria-label="${t("results.playAt", { t: escHtml(r.timestamp) })}">${icon("play")}${escHtml(r.timestamp)}</button>
+      <span class="tag tag-accent">${t(r.isScenes ? "tag.scene" : "tag.caption")}</span>
+      ${!contentLang && r.lang ? `<span class="tag">${escHtml(r.lang)}</span>` : ""}
+      <div class="moment-text">${r.textHtml || ""}</div>
+      <span class="moment-actions">
+        <a class="btn btn-ghost" href="${at}" aria-label="${t("btn.goto")}: ${escHtml(r.timestamp)}">${icon("external")}${t("btn.goto")}</a>
+        <button type="button" class="btn btn-ghost" data-action="copy" data-idx="${i}">${icon("copy")}${t("btn.copy")}</button>
+      </span></li>`;
+  }
+
+  function groupHtml(list) {
+    const { r, i } = list[0];
+    const vp = encodeURIComponent(r.video_path);
+    const rest = list.slice(MOMENTS_SHOWN);
+    return `<section class="card vgroup">
+      <header class="vgroup-head">
+        <a class="vgroup-thumb" href="/video?path=${vp}" tabindex="-1" aria-hidden="true">${thumb(r.video_path, "rthumb")}</a>
+        <div class="vgroup-title">
+          <h2><a href="/video?path=${vp}">${escHtml(r.video_name)}</a></h2>
+          <p>${escHtml(VFColl.label(r.folder))} · ${t(list.length === 1 ? "results.hereOne" : "results.hereMany", { n: list.length })}</p>
+        </div>
+        <div class="ractions">
+          ${list.some((x) => !x.r.isScenes) ? `<a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>
+          <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>` : ""}
+          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
+        </div>
+      </header>
+      <ul class="moments">${list.slice(0, MOMENTS_SHOWN).map(momentHtml).join("")}</ul>
+      ${rest.length ? `<ul class="moments" hidden>${rest.map(momentHtml).join("")}</ul>
+        <button type="button" class="btn btn-ghost vgroup-more" data-more="${rest.length}" aria-expanded="false">${t("results.more", { n: rest.length })}</button>` : ""}
+    </section>`;
   }
 
   const thumb = (path, cls) => `<img class="vthumb ${cls || ""}" loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(path)}" onerror="this.remove()">`;
-  const picked = new Set();      // vídeos marcados para mudar de coleção
-
-  async function renderMoveBar(msg) {
-    const bar = document.getElementById("move-bar");
-    if (!bar) return;
-    bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("mv.all")}</button>`
-      + (picked.size ? `<span>${t("mv.selected", { n: picked.size })}</span><select class="input" id="move-to" aria-label="${t("mv.to")}"></select>
-        <button type="button" class="btn btn-primary" data-move="go">${t("mv.move")}</button>
-        <button type="button" class="btn btn-ghost" data-move="clear">${t("mv.clear")}</button>` : `<span>${t("mv.hint")}</span>`)
-      + `<span role="status">${escHtml(msg || "")}</span>`;
-    if (!picked.size) return;
-    await VFColl.load();
-    if (document.getElementById("move-to")) VFColl.fill(document.getElementById("move-to"), { empty: "coll.none" });
-  }
-
-  async function moveBarClick(what) {
-    if (what === "clear") picked.clear();
-    if (what === "all") lastVideos.forEach((v) => picked.add(v.video_path));
-    if (what !== "go") return renderVideos();
-    const folder = document.getElementById("move-to").value, target = (await VFColl.load()).find((c) => c.folder === folder);
-    const r = target && await fetch("/api/videos/move", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_paths: [...picked], collection_id: target.id }) }).catch(() => null);
-    if (!r || !r.ok) return renderMoveBar(t(r && r.status === 409 ? "mv.busy" : "mv.failed"));
-    picked.clear();
-    loadVideos();
-  }
-
-  function renderVideos() {
-    const folder = folderByTab.videos;
-    const filtered = allVideos.filter((v) => (!folder || collOf(v.folder) === folder) && (!tagFilter || (v.tags || []).includes(tagFilter)));
-    if (filtered.length === 0) {
-      contentEl.innerHTML = `<div class="no-results">${icon("film")}<div>${t("videos.none")}</div></div>`;
-      return;
-    }
-    lastVideos = filtered;
-    [...picked].forEach((p) => { if (!allVideos.some((v) => v.video_path === p)) picked.delete(p); });
-    const groups = {};
-    filtered.forEach((v) => {
-      const key = collOf(v.folder);
-      (groups[key] = groups[key] || []).push(v);
-    });
-    const showHeaders = Object.keys(groups).length > 1;
-    let html = `<div class="result-count"><strong>${filtered.length}</strong> ${t(filtered.length === 1 ? "videos.one" : "videos.many")}</div>`;
-    html += `<div class="move-bar" id="move-bar"></div>`;
-    let idx = 0;
-    Object.entries(groups).sort(([a], [b]) => VFColl.label(a).localeCompare(VFColl.label(b))).forEach(([g, vids]) => {
-      if (showHeaders) html += `<div class="folder-header">${escHtml(VFColl.label(g))}</div>`;
-      html += `<div class="video-grid">`;
-      vids.forEach((v) => {
-        const i = allVideos.indexOf(v);
-        const vp = encodeURIComponent(v.video_path);
-        const g2 = escHtml(VFColl.label(v.folder));
-        const jobBadge = (v.job_status && v.job_status !== "completed")
-          ? `<div style="margin-top:6px;font-size:11px;color:var(--color-accent);display:flex;align-items:center;gap:6px">
-               <span>● ${escHtml(t("job.st." + v.job_status).toUpperCase())} (${Math.round(v.job_progress || 0)}%) ${v.job_id ? VFJobs.link(v.job_id) : ""}</span>
-               ${v.job_step ? `<span style="color:var(--color-neutral-500)">${escHtml(VFI18N.stepLabel({ label: v.job_step }))}</span>` : ""}
-             </div>`
-          : "";
-        html += `
-          <div class="card vcard" data-video-idx="${i}">
-            ${thumb(v.video_path)}
-            <div class="vpath">${icon("folder")}${g2}${v.video_id ? `<input type="checkbox" class="vpick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}" ${picked.has(v.video_path) ? "checked" : ""}>` : ""}</div>
-            <div class="card-title" title="${escHtml(v.video_name)}">${escHtml(v.video_name)}</div>
-            <div class="card-meta">${icon("clock")}${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</div>
-            ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${escHtml(n)}</span>`).join("")}</div>` : ""}
-            ${jobBadge}
-            <div class="vcard-actions">
-              <button class="btn btn-primary" data-action="play" data-src="v" data-idx="${i}">${icon("play")}${t("btn.play")}</button>
-              <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>${icon("file-text")}SRT</a>
-              <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>${icon("file-text")}TXT</a>
-              <button class="btn btn-secondary" data-action="download" data-src="v" data-idx="${i}">${icon("download")}${t("btn.video")}</button>
-            </div>
-          </div>`;
-      });
-      html += `</div>`;
-    });
-    contentEl.innerHTML = html;
-    renderMoveBar();
-  }
-
   // ── Content delegation (play / copy / recent / vcard) ───────────────────────
   contentEl.addEventListener("click", (e) => {
+    const moreBtn = e.target.closest("[data-more]");
+    if (moreBtn) {
+      const list = moreBtn.previousElementSibling;
+      list.hidden = !list.hidden;
+      moreBtn.setAttribute("aria-expanded", String(!list.hidden));
+      moreBtn.textContent = list.hidden ? t("results.more", { n: moreBtn.dataset.more }) : t("results.less");
+      return;
+    }
     const recent = e.target.closest("[data-recent]");
     if (recent) {
       searchInput.value = recent.dataset.recent;
@@ -1222,29 +794,15 @@
       render();
       return;
     }
-    const pick = e.target.closest("[data-pick]");
-    if (pick) {
-      const path = allVideos[+pick.dataset.pick].video_path;
-      if (pick.checked) picked.add(path); else picked.delete(path);
-      renderMoveBar();
-      return;
-    }
-    const moveBtn = e.target.closest("[data-move]");
-    if (moveBtn) return void moveBarClick(moveBtn.dataset.move);
     const actionBtn = e.target.closest("[data-action]");
     if (actionBtn) {
-      const { action, src, idx } = actionBtn.dataset;
-      const item = src === "v" ? allVideos[+idx] : lastResults[+idx];
+      const { action, idx } = actionBtn.dataset;
+      const item = lastResults[+idx];
       if (!item) return;
       if (action === "play") openVideoModal(item);
       if (action === "copy") copyItem(actionBtn, item);
       if (action === "download") openDownloadMenu(actionBtn, item);
       return;
-    }
-    const vcard = e.target.closest(".vcard");
-    if (vcard && !e.target.closest(".vcard-actions")) {
-      const v = allVideos[+vcard.dataset.videoIdx];
-      if (v) window.location.href = `/video?path=${encodeURIComponent(v.video_path)}`;
     }
   });
 
@@ -1429,54 +987,30 @@
     statsData.scenes = d.sceneDocuments ?? 0;
     renderStatsBtn();
     renderNav();
-    if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
+    if (activeTab === "geral" && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   Promise.all([fetch("/api/folders").then((r) => r.json()), VFColl.load()]).then(([folders]) => {
     foldersCaptions = folders || [];
     statsData.folders = new Set(foldersCaptions.map(VFColl.key).filter(Boolean)).size;
-    if (activeTab !== "videos") buildFolderSelect();
-    if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
+    buildFolderSelect();
+    if (activeTab === "geral" && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
 
   fetch("/api/languages").then((r) => r.json()).then((list) => {
     contentLangs = Array.isArray(list) ? list : [];
     buildContentLangSelect();
-    if (contentLang && TEXT_TABS.includes(activeTab) && searchInput.value.trim()) render();
+    if (contentLang && activeTab === "geral" && searchInput.value.trim()) render();
   }).catch(() => buildContentLangSelect());
 
   // Video count for stats (independent of tab load)
   fetch("/api/videos").then((r) => r.json()).then((list) => {
-    if (!videosLoaded) {
-      allVideos = list || [];
-      statsData.videos = allVideos.length;
-      renderStatsBtn();
-      renderNav();
-      if (activeTab !== "videos" && !searchInput.value.trim()) renderEmptyState();
-    }
+    allVideos = list || [];
+    statsData.videos = allVideos.length;
+    renderStatsBtn();
+    renderNav();
+    if (activeTab === "geral" && !searchInput.value.trim()) renderEmptyState();
   }).catch(() => {});
-
-  // ── Sidebar resize ──────────────────────────────────────────────────────────
-  (function initResize() {
-    const sidebar = document.getElementById("sidebar");
-    const handle = sidebar.querySelector(".resize-handle");
-    const saved = localStorage.getItem("sidebar-w");
-    if (saved) sidebar.style.width = saved;
-    let dragging = false, startX = 0, startW = 0;
-    handle.addEventListener("mousedown", (e) => {
-      dragging = true; startX = e.clientX; startW = sidebar.offsetWidth;
-      handle.classList.add("dragging"); document.body.classList.add("resizing"); e.preventDefault();
-    });
-    document.addEventListener("mousemove", (e) => {
-      if (!dragging) return;
-      sidebar.style.width = Math.max(160, Math.min(420, startW + e.clientX - startX)) + "px";
-    });
-    document.addEventListener("mouseup", () => {
-      if (!dragging) return;
-      dragging = false; handle.classList.remove("dragging"); document.body.classList.remove("resizing");
-      localStorage.setItem("sidebar-w", sidebar.style.width);
-    });
-  })();
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
   document.addEventListener("keydown", (e) => {
@@ -1484,265 +1018,20 @@
       if (dlMenuEl) return closeDownloadMenu();
       if (!videoModal.classList.contains("hidden")) return closeVideoModal();
       document.querySelectorAll(".dialog-backdrop:not(.hidden)").forEach((d) => d.classList.add("hidden"));
-      cfgPop.classList.add("hidden");
       return;
     }
     const tag = (e.target.tagName || "").toLowerCase();
     const inField = tag === "input" || tag === "textarea" || tag === "select";
     if (inField) return;
     if (e.key === "/") {
-      if (!searchField.classList.contains("hidden")) { e.preventDefault(); searchInput.focus(); }
-    } else if (e.key === "1") setTab("geral");
-    else if (e.key === "2") setTab("legendas");
-    else if (e.key === "3") setTab("cenas");
-    else if (e.key === "4") setTab("videos");
-    else if (e.key === "5") setTab("perguntar");
-    else if (e.key === "6") setTab("receitas");
-    else if (e.key === "7") setTab("downloader");
+      if (activeTab === "videos") { e.preventDefault(); VFLibrary.focusSearch(); }
+      else { e.preventDefault(); searchInput.focus(); }
+    } else if ("12345".includes(e.key)) goTab(["inicio", "geral", "videos", "assistente", "criar"][+e.key - 1]);
+    else if (e.key === "6") location.href = "/upload";
   });
 
-  // ── Perguntar ao acervo (RAG + SSE) ─────────────────────────────────────────
-  const ask = { models: null, modelId: Number(localStorage.getItem("vf-ask-model")) || null, convId: null, convs: [], busy: false, skills: [], skillId: null, videoPath: "", agent: localStorage.getItem("vf-ask-agent") === "1" };
-
-  function askModel() { return (ask.models || []).find((m) => m.id === ask.modelId) || (ask.models || [])[0]; }
-
-  // strict: durante o streaming esconde [n] que não existe nos trechos (o servidor limpa de vez no fim).
-  // Sem fontes (resultado de skill) o texto fica intacto.
-  function askCiteHtml(text, sources, strict) {
-    const byN = new Map((sources || []).map((s) => [s.n, s]));
-    if (!byN.size && !strict) return escHtml(text);
-    return escHtml(text).replace(/\[(\d{1,3})\]/g, (m, n) => {
-      const s = byN.get(Number(n));
-      if (!s) return "";
-      return `<a class="cite" href="/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}" title="${escHtml(s.video_name)} @ ${escHtml(s.timestamp)}">${n}</a>`;
-    });
-  }
-  // Sem o Modo agente o modelo só vê os trechos da busca: perguntas sobre o acervo em si (quantos, quais) ficam sem resposta.
-  function askAgentHint(answer) {
-    return /^\s*n[aã]o encontrei|^\s*i (could not|couldn't|did not) find/i.test(answer || "")
-      ? `<div class="ask-metrics">${escHtml(t("ask.agentTip"))}</div>` : "";
-  }
-
-  function askMetricsHtml(m) {
-    if (!m) return "";
-    const bits = [(m.total_ms / 1000).toFixed(1) + " s"];
-    if (m.completion_tokens) bits.push(m.completion_tokens + " tok");
-    if (m.tokens_per_sec) bits.push((m.estimated ? "~" : "") + m.tokens_per_sec + " tok/s");
-    return `<div class="ask-metrics" title="${escHtml(t("ask.metricsTip"))}">${escHtml(bits.join(" · "))}</div>`;
-  }
-
-  function askDebugHtml(d) {
-    const g = d.debug;
-    if (!g) return "";
-    const m = d.metrics || {}, row = (k, v) => v == null || v === "" ? "" : `<div><span>${escHtml(k)}</span> ${escHtml(String(v))}</div>`;
-    const qs = (g.queries || []).map((q) =>
-      `<div class="dbg-q">${escHtml(q.mode)} · <code>${escHtml(q.query)}</code> → ${q.error ? "erro" : `${q.hits} hits, ${q.new} novos, ${q.ms} ms`}</div>`).join("");
-    return `<div class="ask-debug">
-      ${row(t("dbg.model"), g.model + " (" + g.provider + ")")}${row("num_ctx", g.num_ctx)}${row(t("dbg.queue"), t(g.queue_busy ? "mt.yes" : "mt.no"))}
-      ${row("total", m.total_ms != null ? m.total_ms + " ms" : "")}${row("1º token", m.ttft_ms != null ? m.ttft_ms + " ms" : "")}${row("busca", g.search_ms != null ? g.search_ms + " ms" : "")}
-      ${row("tokens", m.prompt_tokens != null || m.completion_tokens != null ? (m.prompt_tokens ?? "?") + " in / " + (m.completion_tokens ?? "?") + " out" + (m.estimated ? " (estimado)" : "") : "")}
-      ${row("tokens/s", m.tokens_per_sec)}${row("chamadas ao modelo", m.calls)}
-      ${row("trechos", g.snippets != null ? g.snippets + " recuperados, " + g.cited + " citados" : "")}
-      ${g.tools ? row(t("dbg.agent"), (g.tools.length ? g.tools.join(" → ") : t("dbg.noTools")) + " " + t("dbg.maxSteps", { n: g.max_steps })) : ""}
-      ${qs ? `<div class="dbg-h">consultas</div>${qs}` : ""}</div>`;
-  }
-
-  function askSourcesHtml(sources) {
-    if (!sources || !sources.length) return "";
-    return `<div class="ask-sources"><b>${t("ask.sources")}</b>` + sources.map((s) =>
-      `<a href="/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}"><span class="cite">${s.n}</span> ${escHtml(s.video_name)} @ ${escHtml(s.timestamp)} <span class="snip">— ${escHtml(s.text.slice(0, 110))}${s.text.length > 110 ? "…" : ""}</span></a>`
-    ).join("") + `</div>`;
-  }
-  function askAddMsg(role, html) {
-    const log = document.getElementById("ask-log");
-    const el = document.createElement("div");
-    el.className = "ask-msg " + role;
-    el.innerHTML = html;
-    log.appendChild(el);
-    log.scrollTop = log.scrollHeight;
-    return el;
-  }
-  function askNotice(text) {
-    const n = document.getElementById("ask-notice");
-    if (!n) return;
-    n.textContent = text || "";
-    n.classList.toggle("hidden", !text);
-  }
-  function askModelNotice() {
-    const m = askModel();
-    askNotice(m && m.kind === "remote" ? t("ask.remoteWarn") : "");
-    const b = document.getElementById("ask-badge");
-    if (b && m) { b.textContent = t(m.kind === "remote" ? "ask.remote" : "ask.local"); b.className = "ask-badge " + m.kind; }
-  }
-
-  async function askLoadConvs(selectId) {
-    try {
-      const r = await fetch("/api/ai/conversations");
-      ask.convs = (await r.json()).conversations || [];
-    } catch (e) { ask.convs = []; }
-    const sel = document.getElementById("ask-conv");
-    if (!sel) return;
-    sel.innerHTML = `<option value="">${t("ask.new")}</option>` +
-      ask.convs.map((c) => `<option value="${c.id}">${escHtml(c.title)}</option>`).join("");
-    sel.value = selectId ? String(selectId) : "";
-  }
-
-  async function askOpenConv(id) {
-    ask.convId = id || null;
-    const log = document.getElementById("ask-log");
-    log.innerHTML = "";
-    document.getElementById("ask-del").classList.toggle("hidden", !id);
-    if (!id) return askAddMsg("assistant", escHtml(t("ask.hint")));
-    const r = await fetch("/api/ai/conversations/" + id);
-    if (!r.ok) return askOpenConv(null);
-    const conv = (await r.json()).conversation;
-    conv.messages.forEach((m) => askAddMsg(m.role, m.role === "assistant"
-      ? askCiteHtml(m.content, m.sources) + askSourcesHtml(m.sources) : escHtml(m.content)));
-  }
-
-  async function askSend() {
-    const input = document.getElementById("ask-input");
-    const question = input.value.trim();
-    const model = askModel();
-    const skill = ask.skills.find((k) => k.id === ask.skillId);
-    if (!model || ask.busy || (skill ? !ask.videoPath : !question)) return;
-    ask.busy = true;
-    input.value = "";
-    document.getElementById("ask-send").disabled = true;
-    if (!ask.convId) document.getElementById("ask-log").innerHTML = "";
-    askAddMsg("user", escHtml(skill ? `${skill.name} · ${askVideoName()}${question ? " — " + question : ""}` : question));
-    const bubble = askAddMsg("assistant", loading());
-    const agentOn = ask.agent && !skill;
-    let text = "", sources = [], steps = "";
-    const draw = (body) => { bubble.innerHTML = steps + body; };
-    try {
-      const r = await fetch(skill ? `/api/skills/${skill.id}/run` : "/api/ask", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(skill
-          ? { video_path: ask.videoPath, instruction: question, model_id: model.id, conversation_id: ask.convId }
-          : { question, model_id: model.id, conversation_id: ask.convId, folder: folderSelect.value, agent: agentOn }),
-      });
-      if (!r.ok && skill) { const e = await r.json().catch(() => ({})); throw new Error(e.error || "http"); }
-      if (!r.ok) throw new Error("http");
-      const reader = r.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf("\n\n")) >= 0) {
-          const block = buf.slice(0, i); buf = buf.slice(i + 2);
-          const ev = /^event: (.*)$/m.exec(block)?.[1];
-          const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] || "{}");
-          if (ev === "meta") {
-            ask.convId = data.conversation_id;
-            askNotice(data.queue_busy ? t("ask.queueBusy") : data.truncated ? t("ask.truncated") : (data.model.kind === "remote" ? t("ask.remoteWarn") : ""));
-          } else if (ev === "tool") {
-            const a = data.args || {};
-            steps += `<div class="ask-step">${escHtml(t("ask.tool." + data.name))}${a.query ? ": " + escHtml(a.query) : a.script ? ": " + escHtml(a.script) : ""}…</div>`;
-            draw(loading());
-          } else if (ev === "sources") sources = data.sources;
-          else if (ev === "token") { text += data.text; draw(askCiteHtml(text, sources, !skill)); }
-          else if (ev === "done") draw(askCiteHtml(data.answer, data.sources) + askSourcesHtml(data.sources) + askMetricsHtml(data.metrics) + askDebugHtml(data) + (!agentOn && !skill ? askAgentHint(data.answer) : ""));
-          else if (ev === "error") { bubble.className = "ask-msg error"; bubble.textContent = t(data.error === "search_failed" ? "ask.errSearch" : "ask.errModel"); }
-          document.getElementById("ask-log").scrollTop = 1e9;
-        }
-      }
-    } catch (e) {
-      bubble.className = "ask-msg error";
-      bubble.textContent = t(e.message === "no_transcript" ? "ask.noTranscript" : "ask.errModel");
-    }
-    ask.busy = false;
-    document.getElementById("ask-send").disabled = false;
-    document.getElementById("ask-del").classList.toggle("hidden", !ask.convId);
-    askLoadConvs(ask.convId);
-  }
-
-  function askVideoName() {
-    const v = allVideos.find((x) => x.video_path === ask.videoPath);
-    return v ? (v.video_name || v.name || ask.videoPath) : ask.videoPath;
-  }
-  async function askPickSkill(id) {
-    ask.skillId = id;
-    const vid = document.getElementById("ask-video");
-    const input = document.getElementById("ask-input");
-    document.getElementById("ask-send").textContent = t(id ? "ask.generate" : "ask.send");
-    input.placeholder = t(id ? "ask.instructionPh" : "ask.placeholder");
-    vid.classList.toggle("hidden", !id);
-    if (!id) { ask.videoPath = ""; return; }
-    if (!allVideos.length) { try { allVideos = await (await fetch("/api/videos")).json(); } catch (e) { allVideos = []; } }
-    vid.innerHTML = `<option value="">${t("ask.pickVideo")}</option>` +
-      allVideos.map((v) => `<option value="${escHtml(v.video_path)}">${escHtml(v.video_name || v.name || v.video_path)}</option>`).join("");
-    vid.value = ask.videoPath;
-    vid.onchange = () => { ask.videoPath = vid.value; };
-  }
-
-  async function renderAsk() {
-    contentEl.innerHTML = loading();
-    if (ask.models === null) {
-      try { ask.models = (await (await fetch("/api/ai/models")).json()).models || []; } catch (e) { ask.models = []; }
-      try { ask.skills = (await (await fetch("/api/skills")).json()).skills || []; } catch (e) { ask.skills = []; }
-    }
-    if (activeTab !== "perguntar") return;
-    if (!ask.models.length) {
-      contentEl.innerHTML = `<div class="empty-hint">${icon("chat")}<div>${t("ask.noModels")}</div></div>`;
-      return;
-    }
-    if (!ask.models.some((m) => m.id === ask.modelId)) ask.modelId = askModel().id;
-    contentEl.innerHTML = `
-      <div class="ask">
-        <div class="ask-bar">
-          <select class="input" id="ask-model" title="${escHtml(t("ask.model"))}">
-            ${ask.models.map((m) => `<option value="${m.id}">${escHtml(m.label || m.model)} · ${t(m.kind === "remote" ? "ask.remote" : "ask.local")}</option>`).join("")}
-          </select>
-          <span class="ask-badge" id="ask-badge"></span>
-          <label class="ask-agent" title="${escHtml(t("ask.agentHint"))}"><input type="checkbox" id="ask-agent" ${ask.agent ? "checked" : ""}> ${t("ask.agent")}</label>
-          ${ask.skills.length ? `<select class="input" id="ask-skill" title="${escHtml(t("ask.skill"))}">
-            <option value="">${t("ask.freeQuestion")}</option>
-            ${ask.skills.map((k) => `<option value="${k.id}" title="${escHtml(k.description)}">${escHtml(k.name)}</option>`).join("")}
-          </select>
-          <select class="input hidden" id="ask-video" title="${escHtml(t("ask.video"))}"></select>` : ""}
-          <select class="input" id="ask-conv" title="${escHtml(t("ask.history"))}"></select>
-          <button class="btn btn-secondary hidden" id="ask-del">${icon("x")}${t("ask.delete")}</button>
-        </div>
-        <div class="ask-notice hidden" id="ask-notice"></div>
-        <div class="ask-log" id="ask-log"></div>
-        <div class="ask-form">
-          <textarea class="input" id="ask-input" rows="1" placeholder="${escHtml(t("ask.placeholder"))}"></textarea>
-          <button class="btn btn-primary" id="ask-send">${t("ask.send")}</button>
-        </div>
-      </div>`;
-    const modelSel = document.getElementById("ask-model");
-    modelSel.value = String(ask.modelId);
-    modelSel.addEventListener("change", () => {
-      ask.modelId = Number(modelSel.value);
-      localStorage.setItem("vf-ask-model", ask.modelId);
-      askModelNotice();
-    });
-    document.getElementById("ask-agent").addEventListener("change", (e) => {
-      ask.agent = e.target.checked; localStorage.setItem("vf-ask-agent", ask.agent ? "1" : "0");
-    });
-    const skillSel = document.getElementById("ask-skill");
-    if (skillSel) skillSel.addEventListener("change", () => askPickSkill(Number(skillSel.value) || null));
-    document.getElementById("ask-conv").addEventListener("change", (e) => askOpenConv(Number(e.target.value) || null));
-    document.getElementById("ask-del").addEventListener("click", async () => {
-      if (!ask.convId || !confirm(t("ask.confirmDelete"))) return;
-      await fetch("/api/ai/conversations/" + ask.convId, { method: "DELETE" });
-      await askLoadConvs(null);
-      askOpenConv(null);
-    });
-    document.getElementById("ask-send").addEventListener("click", askSend);
-    document.getElementById("ask-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); askSend(); }
-    });
-    askModelNotice();
-    if (ask.skillId) { skillSel.value = String(ask.skillId); askPickSkill(ask.skillId); }
-    await askLoadConvs(ask.convId);
-    askOpenConv(ask.convId);
-    document.getElementById("ask-input").focus();
-  }
+  // ── Perguntar ao acervo: o mesmo chat do balão (static/assistant.js) ────────
+  function renderAsk() { VFAssistant.page(contentEl, { folder: () => folderSelect.value }); }
 
 
   // ── Receitas (pedidos de edição reutilizáveis) ─────────────────────────────
@@ -1981,160 +1270,22 @@
     bindPanel();
   }
 
-  // ── Downloader (yt-dlp: YouTube, Instagram, TikTok…) ───────────────────────
-  const DL_ERRORS = ["urls_required", "url_invalid", "url_not_allowed", "too_many_urls", "insufficient_scope",
-    "unsupported_url", "rate_limited", "login_required", "geo_blocked", "drm", "blocked", "unavailable",
-    "no_video", "too_large", "disk_full", "timeout"];
-  const dl = { data: null, poll: null, langs: { "pt-BR": "Português (Brasil)", en: "English", es: "Español" } };
-  const dlErr = (code) => t("dl.err." + (DL_ERRORS.includes(code) ? code : "failed"));
-  const dlActive = (d) => d.status === "queued" || d.status === "running";
-  const dlForm = () => { try { return JSON.parse(localStorage.getItem("vf-dl-form") || "{}"); } catch (e) { return {}; } };
-
-  const DL_STEPS = { convert: "transcode", transcode: "transcode", subtitle: "subtitle", translate_sub: "translate", scenes: "scenes", translate_scenes: "translate" };
-  const jobActive = (j) => !!j && ["queued", "running", "canceling"].includes(j.status);
-
-  // Um só estado por linha: do link na fila até o vídeo pronto para busca.
-  function dlState(d) {
-    if (d.status !== "completed") return { key: d.status, pct: d.status === "running" ? d.progress_pct || 0 : null };
-    const jobs = d.videos.map((v) => v.job).filter(Boolean);
-    const cur = jobs.find((j) => j.status === "running") || jobs.find(jobActive);
-    if (cur) {
-      const waiting = cur.status === "queued" || !cur.step;
-      return { key: waiting ? "waiting" : DL_STEPS[cur.step.split(":")[0]] || "waiting", pct: waiting ? null : cur.progress_pct || 0,
-        done: jobs.filter((j) => j.status === "completed").length, active: true };
-    }
-    const failed = jobs.find((j) => j.status === "failed");
-    if (failed) return { key: failed.indexed ? "convertFailed" : "jobFailed", retryJob: failed.id };
-    if (jobs.some((j) => j.status === "paused")) return { key: "paused" };
-    if (jobs.some((j) => j.status === "canceled")) return { key: "jobCanceled" };
-    return { key: jobs.length && (d.options.generate_subtitles || d.options.generate_scenes) ? "ready" : "completed" };
-  }
-
-  function dlRowHtml(d) {
-    const st = dlState(d), pct = st.pct === null || st.pct === undefined ? null : Math.round(st.pct);
-    const speed = d.status === "running" && d.speed_bps ? ` · ${(d.speed_bps / 1048576).toFixed(1)} MB/s` : "";
-    const many = st.active && d.videos.length > 1 ? ` · ${t("dl.ofN", { done: st.done, n: d.videos.length })}` : "";
-    return `<div class="rcp-panel">
-      <div class="rcp-row"><span class="who"><b>${escHtml(d.title || d.url)}</b></span>
-        <span class="rcp-badge ${st.key === "ready" ? "shared" : ""}">${t("dl.st." + st.key)}${pct !== null ? ` ${pct}%` : ""}${speed}${many}</span></div>
-      <div class="rcp-ro dl-url">${d.site ? escHtml(d.site) + " · " : ""}<a href="${escHtml(d.url)}" target="_blank" rel="noopener noreferrer">${escHtml(d.url)}</a></div>
-      ${pct !== null ? `<div class="dl-bar"><i style="width:${pct}%"></i></div>` : ""}
-      <div class="rcp-ro">${escHtml(VFJobs.timing(d, d.status === "running"))}</div>
-      ${d.status === "failed" ? `<div>${dlErr(d.error_code)}</div>${d.error_message && d.error_message !== d.error_code ? `<div class="rcp-ro">${escHtml(d.error_message)}</div>` : ""}` : ""}
-      <div class="rcp-actions">
-        ${d.videos.map((v) => `<a class="btn btn-secondary" href="/video?path=${encodeURIComponent(v.play_path)}">${icon("play")}${d.videos.length > 1 ? escHtml(v.name) : t("dl.open")}</a>`).join("")}
-        ${dlActive(d) ? `<button class="btn btn-secondary" data-dl="cancel" data-id="${d.id}">${icon("x")}${t("dl.cancel")}</button>` : ""}
-        ${d.status === "failed" || d.status === "canceled" ? `<button class="btn btn-secondary" data-dl="retry" data-id="${d.id}">${t("dl.retry")}</button>` : ""}
-        ${st.retryJob ? `<button class="btn btn-secondary" data-dl="retry-job" data-id="${st.retryJob}">${t("dl.retry")}</button>` : ""}
-        ${dlActive(d) ? "" : `<button class="btn btn-ghost" data-dl="remove" data-id="${d.id}">${t("dl.remove")}</button>`}
-      </div></div>`;
-  }
-
-  async function dlRefresh() {
-    clearTimeout(dl.poll);
-    try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { /* mantém a última lista */ }
-    const box = document.getElementById("dl-list");
-    if (activeTab !== "downloader" || !box) return;
-    const list = (dl.data && dl.data.downloads) || [];
-    box.innerHTML = list.length ? list.map(dlRowHtml).join("") : `<div class="empty-hint">${icon("download")}<div>${t("dl.empty")}</div></div>`;
-    if (list.some((d) => d.videos.length)) videosLoaded = false;   // a aba Vídeos recarrega com os novos
-    clearTimeout(dl.poll);
-    if (list.some(dlActive)) dl.poll = setTimeout(dlRefresh, 2000);
-    else if (list.some((d) => dlState(d).active)) dl.poll = setTimeout(dlRefresh, 4000);
-  }
-
-  async function renderDownloader() {
-    const typed = (document.getElementById("dl-urls") || {}).value || "";   // trocar o idioma não apaga os links
-    contentEl.innerHTML = loading();
-    try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { dl.data = null; }
-    if (activeTab !== "downloader") return;
-    const f = Object.assign({ quality: "1080", folder: "", primary_lang: "pt-BR", extra_langs: [], subs: true, scenes: true, interval: 10 }, dlForm());
-    const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${label}</option>`;
-    const check = (attrs, label, on) => `<label><input type="checkbox" ${attrs} ${on ? "checked" : ""}> ${label}</label>`;
-    await VFColl.load();
-    if (activeTab !== "downloader") return;
-    contentEl.innerHTML = `<div class="rcp">
-      <div class="rcp-head"><h2>${t("dl.title")}</h2></div>
-      <div class="rcp-ro">${t("dl.intro")}</div>
-      <form class="rcp-panel rcp-form" id="dl-form">
-        <label>${t("dl.urls")}<textarea class="input" id="dl-urls" rows="3" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…&#10;https://www.instagram.com/reel/…&#10;https://www.tiktok.com/@…/video/…"></textarea></label>
-        <div class="dl-block"><b><span>1</span>${t("dl.step1")}</b>
-          <div class="dl-grid">
-            <label>${t("dl.quality")}<select class="input" id="dl-quality">${["best", "2160", "1440", "1080", "720", "480"].map((q) => opt(q, q === "best" ? t("dl.best") : t("dl.upTo", { q }), f.quality)).join("")}</select></label>
-            <label>${t("dl.folder")}<select class="input" id="dl-folder"></select></label>
-          </div>
-          <div class="dl-checks">${check('id="dl-all"', t("dl.all", { n: (dl.data && dl.data.max_items) || 25 }), false)}</div></div>
-        <div class="dl-block"><b><span>2</span>${t("dl.step2")}</b>
-          <div id="dl-conv"></div></div>
-        <div class="dl-block"><b><span>3</span>${t("dl.step3")}</b>
-          <div class="dl-checks">${check('id="dl-subs"', t("dl.subs"), f.subs)}${check('id="dl-scenes"', t("dl.scenes"), f.scenes)}</div>
-          <div class="dl-grid">
-            <label>${t("dl.lang")}<select class="input" id="dl-lang">${Object.entries(dl.langs).map(([k, v]) => opt(k, v, f.primary_lang)).join("")}</select></label>
-            <label>${t("dl.interval")}<select class="input" id="dl-interval">${[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => opt(n, n + " s", f.interval)).join("")}</select></label>
-          </div>
-          <div class="rcp-ro">${t("dl.extra")}</div>
-          <div class="dl-checks" id="dl-extra">${Object.entries(dl.langs).map(([k, v]) => check(`value="${k}"`, v, f.extra_langs.includes(k))).join("")}</div></div>
-        <div class="rcp-actions" style="align-items:center"><button class="btn btn-primary" id="dl-go" type="submit">${icon("download")}${t("dl.go")}</button><span class="rcp-ro" id="dl-msg" role="status"></span></div>
-      </form>
-      <h2 style="font-size:15px;margin:10px 0 0">${t("dl.list")}</h2>
-      <div id="dl-list"></div>
-    </div>`;
-    const $ = (id) => document.getElementById(id);
-    const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((x) => x.value);
-    $("dl-urls").value = typed;
-    VFColl.fill($("dl-folder"), { value: f.folder || "Downloads", extra: "Downloads" });
-    const sync = () => {   // o idioma falado não é opção de tradução; sem cenas, o intervalo não se aplica
-      $("dl-extra").querySelectorAll("input").forEach((x) => { x.disabled = x.value === $("dl-lang").value; if (x.disabled) x.checked = false; });
-      $("dl-interval").disabled = !$("dl-scenes").checked;
-    };
-    $("dl-lang").onchange = $("dl-scenes").onchange = sync;
-    sync();
-    const conv = await VFConv.picker($("dl-conv"));
-    if (activeTab !== "downloader" || !$("dl-form")) return;
-    $("dl-form").onsubmit = async (ev) => {
-      ev.preventDefault();
-      const urls = $("dl-urls").value.split(/\s+/).filter(Boolean);
-      const form = { quality: $("dl-quality").value, folder: $("dl-folder").value, primary_lang: $("dl-lang").value,
-        extra_langs: checked("dl-extra"), subs: $("dl-subs").checked, scenes: $("dl-scenes").checked, interval: Number($("dl-interval").value) };
-      localStorage.setItem("vf-dl-form", JSON.stringify(form));
-      $("dl-go").disabled = true; $("dl-msg").textContent = "";
-      try {
-        const r = await rcpJson("/api/downloads", "POST", { urls, quality: form.quality, folder: form.folder, profile_ids: conv.selected(),
-          primary_lang: form.primary_lang, extra_langs: form.extra_langs, generate_subtitles: form.subs, generate_scenes: form.scenes,
-          timebox_interval: form.interval, all_items: $("dl-all").checked });
-        $("dl-urls").value = ""; $("dl-msg").textContent = r.created ? t("dl.queued", { n: r.created }) : t("dl.already");
-      } catch (e) { $("dl-msg").textContent = dlErr(e.message); }
-      $("dl-go").disabled = false;
-      dlRefresh();
-    };
-    $("dl-list").onclick = async (ev) => {
-      const b = ev.target.closest("[data-dl]");
-      if (!b) return;
-      b.disabled = true;
-      const act = b.dataset.dl, url = "/api/downloads/" + b.dataset.id;
-      try {
-        if (act === "retry-job") await rcpJson(`/api/jobs/${b.dataset.id}/retry`, "POST");
-        else await (act === "remove" ? rcpJson(url, "DELETE") : rcpJson(`${url}/${act}`, "POST"));
-      } catch (e) { $("dl-msg").textContent = dlErr(e.message); }
-      dlRefresh();
-    };
-    dlRefresh();
-  }
-
-  // ── Logout ──────────────────────────────────────────────────────────────────
-  const logoutBtn = document.getElementById("logout-btn");
-  if (logoutBtn) {
-    logoutBtn.addEventListener("click", async () => {
-      await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
-    });
-  }
-
   // ── Init ────────────────────────────────────────────────────────────────────
   VFI18N.applyStatic();
   renderAboutLinks();
   renderNav();
-  setTab(new URLSearchParams(location.search).get("tab") === "criar" ? "criar" : "geral");
+  // antes de setTab: a primeira leitura da URL traz os filtros do Acervo
+  VFHome.init(document.getElementById("home-body"), { escHtml });
+  VFLibrary.init(document.getElementById("library"), { icon, escHtml, fmtBytes, play: openVideoModal, download: openDownloadMenu });
+  const start = new URLSearchParams(location.search);
+  if (start.get("group")) markCreativeGroup(start.get("group"));
+  const OLD_TABS = { perguntar: "assistente" };                     // endereços antigos
+  const wanted = OLD_TABS[start.get("tab")] || start.get("tab");
+  if (wanted === "downloader") location.replace("/upload?src=link");
+  if (wanted === "assistente") history.replaceState(null, "", "/?tab=assistente");
+  if (["legendas", "cenas"].includes(start.get("type"))) searchType = start.get("type");
+  if (!["videos", "criar"].includes(wanted) && start.get("q")) searchInput.value = start.get("q");
+  setTab(["legendas", "cenas"].includes(wanted) || TAB_DEFS.some((d) => d.id === wanted) ? wanted : "inicio");
 </script>
 </body>
 </html>

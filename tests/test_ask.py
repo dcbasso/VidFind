@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -219,3 +220,66 @@ def test_content_query_and_quotes():
     assert rag.content_query("foi dito alguma vez a palavra peraí nos vídeos?") == "peraí"
     assert rag.quoted_terms("alguém falou 'peraí' ou “ok então”?") == ["peraí", "ok então"]
     assert rag.quoted_terms("it's fine, don't worry") == []
+
+
+# ── a resposta não depende da conexão (o balão acompanha a troca de tela) ────
+
+def test_answer_is_saved_and_can_be_followed_after_leaving(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    m = _setup_model(db_mod)
+    release = threading.Event()
+
+    def slow(*a, **k):
+        yield _chunks("primeira ")[0]
+        release.wait(10)
+        yield _chunks("segunda")[0]
+    monkeypatch.setattr(routes.rag, "retrieve", lambda *a, **k: [])
+    monkeypatch.setattr(routes.ai, "chat", slow)
+    c = app_mod.app.test_client()
+    _login(c, db_mod, "ed@x.com", "editor")
+    r = c.post("/api/ask", json={"question": "q", "model_id": m["id"]}, buffered=False)
+    next(iter(r.response))
+    r.close()                                             # a pessoa mudou de tela
+    cid = c.get("/api/ai/conversations").get_json()["conversations"][0]["id"]
+    conv = c.get(f"/api/ai/conversations/{cid}").get_json()["conversation"]
+    assert conv["running"] is True and [x["role"] for x in conv["messages"]] == ["user"]
+    assert c.post("/api/ask", json={"question": "outra", "conversation_id": cid}).status_code == 409
+    other = app_mod.app.test_client()
+    _login(other, db_mod, "b@x.com", "editor")
+    assert other.get(f"/api/ai/conversations/{cid}/stream").status_code == 404
+    release.set()
+    ev = _events(c.get(f"/api/ai/conversations/{cid}/stream"))      # reatou: vê desde o começo
+    assert [e for e, _ in ev] == ["meta", "sources", "token", "token", "done"]
+    conv = c.get(f"/api/ai/conversations/{cid}").get_json()["conversation"]
+    assert conv["running"] is False and conv["messages"][-1]["content"] == "primeira segunda"
+
+
+def test_agent_falls_back_to_search_when_model_has_no_tools(env, monkeypatch):
+    app_mod, db_mod, routes = env
+    m = _setup_model(db_mod)
+
+    def chat(provider, model, messages, **kw):
+        if not kw.get("stream"):
+            raise RuntimeError("does not support tools")
+        return iter(_chunks("ok [1]"))
+    monkeypatch.setattr(routes.rag, "retrieve", lambda *a, **k: SNIPS)
+    monkeypatch.setattr(routes.ai, "chat", chat)
+    c = app_mod.app.test_client()
+    _login(c, db_mod, "ed@x.com", "editor")
+    ev = _events(c.post("/api/ask", json={"question": "q", "model_id": m["id"], "agent": True}))
+    assert ev[-1][0] == "done" and ev[-1][1]["answer"] == "ok [1]"
+    conv = c.get(f"/api/ai/conversations/{ev[0][1]['conversation_id']}").get_json()["conversation"]
+    assert [x["role"] for x in conv["messages"]] == ["user", "assistant"]
+
+
+def test_subtitle_as_webvtt_for_the_player(env, monkeypatch):
+    """Legenda no vídeo (WCAG 1.2.2): mesmo conteúdo do SRT, sem virar marcação no VTT."""
+    web, db_mod, _ = env
+    monkeypatch.setattr(web, "_fetch_segments", lambda path, lang=None: [
+        {"start": 1.5, "end": 4, "text": "a <b>\n\n& c"}])
+    client = web.app.test_client()
+    _login(client, db_mod, "root@x.com", "admin")
+    r = client.get("/api/subtitle?video_path=x.mp4&format=vtt")
+    assert r.mimetype == "text/vtt" and "Content-Disposition" not in r.headers
+    assert r.get_data(as_text=True) == "WEBVTT\n\n00:00:01.500 --> 00:00:04.000\na &lt;b&gt; &amp; c\n"
+    assert client.get("/api/subtitle?video_path=x.mp4").headers["Content-Disposition"].startswith("attachment")

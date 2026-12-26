@@ -1,0 +1,30 @@
+/* VidFind — tela Adicionar (arquivo, link, pasta de rede). */
+.add-tabs .tab-btn { min-height: 36px; text-transform: none; letter-spacing: normal; font-size: 14px; }
+.rcp { display: flex; flex-direction: column; gap: 14px; }
+.rcp h2 { font-size: 16px; }
+.rcp-ro { font-size: 12px; color: var(--color-neutral-400); }
+.rcp-panel { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.rcp-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.rcp-row .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rcp-badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--color-neutral-600); color: var(--color-neutral-300); }
+.rcp-badge.shared { color: var(--color-accent-200); border-color: var(--color-accent-700); }
+.rcp-form { display: flex; flex-direction: column; gap: 10px; }
+.rcp-form label { font-size: 12px; color: var(--color-neutral-300); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rcp-form textarea { font: inherit; resize: vertical; min-height: 60px; }
+.rcp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rcp-actions svg { flex: none; }
+.dl-grid { display: flex; gap: 10px; flex-wrap: wrap; }
+.dl-grid label { flex: 1; min-width: 150px; }
+.rcp-form .dl-checks { display: flex; gap: 6px 16px; flex-wrap: wrap; }
+.rcp-form .dl-checks label { flex-direction: row; align-items: center; gap: 6px; min-height: 24px; }
+.dl-block { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--color-divider); padding-top: 10px; }
+.dl-block > b { font-size: 13px; }
+.dl-block > b span { color: var(--color-accent); margin-right: 6px; }
+.dl-bar { height: 4px; border-radius: 999px; background: var(--color-bg); overflow: hidden; }
+.dl-bar i { display: block; height: 100%; background: var(--color-accent); }
+.dl-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-url a { text-decoration: underline; }
+#dl-list { display: flex; flex-direction: column; gap: 10px; }
+.empty-hint { text-align: center; padding: 24px 0; color: var(--color-neutral-400); }
+.empty-hint svg { width: 26px; height: 26px; display: block; margin: 0 auto 10px; }
+#add-folder .card { overflow-x: auto; }

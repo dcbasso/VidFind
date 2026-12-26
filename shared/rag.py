@@ -133,7 +133,8 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
             text = h.get("text") or ""
             if hybrid and text and len(text.split()) < MIN_WORDS and not _shares_word(text, question):
                 continue                 # ruído semântico: fala curta casa com tudo e com nada
-            key = (h.get("video_path"), h.get("start"), h.get("_federation", {}).get("indexUid"), h.get("text") or h.get("description"))
+            # o mesmo instante em outro idioma é o mesmo trecho: fica o mais bem colocado
+            key = (h.get("video_path"), h.get("start"), h.get("_federation", {}).get("indexUid"))
             if key not in seen:
                 seen.add(key)
                 merged.append(h)
