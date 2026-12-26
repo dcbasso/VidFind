@@ -48,7 +48,7 @@
     .shell {
       height: calc(100vh - 56px);
       display: grid;
-      grid-template-rows: auto 1fr auto;
+      grid-template-rows: 1fr auto;
       overflow: hidden;
     }
 
@@ -306,7 +306,8 @@
 
     /* ── Responsive ───────────────────────────────────────────────────────── */
     @media (max-width: 700px) {
-      footer, .page-head { padding: 0 20px; }
+      footer { padding: 0 20px; }
+      .page-head .header-title { display: none; }
       .video-info-bar { padding: 12px 20px; flex-direction: column; align-items: flex-start; height: auto; }
       .detail-tab-bar { padding: 0 16px; }
       .sub-row, .scene-row { grid-template-columns: 80px 1fr; padding: 10px 16px; }
@@ -317,18 +318,19 @@
       .detail-tab-bar { gap: 2px; overflow-x: auto; overflow-y: hidden; }
       .detail-tab { flex: none; padding: 7px 8px; letter-spacing: 0.02em; white-space: nowrap; }
     }
-    .page-head { display: flex; align-items: center; gap: 14px; padding: 10px 24px; flex: none; min-width: 0; }
+    .page-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
     .page-head .header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
   </style>
 </head>
 <body>
 <script src="/static/shell.js" data-page="video"></script>
-<div class="shell">
-
   <div class="page-head">
     <a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Voltar</span></a>
     <h1 class="header-title hidden" id="header-title"></h1>
   </div>
+<script>document.getElementById("vf-page-tools").append(document.querySelector(".page-head"));</script>
+<div class="shell">
+
 
   <div class="video-layout">
 
@@ -390,19 +392,19 @@
       </div>
     </nav>
 
-    <div class="detail-pane" id="pane-subtitles">
+    <div class="detail-pane" id="pane-subtitles" tabindex="0">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
     </div>
 
-    <div class="detail-pane hidden" id="pane-scenes">
+    <div class="detail-pane hidden" id="pane-scenes" tabindex="0">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
     </div>
 
-    <div class="detail-pane hidden" id="pane-metadata">
+    <div class="detail-pane hidden" id="pane-metadata" tabindex="0">
       <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
     </div>
 
-    <div class="detail-pane hidden" id="pane-cuts">
+    <div class="detail-pane hidden" id="pane-cuts" tabindex="0">
       <form class="cut-form" id="suggest-form" hidden>
         <div class="cut-row">
           <input type="text" class="cut-wide" id="suggest-instruction" maxlength="1000" data-i18n-ph="sug.ph">

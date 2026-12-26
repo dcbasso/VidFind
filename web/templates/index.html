@@ -256,10 +256,10 @@
     .footer {
       display: flex; justify-content: space-between; align-items: center;
       padding: 8px 24px; border-top: 1px solid var(--color-divider);
-      font-size: 11px; color: var(--color-neutral-600); flex: none;
+      font-size: 11px; color: var(--color-neutral-400); flex: none;
     }
     .footer a { color: var(--color-accent); text-decoration: none; }
-    .footer .about-btn { background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--color-neutral-600); }
+    .footer .about-btn { background: none; border: none; padding: 0; cursor: pointer; font: inherit; color: var(--color-neutral-400); }
     .footer .about-btn:hover { color: var(--color-accent); }
 
     /* ── Dialogs ───────────────────────────────────────────────────────────── */
@@ -314,6 +314,9 @@
     #tag-field[hidden] { display: none; }
     .vtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .vtags span { font-size: 11px; color: var(--color-accent); border: 1px solid currentColor; border-radius: 999px; padding: 0 8px; }
+    .card { border: 0; }
+    .card + .card { margin-top: 0; }
+    .field { margin-bottom: 0; gap: 0; }
   </style>
 </head>
 <body>
@@ -339,7 +342,7 @@
         </div>
         <div class="field folder" id="mode-field">
           <label data-i18n="filter.mode">MODO DE BUSCA</label>
-          <select class="input" id="mode-select">
+          <select class="input" id="mode-select" data-i18n-aria="filter.mode">
             <option value="hybrid" data-i18n="mode.hybrid">Inteligente (híbrida)</option>
             <option value="keyword" data-i18n="mode.keyword">Palavra exata</option>
             <option value="semantic" data-i18n="mode.semantic">Por significado</option>
@@ -347,11 +350,11 @@
         </div>
         <div class="field folder" id="folder-field">
           <label data-i18n="filter.folder">FILTRAR COLEÇÃO</label>
-          <select class="input" id="folder-select"></select>
+          <select class="input" id="folder-select" data-i18n-aria="filter.folder"></select>
         </div>
         <div class="field folder" id="tag-field" hidden>
           <label data-i18n="tags.filter">FILTRAR TAG</label>
-          <select class="input" id="tag-select"></select>
+          <select class="input" id="tag-select" data-i18n-aria="tags.filter"></select>
         </div>
       </div>
       <div id="content"></div>
