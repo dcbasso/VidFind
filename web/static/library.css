@@ -39,7 +39,7 @@
 .lib-job.failed { color: var(--color-err); }
 .lib-job small { font-weight: 400; color: var(--color-neutral-400); }
 
-.lib-tablewrap { overflow-x: auto; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: var(--color-surface); }
+.lib-tablewrap { position: relative; overflow-x: auto; border: 1px solid var(--color-divider); border-radius: var(--radius-md); background: var(--color-surface); }
 .lib-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .lib-table th, .lib-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--color-divider); white-space: nowrap; }
 .lib-table tbody th { font-weight: 600; white-space: normal; min-width: 180px; }
