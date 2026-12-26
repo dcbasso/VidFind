@@ -151,6 +151,15 @@ Base para filtros, tabela e assistente.
 - Campos definidos pelo admin por coleção, pesquisáveis.
 - Sugestão de preenchimento pela IA, sempre revisada por uma pessoa.
 
+### 10. Revisão dos temas
+
+Antes do aceite, com as telas já prontas e em uso.
+
+- Rever Grafite, Lago, Ameixa e Claro em todas as telas: cores, contraste, destaque, estados (foco, erro, seleção).
+- Decidir o tema padrão, se algum sai, entra ou muda, e se vale seguir o claro/escuro do sistema.
+- Levar ao mesmo padrão o que ainda tiver estilo próprio nas telas antigas (botões, rótulos em maiúsculas, tabelas).
+- **Pronto quando:** você aprovar os temas na 8090 e o axe-core não apontar falhas em nenhum deles.
+
 ## Decisões em aberto
 
 Se nada for dito, vale a coluna "Proposta".

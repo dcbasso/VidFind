@@ -187,7 +187,7 @@ Sair). Página nova não desenha cabeçalho próprio; o que for só dela vai em 
 Layout do `index.html`: barra superior do shell, `.stats-btn` em `#vf-page-tools`, conteúdo e rodapé.
 
 ### `.filter-bar` — Barra de filtros (topo do `main`)
-Campo de busca (`.field.grow`, **oculto na aba Vídeos**) + `<select>` de coleção
+Não aparece na aba Vídeos (o Acervo tem filtros próprios). Campo de busca (`.field.grow`) + `<select>` de coleção
 (`.field.folder`, `#folder-select`, reconstruído por aba em `buildFolderSelect()`).
 
 ### Estado vazio (`.empty`) — Legendas/Cenas sem query
@@ -199,9 +199,15 @@ Linha: coluna de timestamp + tag (LEGENDA/CENA) | corpo (path/câmera + texto co
 `<mark>` + ações). Botões variam: Legenda → VER VÍDEO/SRT/TXT/VÍDEO/COPIAR;
 Cena → VER VÍDEO/VÍDEO/COPIAR (sem SRT/TXT).
 
-### `.card.vcard` — Card de vídeo
-Clicável (navega para `/video?path=...`). `.vcard-actions` tem
-`onclick="event.stopPropagation()"`. Botões: VER VÍDEO/SRT/TXT/VÍDEO.
+### Acervo (aba Vídeos): `static/library.js` + `library.css`
+`<section id="library">`, separado de `#content` para os campos não perderem o foco. O `index` chama
+`VFLibrary.init(el, {icon, escHtml, fmtBytes, play, download})` **antes** do primeiro `setTab` (a URL traz os
+filtros) e depois `show()`, `hide()`, `relabel()` (troca de idioma) e `focusSearch()` (tecla `/`).
+
+- Filtros, ordenação e páginas vêm de `/api/library`; as opções mostram a contagem (`facets`). O estado fica na URL.
+- Visões **Grade** (`.lib-card`, prévia sem som ao passar o mouse, desligada com "reduzir movimento" ou sem mouse)
+  e **Tabela técnica** (`.lib-table`, rola sozinha em tela estreita); a escolha fica em `localStorage["vf-lib-view"]`.
+- Marcar vídeos abre a barra de mudança de coleção; a seleção vale entre páginas.
 
 ### `.btn` — Botão/link de ação
 Variantes: `.btn-primary` (accent), `.btn-secondary` (borda neutra),
@@ -258,7 +264,8 @@ footer (48px)
 | `GET/POST/PATCH/DELETE` | `/api/collections[/<id>]` | Nomes das coleções (`web/static/collections.js`: rótulo, lista de escolha e cadastro em Admin > Coleções) |
 | `GET` | `/api/search?q=&folder=&limit=` | Aba Legendas |
 | `GET` | `/api/search/scenes?q=&folder=&limit=` | Aba Cenas |
-| `GET` | `/api/videos` | Aba Vídeos |
+| `GET` | `/api/library` | Aba Vídeos (Acervo): filtros, ordenação, páginas e contagens |
+| `GET` | `/api/videos` | Contagem de vídeos; Perguntar, Receitas e Área criativa |
 | `GET` | `/api/ai/models` | Aba Perguntar: seletor de modelo (badge Local/Remoto) |
 | `POST` | `/api/ask` | Aba Perguntar: resposta em SSE (`meta`/`sources`/`token`/`done`/`error`) com citações `[n]` clicáveis para `/video?path=&t=` |
 | `POST` | `/api/ask` com `agent:true` | Modo agente (checkbox na aba Perguntar): evento `tool` mostra cada consulta feita |

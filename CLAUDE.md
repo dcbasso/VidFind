@@ -82,6 +82,7 @@ ad-search/
 - `GET /api/stats` — estatísticas do índice Meilisearch
 - `GET /api/system` — dados agregados para o diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço em disco)
 - `GET /api/videos` — lista vídeos únicos indexados com contagem de segmentos
+- `GET /api/library` — **Acervo**: `/api/videos` + ficha técnica, com filtros (`folder`, `tag`, `resolution`, `audio` = 0|1|2+, `vcodec`, `acodec`, `alang`, `slang`, `lang`, `status`, `q`), `sort`, `page`, `per_page`; devolve `facets` (contagem por opção) e `without_tech`. A regra fica em `shared/library.py` (o assistente deve usar a mesma); tela em `web/static/library.js`. Os idiomas e a contagem de segmentos vêm de `/documents/fetch` paginado (a busca pararia em 1000)
 - `GET /api/transcript?video_path=` — todos os segmentos de um vídeo
 - `GET /api/scenes?video_path=` — todas as cenas de um vídeo
 - `GET /api/subtitle?video_path=` — download do SRT

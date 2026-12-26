@@ -69,6 +69,12 @@ stores the result. Nothing to enable: after an update it reads the existing arch
 file, and the jobs panel shows the progress. Missing or unreadable files are listed in `docker compose logs indexer`
 (lines with `Ficha técnica`). Query one video with `GET /api/video/tech?video_path=`.
 
+## Library (Videos) in the new interface
+
+Filters use the technical data above: collection, tag, resolution (4K, Full HD, HD, SD, vertical), audio tracks,
+status and, under "More filters", codecs and languages. Videos whose file was not read yet, or cannot be read, stay
+out of the technical filters and the screen says how many. Nothing to enable; the address of the page keeps the filter.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
