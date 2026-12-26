@@ -118,6 +118,13 @@ text filter; choice and yes/no fields also become a Library filter. **Suggest wi
 models and a video with transcript or scenes; nothing is stored until a person saves. Deleting a field deletes its
 values.
 
+## Themes (new interface)
+
+Pick a theme in the top bar; the choice is kept per browser: Grafite, Lago, Ameixa, Claro, Studio (colorless
+gray for judging video colors), High contrast, Sepia, Paper, or Automatic (Claro or Grafite, following the
+system). To set the default for new visitors, change `theme` in `web/config.json` (`auto`, `grafite`, `lago`,
+`ameixa`, `claro`, `estudio`, `contraste`, `sepia`, `papel`). Nothing to install.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
