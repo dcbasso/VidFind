@@ -113,6 +113,15 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Resolução, codec, duração, fps, áudio"}},
                 }
             },
+            "/api/video/tech": {
+                "get": {
+                    "summary": "Ficha técnica gravada: contêiner, vídeo, todas as faixas de áudio e legendas embutidas",
+                    "parameters": [
+                        {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "status ok | pending | error"}, "404": {"description": "Vídeo fora do catálogo"}},
+                }
+            },
             "/api/jobs": {
                 "get": {
                     "summary": "Lista a fila de jobs da pipeline de indexação",
