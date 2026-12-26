@@ -121,35 +121,46 @@ def test_route_agent_mode_emits_tool_events(env, monkeypatch):
     assert got["tools"] == [True, True]
 
 
+def _fake_index(monkeypatch, paths):
+    from shared import library
+    monkeypatch.setattr(library, "_index_docs", lambda url, headers, index: (
+        [{"video_path": p, "video_name": p.split("/")[-1], "folder": p.split("/")[0], "lang": "pt-BR"} for p in paths]
+        if index == "videos" else []))
+    return library
+
+
 def test_list_videos_merges_catalog_and_index(monkeypatch):
-    from shared import agent
     """A contagem tem de bater com a tela: vídeo sem fala ou ainda processando também conta."""
-    class R:
-        def raise_for_status(self): pass
-        def json(self): return {"hits": [{"video_path": "a/a.mp4", "video_name": "a.mp4"},
-                                         {"video_path": "a/a.mp4", "video_name": "a.mp4"}]}
-    monkeypatch.setattr(agent.requests, "post", lambda *a, **k: R())
-    import shared.db as db
-    monkeypatch.setattr(db, "list_catalog_videos", lambda: [
-        {"play_path": "a/a.mp4", "name": "a.mp4", "folder": "a", "job_status": "completed"},
-        {"play_path": "b/mudo.mp4", "name": "mudo.mp4", "folder": "b", "job_status": "completed"},
-        {"play_path": "b/novo.mp4", "name": "novo.mp4", "folder": "b", "job_status": "running"}])
-    out = agent._tool_list_videos(agent.Context("http://m", "k"), {})
+    from shared import agent
+    library = _fake_index(monkeypatch, ["a/a.mp4", "a/a.mp4"])
+    monkeypatch.setattr(library.tags, "by_video", lambda: {})
+    monkeypatch.setattr(library, "list_catalog_videos", lambda: [
+        {"id": i, "play_path": p, "raw_path": p, "name": p.split("/")[-1], "folder": p.split("/")[0],
+         "primary_lang": "pt-BR", "created_at": "2026-01-01", "job_status": s}
+        for i, (p, s) in enumerate([("a/a.mp4", "completed"), ("b/mudo.mp4", "completed"), ("b/novo.mp4", "running")])])
+    monkeypatch.setattr(library, "attach_tech", lambda videos: [
+        {**v, "status": library.status_of(v["job_status"]), "tech": {
+            "width": 1920, "height": 1080, "video_codec": "h264", "duration": 65, "resolution": "fhd",
+            "orientation": "horizontal", "size": 1, "subtitle_languages": [],
+            "audio": [{"codec": "aac", "language": "por"}] * (2 if v["video_path"] == "b/mudo.mp4" else 1)}}
+        for v in videos])
+    ctx = agent.Context("http://m", "k")
+    out = agent._tool_list_videos(ctx, {})
     assert out.startswith("Total: 3 vídeos (1 com transcrição indexada).")
     assert "mudo.mp4 [sem fala indexada]" in out and "novo.mp4 [em processamento]" in out
-    sent = {}
-    monkeypatch.setattr(agent.requests, "post", lambda *a, **k: (sent.update(k["json"]), R())[1])
-    only_b = agent._tool_list_videos(agent.Context("http://m", "k"), {"folder": "b"})
-    assert sent["filter"] == 'folder IN ["b", "RAW/b", "4k/b", "1080p/b", "720p/b", "CONVERTED/b"]'          # o índice é filtrado; o catálogo também (a.mp4 do mock não conta p/ o catálogo)
-    assert "mudo.mp4" in only_b and "novo.mp4" in only_b
+    two = agent._tool_list_videos(ctx, {"audio_tracks": "2"})
+    assert two.startswith("Total: 1 vídeos") and "2 faixa(s) de áudio" in two
+    assert ctx.listed == {"type": "library", "total": 1, "query": "audio=2"}
+    only_b = agent._tool_list_videos(ctx, {"folder": "b"})
+    assert "mudo.mp4" in only_b and "novo.mp4" in only_b and "a.mp4 " not in only_b
+    assert "este vídeo" in agent.video_context(ctx, "b/mudo.mp4") and agent.video_context(ctx, "x") == ""
 
 
 def test_list_videos_survives_catalog_failure(monkeypatch):
     from shared import agent
-    class R:
-        def raise_for_status(self): pass
-        def json(self): return {"hits": [{"video_path": "a/a.mp4", "video_name": "a.mp4"}]}
-    monkeypatch.setattr(agent.requests, "post", lambda *a, **k: R())
-    import shared.db as db
-    monkeypatch.setattr(db, "list_catalog_videos", lambda: (_ for _ in ()).throw(RuntimeError("db")))
+    library = _fake_index(monkeypatch, ["a/a.mp4"])
+    def boom(*a, **k):
+        raise RuntimeError("db")
+    monkeypatch.setattr(library, "list_catalog_videos", boom)
+    monkeypatch.setattr(library, "attach_tech", boom)
     assert agent._tool_list_videos(agent.Context("http://m", "k"), {}).startswith("Total: 1 vídeos")

@@ -92,7 +92,8 @@ from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
 from upscale_routes import bp as upscaling_bp
-from shared import tags
+from shared import tech
+from shared import library
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -261,7 +262,7 @@ def app_config():
         with open(config_path) as f:
             cfg = json.load(f)
     except Exception:
-        cfg = {"logo_url": None, "title": "VidFind", "theme": "nocturne"}
+        cfg = {"logo_url": None, "title": "VidFind", "theme": "grafite"}
     cfg["languages"] = [{"id": l, "label": LANG_LABELS[l]} for l in SUPPORTED_LANGUAGES]
     return jsonify(cfg)
 
@@ -759,67 +760,24 @@ def system_info():
     })
 
 
+def _catalog_listing() -> list[dict]:
+    return library.listing(MEILI_URL, HEADERS, (INDEX_NAME, SCENES_INDEX))
+
+
 @app.route("/api/videos")
 @login_required
 def videos():
     """List all unique videos merging SQLite catalog (including processing ones) + Meilisearch."""
-    seen = {}
+    return jsonify(sorted(_catalog_listing(), key=lambda x: (x.get("folder") or "", x.get("video_name") or "")))
 
-    # 1. Start with SQLite catalog so newly uploaded/processing videos appear immediately
-    tagged = tags.by_video()
-    for v in list_catalog_videos():
-        vp = v["play_path"]
-        seen[vp] = {
-            "video_id":      v["id"],
-            "video_path":    vp,
-            "raw_path":      v["raw_path"],
-            "video_name":    v["name"],
-            "folder":        v["folder"],
-            "primary_lang":  v["primary_lang"],
-            "segment_count": 0,
-            "tags":          tagged.get(v["id"], []),
-            "job_id":        v.get("latest_job_id"),
-            "job_status":    v.get("job_status"),
-            "job_progress":  v.get("job_progress"),
-            "job_step":      v.get("job_current_step"),
-        }
 
-    # 2. Merge Meilisearch segment counts (and legacy videos not yet in SQLite)
-    try:
-        r = requests.post(
-            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-            headers=HEADERS,
-            json={
-                "q": "",
-                "limit": 10000,
-                "attributesToRetrieve": ["video_path", "video_name", "folder"],
-            },
-            timeout=30,
-        )
-        for h in r.json().get("hits", []):
-            vp = h.get("video_path")
-            if not vp:
-                continue
-            if vp not in seen:
-                seen[vp] = {
-                    "video_id":      None,
-                    "video_path":    vp,
-                    "raw_path":      None,
-                    "video_name":    h.get("video_name"),
-                    "folder":        h.get("folder"),
-                    "primary_lang":  "pt-BR",
-                    "segment_count": 0,
-                    "tags":          [],
-                    "job_id":        None,
-                    "job_status":    "completed",
-                    "job_progress":  100.0,
-                    "job_step":      None,
-                }
-            seen[vp]["segment_count"] += 1
-    except Exception:
-        pass
-
-    result = sorted(seen.values(), key=lambda x: (x.get("folder") or "", x.get("video_name") or ""))
+@app.route("/api/library")
+@login_required
+def video_library():
+    """Acervo com ficha técnica: filtros, ordenação e páginas feitos no servidor (shared/library.py)."""
+    result = library.query(library.attach_tech(_catalog_listing()), request.args)
+    for item in result["items"]:
+        item.pop("raw_path", None)
     return jsonify(result)
 
 
@@ -1453,7 +1411,7 @@ def jobs_collection():
                 "started_at", "finished_at", "prompt_tokens", "completion_tokens")
         creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
                      for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]
-        return jsonify({"jobs": list_jobs(status=status, limit=limit),
+        return jsonify({"jobs": list_jobs(status=status, limit=limit), "tech": tech.progress(),
                         "creations": [c for c in creations if not status or c["status"] == status]})
 
     me = load_current_user()

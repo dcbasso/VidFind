@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="admin.pageTitle">VidFind — Administração e Fila</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/upscaling.js"></script>
@@ -29,22 +31,9 @@
   </style>
 </head>
 <body>
-  <div class="topbar">
-    <a href="/" class="brand">
-      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
-      <span id="brand-title">VidFind</span>
-    </a>
-    <div class="topbar-right">
-      <a href="/profile" id="user-pill" class="badge" data-i18n-title="admin.myProfile"></a>
-      <select id="ui-lang" class="select" style="width:auto"></select>
-      <a href="/" class="btn" data-i18n="common.archive"></a>
-      <a href="/upload" class="btn btn-primary" data-i18n="admin.upload"></a>
-      <button class="btn" id="logout-btn" data-i18n="common.logout"></button>
-    </div>
-  </div>
-
+  <script src="/static/shell.js" data-page="admin"></script>
   <div class="container">
-    <div class="page-title" data-i18n="admin.title"></div>
+    <h1 class="page-title" data-i18n="admin.title"></h1>
     <p class="muted" style="margin-bottom:16px" data-i18n="admin.intro"></p>
 
     <div id="global-msg" class="alert hidden"></div>
@@ -67,7 +56,7 @@
       <div class="row" style="justify-content:space-between;margin-bottom:14px">
         <div class="section-title" style="margin:0" data-i18n="q.title"></div>
         <div class="row">
-          <select class="select" id="queue-filter" style="width:auto">
+          <select class="select" id="queue-filter" data-i18n-aria="common.status" style="width:auto">
             <option value="" data-i18n="q.all"></option>
             <option value="running" data-i18n="job.st.running"></option>
             <option value="queued" data-i18n="job.st.queued"></option>
@@ -329,8 +318,6 @@
   </div>
 
   <script>
-    const savedTheme = localStorage.getItem("vf-theme");
-    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
 
     let me = null;
     let activeTab = "queue";
@@ -356,10 +343,7 @@
         fetch("/api/config").then(r => r.json()).catch(() => ({})),
         fetch("/api/auth/me").then(r => r.json()),
       ]);
-      if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
-      if (cfg.title) document.getElementById("brand-title").textContent = cfg.title;
       if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
-      if (cfg.logo_url) document.getElementById("brand-logo").src = cfg.logo_url;
 
       me = meRes.user;
       renderUser();
@@ -375,7 +359,6 @@
     }
 
     function renderUser() {
-      if (me) document.getElementById("user-pill").textContent = `${me.name} · ${t("role." + me.role)}`;
     }
     const fillInboxColl = () => VFColl.fill(document.getElementById("inbox-folder"), { empty: "inbox.keepSub" });
     const loadCollections = () => VFColl.manager(document.getElementById("pane-collections"), flash).then(fillInboxColl);
@@ -993,15 +976,10 @@
       else flash(t("set.error"), true);
     });
 
-    document.getElementById("logout-btn").addEventListener("click", async () => {
-      await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
-    });
 
     // textos estáticos e os montados por script; trocar o idioma refaz os dois
     function renderStatic() {
       VFI18N.applyStatic();
-      VFI18N.switcher(document.getElementById("ui-lang"));
       document.querySelectorAll("#mt-period option[value='7'], #mt-period option[value='30']").forEach(o => { o.textContent = t("mt.days", { n: o.value }); });
     }
     VFI18N.init();

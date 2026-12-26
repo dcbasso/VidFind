@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="nocturne">
+<html lang="pt-BR" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="pf.pageTitle">VidFind — Meu perfil</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
   <script src="/static/jobs.js"></script>
   <script src="/static/conversion.js"></script>
   <style>
@@ -17,28 +19,17 @@
   </style>
 </head>
 <body>
-  <div class="topbar">
-    <a href="/" class="brand">
-      <img id="brand-logo" src="/assets/logo.png" alt="VidFind" onerror="this.style.display='none'">
-      <span id="brand-title">VidFind</span>
-    </a>
-    <div class="topbar-right">
-      <select id="ui-lang" class="select" style="width:auto"></select>
-      <a href="/" class="btn" data-i18n="common.archive"></a>
-      <button class="btn" id="logout-btn" data-i18n="common.logout"></button>
-    </div>
-  </div>
-
+  <script src="/static/shell.js" data-page="profile"></script>
   <div class="container">
-    <div class="page-title" data-i18n="pf.title"></div>
+    <h1 class="page-title" data-i18n="pf.title"></h1>
     <div id="msg" class="alert hidden"></div>
 
     <div class="card box" style="margin-bottom:16px">
       <div class="section-title" data-i18n="pf.account"></div>
-      <div class="field"><label data-i18n="common.email"></label><input class="input" id="p-email" disabled></div>
-      <div class="field"><label data-i18n="pf.access"></label><input class="input" id="p-role" disabled></div>
+      <div class="field"><label data-i18n="common.email" for="p-email"></label><input class="input" id="p-email" disabled></div>
+      <div class="field"><label data-i18n="pf.access" for="p-role"></label><input class="input" id="p-role" disabled></div>
       <form id="name-form">
-        <div class="field"><label data-i18n="common.name"></label><input class="input" id="p-name" maxlength="80" required></div>
+        <div class="field"><label data-i18n="common.name" for="p-name"></label><input class="input" id="p-name" maxlength="80" required></div>
         <button class="btn btn-primary" type="submit" data-i18n="pf.saveName"></button>
       </form>
     </div>
@@ -46,8 +37,8 @@
     <div class="card box" style="margin-bottom:16px">
       <div class="section-title" data-i18n="pf.changePw"></div>
       <form id="pw-form" autocomplete="off">
-        <div class="field"><label data-i18n="pf.curPw"></label><input class="input" type="password" id="pw-cur" required autocomplete="current-password"></div>
-        <div class="field"><label data-i18n="pf.newPw"></label><input class="input" type="password" id="pw-new" minlength="6" required autocomplete="new-password"></div>
+        <div class="field"><label data-i18n="pf.curPw" for="pw-cur"></label><input class="input" type="password" id="pw-cur" required autocomplete="current-password"></div>
+        <div class="field"><label data-i18n="pf.newPw" for="pw-new"></label><input class="input" type="password" id="pw-new" minlength="6" required autocomplete="new-password"></div>
         <button class="btn btn-primary" type="submit" data-i18n="pf.changePw"></button>
       </form>
     </div>
@@ -61,6 +52,11 @@
     <div class="card box">
       <div class="section-title" data-i18n="pf.prefs"></div>
       <label class="pref">
+        <input type="checkbox" id="pref-assistant">
+        <span><b data-i18n="pf.assistant"></b>
+          <span class="muted" data-i18n="pf.assistantHelp"></span></span>
+      </label>
+      <label class="pref">
         <input type="checkbox" id="pref-debug">
         <span><b data-i18n="pf.debug"></b>
           <span class="muted" data-i18n="pf.debugHelp"></span></span>
@@ -69,8 +65,6 @@
   </div>
 
   <script>
-    const savedTheme = localStorage.getItem("vf-theme");
-    if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
     const $ = (id) => document.getElementById(id);
 
     function msg(text, bad) { const b = $("msg"); b.textContent = text; b.className = "alert " + (bad ? "alert-err" : "alert-ok"); }
@@ -83,9 +77,6 @@
 
     async function init() {
       const cfg = await fetch("/api/config").then(r => r.json()).catch(() => ({}));
-      if (!savedTheme && cfg.theme) document.documentElement.setAttribute("data-theme", cfg.theme);
-      if (cfg.title) $("brand-title").textContent = cfg.title;
-      if (cfg.logo_url) $("brand-logo").src = cfg.logo_url;
       if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       const [me, prefs] = await Promise.all([
         fetch("/api/auth/me").then(r => r.json()), fetch("/api/me/prefs").then(r => r.json())]);
@@ -94,6 +85,7 @@
       renderRole();
       $("p-name").value = me.user.name;
       $("pref-debug").checked = !!prefs.prefs.debug;
+      $("pref-assistant").checked = prefs.prefs.assistant !== false;
     }
 
     $("name-form").addEventListener("submit", async (e) => {
@@ -108,19 +100,21 @@
         $("pw-form").reset(); msg(t("pf.pwChanged"));
       } catch (err) { msg(err.message, true); }
     });
+    $("pref-assistant").addEventListener("change", async (e) => {
+      try {
+        await api("/api/me/prefs", "PATCH", { assistant: e.target.checked });
+        VFAssistant.setEnabled(e.target.checked);
+        msg(t(e.target.checked ? "pf.assistantOn" : "pf.assistantOff"));
+      } catch (err) { e.target.checked = !e.target.checked; msg(err.message, true); }
+    });
     $("pref-debug").addEventListener("change", async (e) => {
       try { await api("/api/me/prefs", "PATCH", { debug: e.target.checked }); msg(t(e.target.checked ? "pf.debugOn" : "pf.debugOff")); }
       catch (err) { e.target.checked = !e.target.checked; msg(err.message, true); }
-    });
-    $("logout-btn").addEventListener("click", async () => {
-      await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
     });
     let role = null;
     function renderRole() { if (role) $("p-role").value = t("role." + role); }
     function renderStatic() {
       VFI18N.applyStatic();
-      VFI18N.switcher($("ui-lang"));
       renderRole();
       VFConv.manager($("conv-manager"));
     }
