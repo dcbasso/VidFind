@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 from urllib.parse import parse_qsl, urlencode
 
@@ -92,6 +93,7 @@ class Context:
     def __init__(self, meili_url: str, meili_key: str, folder: str = ""):
         self.url, self.key, self.default_folder = meili_url, meili_key, folder
         self.pool: list[dict] = []
+        self.phrases: list[str] = []             # frases entre aspas na pergunta: só vale trecho que as contém
         self.listed: dict | None = None          # último filtro consultado, para a tela ligar ao Acervo
 
     def add(self, snippets: list[dict]) -> list[dict]:
@@ -110,11 +112,25 @@ def _headers(ctx: Context) -> dict:
     return {"Authorization": f"Bearer {ctx.key}", "Content-Type": "application/json"}
 
 
+def _plain(text: str) -> str:
+    """Sem maiúsculas, acentos e pontuação, para comparar uma frase falada."""
+    text = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
+    return " " + " ".join(re.findall(r"\w+", text)) + " "
+
+
 def _tool_search(ctx: Context, args: dict) -> str:
     q = str(args.get("query", "")).strip()
     if not q:
         return "erro: query vazia"
-    snippets = ctx.add(rag.retrieve(ctx.url, ctx.key, q, str(args.get("folder") or ctx.default_folder or "")))
+    folder = str(args.get("folder") or ctx.default_folder or "")
+    found = rag.retrieve(ctx.url, ctx.key, " ".join(f'"{p}"' for p in ctx.phrases) or q, folder)
+    if ctx.phrases:
+        # A busca por significado devolve o "mais parecido"; para uma frase citada isso vira afirmação falsa.
+        found = [s for s in found if any(_plain(p) in _plain(s["text"]) for p in ctx.phrases)]
+        if not found:
+            return "(nenhum trecho contém a frase " + ", ".join(f'"{p}"' for p in ctx.phrases) + ")"
+        found = [{**s, "n": i + 1} for i, s in enumerate(found)]
+    snippets = ctx.add(found)
     return rag.format_context(snippets) if snippets else "(nenhum trecho encontrado)"
 
 
@@ -274,6 +290,7 @@ def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_ste
         yield "final", (reply.choices[0].message.content or "").strip()
         return
 
+    ctx.phrases = rag.quoted_terms(question)
     refers = bool(_REFERS.search(question))
     asked, refs = conversation_reference(ctx, history) if refers else ("", "")
     system = "\n\n".join(x for x in (SYSTEM_PROMPT, context, asked) if x)

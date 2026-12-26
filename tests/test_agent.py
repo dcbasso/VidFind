@@ -201,3 +201,14 @@ def test_change_request_gets_read_only_reply_without_tools():
         return _resp("Eu só consulto.")
     ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague os vídeos sem áudio."))
     assert ev == [("final", "Eu só consulto.")] and seen == [(agent.READ_ONLY, None)]
+
+
+def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
+    """A busca por significado traz o "mais parecido"; o modelo afirmava que a frase tinha sido dita."""
+    from shared import agent
+    ctx = agent.Context("u", "k")
+    ctx.phrases = ["Bom dia"]
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Tanto pra continuar vendo.")])
+    assert agent._tool_search(ctx, {"query": "Bom dia"}) == '(nenhum trecho contém a frase "Bom dia")' and not ctx.pool
+    monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Então, bom dia!")])
+    assert "bom dia!" in agent._tool_search(ctx, {"query": "Bom dia"}) and len(ctx.pool) == 1
