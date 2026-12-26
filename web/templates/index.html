@@ -930,6 +930,10 @@
     if (page && page.VFCreate) { if (page.VFCreate.setGroup(b.dataset.group)) markCreativeGroup(b.dataset.group); }
     else markCreativeGroup(b.dataset.group);
   });
+  // o quadro também troca de grupo sozinho (abrir um projeto a partir do elemento)
+  window.addEventListener("message", (e) => {
+    if (e.origin === location.origin && e.data && e.data.vfCreateGroup) markCreativeGroup(e.data.vfCreateGroup);
+  });
   function showCreative(on) {
     creative.classList.toggle("hidden", !on);
     contentEl.classList.toggle("hidden", on);

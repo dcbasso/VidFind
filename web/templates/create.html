@@ -35,6 +35,7 @@
     details.more > summary { cursor: pointer; color: var(--color-accent); padding: 4px 0; }
     .scene.approved { border-color: var(--color-accent); }
     .checks { display: flex; flex-wrap: wrap; gap: 10px; }
+    .checks label { margin: 0; text-transform: none; letter-spacing: normal; font-weight: 400; font-size: 13px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
     .actions .input, .actions .select { width: auto; }
     .actions .grow { flex: 1; min-width: 200px; }
@@ -240,7 +241,11 @@
     function collect() {
       if (!open || !$("f-name")) return;
       open.name = $("f-name").value;
-      if (open.kind === "images") { open.data.plot = $("f-plot").value; return; }
+      if (open.kind === "images") {
+        open.data.plot = $("f-plot").value;
+        open.data.element_ids = [...$("view").querySelectorAll(".el:checked")].map((c) => Number(c.value));
+        return;
+      }
       if (open.type === "element") {
         $("view").querySelectorAll("[data-f]").forEach((el) => { if (el.dataset.f !== "name") open.data[el.dataset.f] = el.value; });
         return;
@@ -291,21 +296,62 @@
         ${field("name", t("common.name"), open.name)}
         ${meta.kinds[open.kind].map((k) => field(k, t("cr.f." + k), open.data[k] || "", LONG.includes(k))).join("")}
         </div>
-        ${open.id ? `<div class="card" style="margin-top:12px" data-images="element"></div>` : `<p class="muted">${esc(t("cr.img.saveFirst"))}</p>`}
+        ${open.id ? `<div class="card" style="margin-top:12px" data-images="element"></div>
+        <div class="card" style="margin-top:12px"><div class="section-title">${esc(t("cr.used.title"))}</div><div id="used"></div></div>`
+          : `<p class="muted">${esc(t("cr.img.saveFirst"))}</p>`}
         </div>`;
       bindHeader();
-      if (open.id) VFImg.mount();
+      if (open.id) { VFImg.mount(); showUsage(); }
+    }
+
+    // quais projetos usam o elemento aberto
+    async function showUsage() {
+      const id = open.id;
+      let used;
+      try { used = await api(`/api/create/elements/${id}/usage`); } catch (e) { return msg(e.message, true); }
+      if (!open || open.id !== id || !$("used")) return;
+      const rows = used.projects.map((p) => `<div class="actions"><span class="grow">${esc(p.name)} <span class="muted">${esc(t(p.kind === "images" ? "cr.images" : "cr.videos"))}</span></span>
+        <button class="btn btn-sm goto" data-id="${p.id}" data-group="${p.kind === "images" ? "images" : "projects"}">${esc(t("cr.used.open"))}</button></div>`).join("");
+      const hidden = used.hidden ? `<p class="muted">${esc(t("cr.used.hidden", { n: used.hidden }))}</p>` : "";
+      $("used").innerHTML = rows + hidden || `<p class="muted">${esc(t("cr.used.none"))}</p>`;
+      $("used").querySelectorAll(".goto").forEach((b) => b.onclick = () => run(async () => {
+        if (dirty && !confirm(t("cr.confirmLeave"))) return;
+        group = b.dataset.group;
+        window.parent.postMessage({ vfCreateGroup: group }, location.origin);    // o submenu acompanha
+        await load();
+        open = items.find((i) => i.id === Number(b.dataset.id)) || null;
+        step = "idea";
+        render();
+      }));
     }
 
     // ── Projeto de imagens ───────────────────────────────────────────────────
     function renderGallery() {
       $("view").innerHTML = `<div class="editor">${header()}
         <div class="card">${field("name", t("common.name"), open.name)}
-          ${field("plot", t("cr.gallery.notes"), open.data.plot || "", true)}</div>
+          ${field("plot", t("cr.gallery.notes"), open.data.plot || "", true)}
+          ${galleryElements()}</div>
         ${open.id ? `<div class="card" style="margin-top:12px" data-images="gallery"></div>` : `<p class="muted">${esc(t("cr.gallery.saveFirst"))}</p>`}
         </div>`;
       bindHeader();
+      // no máximo 3 referências por imagem
+      $("view").querySelectorAll(".el").forEach((c) => c.onchange = () => {
+        if ($("view").querySelectorAll(".el:checked").length > 3) c.checked = false;
+      });
       if (open.id) VFImg.mount();
+    }
+
+    // só entra na imagem quem tem referência aprovada (quem já estava marcado pode ser desmarcado)
+    function galleryElements() {
+      const picked = open.data.element_ids || [];
+      const list = choices().map((e) => {
+        const on = picked.includes(e.id), off = !canEdit() || (!e.reference && !on);
+        return `<label><input type="checkbox" class="el" data-f="x" value="${e.id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}> ${esc(e.name)}
+          <span class="muted">${esc(t("cr.kind." + e.kind) + (e.reference ? "" : " · " + t("cr.gallery.noReference")))}</span></label>`;
+      }).join("");
+      return `<div class="field"><label>${esc(t("cr.gallery.elements"))}</label>
+        ${list ? `<div class="checks">${list}</div>` : ""}
+        <p class="muted">${esc(t(list ? "cr.gallery.elementsHelp" : "cr.gallery.noElements"))}</p></div>`;
     }
 
     // ── Projeto ──────────────────────────────────────────────────────────────

@@ -169,6 +169,14 @@ def view_prompt(element: dict, view: str) -> str:
             f"{VIEWS[element['kind']][view]}. Realistic photograph, plain background unless it is a place, no text.")
 
 
+def gallery_prompt(instruction: str, references: list[dict], others: list[dict], kinds: dict) -> str:
+    """Imagem solta com elementos: `references` na ordem das imagens enviadas; `others` só pela ficha."""
+    parts = [f"Image {i} is {e['name']} ({e['kind']}; {traits(e, kinds)}); keep it identical."
+             for i, e in enumerate(references, 1)]
+    parts += [f"Also in the image: {e['name']} ({e['kind']}; {traits(e, kinds)})." for e in others]
+    return " ".join(parts + [instruction])
+
+
 def scene_prompt(project: dict, scene: dict, references: list[dict], others: list[dict], kinds: dict) -> str:
     """`references` têm imagem aprovada (na ordem das imagens enviadas); `others` entram só pela ficha."""
     d = project["data"]

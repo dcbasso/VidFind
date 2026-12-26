@@ -173,7 +173,7 @@
   function galleryCard(img) {
     const done = img.status === "done", edit = canEdit();
     const file = `/api/create/images/${img.id}/file`;
-    const parent = img.refs[0] ? t(img.view === "upscale" ? "cr.gallery.upscaled" : "cr.gallery.adjusted", { n: img.refs[0] }) : "";
+    const parent = img.view === "elements" ? t("cr.gallery.withElements") : img.refs[0] ? t(img.view === "upscale" ? "cr.gallery.upscaled" : "cr.gallery.adjusted", { n: img.refs[0] }) : "";
     const facts = [`#${img.id}`, `${img.width}×${img.height}`, parent,
       img.view === "upscale" ? t("cr.up.engine." + img.engine) : ""].filter(Boolean).join(" · ");
     return `<figure class="shot ${img.approved ? "approved" : ""}" data-id="${img.id}">
@@ -408,7 +408,10 @@
         const body = chosen ? { element_id: Number(chosen) }
           : { name: card_.querySelector(".use-name").value.trim(), kind: card_.querySelector(".use-kind").value };
         const { element } = await api(`/api/create/images/${id}/use`, "POST", body);
-        if (!chosen) elements.push({ id: element.id, name: element.name, access: "owner" });
+        const known = elements.find((e) => e.id === element.id);
+        if (known) known.reference = true;
+        else elements.push({ id: element.id, name: element.name, kind: body.kind, access: "owner", reference: true });
+        collect(); render();    // o elemento já pode ser marcado neste projeto
         useFor = null;
         draw();
         return msg(t("cr.use.done", { name: element.name }));

@@ -2805,6 +2805,25 @@ def projects_using_element(element_id: int, db_path: str | None = None) -> int:
         conn.close()
 
 
+def element_usage(element_id: int, user_id: int, db_path: str | None = None) -> dict:
+    """Quem usa o elemento: os projetos que a pessoa enxerga, pelo nome; os demais, só a quantidade."""
+    conn = get_db(db_path)
+    try:
+        seen, hidden = [], 0
+        rows = conn.execute("SELECT id, name, kind, data FROM create_items WHERE type = 'project' "
+                            "ORDER BY updated_at DESC, id DESC").fetchall()
+        for r in rows:
+            if element_id not in json.loads(r["data"]).get("element_ids", []):
+                continue
+            if _create_access(conn, r["id"], user_id, "project")[0]:
+                seen.append({"id": r["id"], "name": r["name"], "kind": r["kind"]})
+            else:
+                hidden += 1
+        return {"projects": seen, "hidden": hidden}
+    finally:
+        conn.close()
+
+
 def list_create_versions(item_id: int, user_id: int, item_type: str, db_path: str | None = None) -> list[dict] | None:
     conn = get_db(db_path)
     try:

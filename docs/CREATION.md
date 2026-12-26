@@ -6,6 +6,8 @@
 
 1. **Elementos**: pessoa, animal, veículo, objeto, ambiente ou outro. Só o nome é obrigatório; quanto
    mais detalhes na ficha, menos o resultado varia.
+   A tela do elemento mostra em **Usado em** os projetos de vídeo e de imagens que o usam (os de outras
+   pessoas não compartilhados com você aparecem só como quantidade).
 2. **Projetos**: enredo, saída (vídeo, ebook ou os dois), formato, idioma, estilo e elementos.
 3. **Roteiro**: a IA divide o enredo em cenas usando as fichas. Cada cena pode ser editada, reordenada,
    refeita sozinha e aprovada.
@@ -39,6 +41,9 @@ Na Área criativa, **Imagens** abre projetos só de imagens, sem precisar de ví
 4. **Usar em elemento** copia a imagem para um elemento (novo ou existente) como referência aprovada.
 5. **Baixar** em PNG, JPG ou WebP. Em PNG e JPG, o que foi feito com IA leva essa informação nos metadados
    (o WebP não leva).
+
+**Elementos na imagem:** no projeto, marque até 3 elementos com referência aprovada; as imagens novas saem
+com eles iguais. **Ajustar** continua partindo só da imagem escolhida.
 
 Gerar e ajustar exigem o serviço `imagegen` (abaixo); enviar, ampliar, baixar e usar em elemento não.
 Os tamanhos grandes não foram medidos numa RTX 3060: se faltar memória, gere no médio e amplie.

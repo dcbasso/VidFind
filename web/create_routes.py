@@ -26,6 +26,8 @@ from shared.db import (
     list_create_versions,
     list_users,
     projects_using_element,
+    element_usage,
+    approved_reference,
     set_create_shares,
     set_setting,
     update_create_item,
@@ -72,6 +74,10 @@ def _view(item: dict) -> dict:
     if out["type"] == "project":
         out["elements"] = [{"id": e["id"], "name": e["name"], "kind": e["kind"]}
                            for e in get_create_elements_by_ids(out["data"].get("element_ids", []))]
+        for e in out["elements"]:
+            e["reference"] = bool(approved_reference(e["id"]))
+    else:
+        out["reference"] = bool(approved_reference(out["id"]))
     return out
 
 
@@ -156,6 +162,15 @@ def items_create(group: str):
 def items_get(group: str, iid: int):
     item = get_create_item(iid, load_current_user()["id"], TYPES[group])
     return jsonify({"item": _view(item)}) if item else _not_found()
+
+
+@bp.get("/api/create/elements/<int:iid>/usage")
+@creator_required("read")
+def element_used_in(iid: int):
+    me = load_current_user()
+    if not get_create_item(iid, me["id"], "element"):
+        return _not_found()
+    return jsonify(element_usage(iid, me["id"]))
 
 
 def _editable(group: str, iid: int):

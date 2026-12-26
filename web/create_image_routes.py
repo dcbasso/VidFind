@@ -164,8 +164,23 @@ def _plan(item: dict, b: dict) -> list[dict]:
                 raise imagegen.ImageError("instruction_required")
             width, height = imagegen.dimensions(str(b.get("ratio") or "1:1"), str(b.get("size") or "medium"))
             prompt, refs = instruction, []
+            elements = get_create_elements_by_ids(item["data"].get("element_ids", []))
+            if elements:
+                used, others = [], []
+                for element in elements:
+                    ref = approved_reference(element["id"])
+                    if ref:
+                        used.append(element)
+                        refs.append(ref["id"])
+                    else:
+                        others.append(element)
+                if len(refs) > imagegen.MAX_REFERENCES:
+                    raise imagegen.ImageError("too_many_references")
+                prompt = imagegen.gallery_prompt(instruction, used, others, creation.KINDS)
+        # `view` separa quem partiu de elementos de quem é ajuste de outra imagem (as duas têm `refs`)
+        view = {"view": "elements"} if refs and not source else {}
         return [{"target": target, "prompt": prompt, "refs": refs, "instruction": instruction,
-                 "width": width, "height": height}] * count
+                 "width": width, "height": height, **view}] * count
 
     if target == "candidate":
         if item["type"] != "element":

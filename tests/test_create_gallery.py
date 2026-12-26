@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from test_create_images import env, REPO_ROOT, PNG, _element  # noqa: F401  (fixture reaproveitada)
+from test_create_images import env, REPO_ROOT, PNG, _element, _upload  # noqa: F401  (fixture reaproveitada)
 from test_create_video import needs_ffmpeg
 
 
@@ -143,3 +143,44 @@ def test_upscaler_enlarges_a_still_image(tmp_path):
     service.process_image(str(src), str(dst), double, 60)      # modelo 4x, lado menor pedido 60
     from shared import video
     assert video.image_size(str(dst)) == (80, 60)
+
+
+def test_gallery_uses_elements_and_element_lists_who_uses_it(env):  # noqa: F811
+    client, db_mod, gen_mod, ready = env
+    ready()
+    ana = client("ana@x.com")
+    rex, bia = _element(ana), _element(ana, "Bia")
+    assert rex["reference"] is False
+    _upload(ana, rex["id"])
+    candidate = ana.get(f"/api/create/elements/{rex['id']}/images").get_json()["images"][0]
+    ana.post(f"/api/create/images/{candidate['id']}/approve", json={"approved": True})
+
+    gallery = ana.post("/api/create/projects", json={"name": "Cartazes", "kind": "images",
+                                                     "data": {"element_ids": [rex["id"], bia["id"]]}}).get_json()["item"]
+    assert {e["name"]: e["reference"] for e in gallery["elements"]} == {"Rex": True, "Bia": False}
+    url = f"/api/create/projects/{gallery['id']}/images"
+    made = ana.post(url, json={"target": "image", "instruction": "na praia"}).get_json()["images"][0]
+    assert made["refs"] == [candidate["id"]] and made["view"] == "elements"
+    prompt = db_mod.get_create_image(made["id"])["prompt"]
+    assert "Image 1 is Rex" in prompt and "Also in the image: Bia" in prompt and prompt.endswith("na praia")
+
+    usage = ana.get(f"/api/create/elements/{rex['id']}/usage").get_json()
+    assert usage == {"projects": [{"id": gallery["id"], "name": "Cartazes", "kind": "images"}], "hidden": 0}
+    assert client("root@x.com").get(f"/api/create/elements/{rex['id']}/usage").status_code == 404   # não vê o elemento
+    assert db_mod.element_usage(rex["id"], 999999) == {"projects": [], "hidden": 1}
+
+
+def test_gallery_refuses_more_than_three_references(env):  # noqa: F811
+    client, _, _, ready = env
+    ready()
+    ana = client("ana@x.com")
+    ids = []
+    for name in "ABCD":
+        element = _element(ana, name)
+        image = _upload(ana, element["id"])
+        ana.post(f"/api/create/images/{image['id']}/approve", json={"approved": True})
+        ids.append(element["id"])
+    gallery = ana.post("/api/create/projects", json={"name": "g", "kind": "images",
+                                                     "data": {"element_ids": ids}}).get_json()["item"]
+    r = ana.post(f"/api/create/projects/{gallery['id']}/images", json={"target": "image", "instruction": "x"})
+    assert r.get_json()["error"] == "too_many_references"
