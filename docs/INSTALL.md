@@ -103,11 +103,17 @@ Nothing to install. **Home** is the first screen: videos waiting for review, ope
 the system totals. The search box at the top is on every screen (`/` focuses it). Results are grouped by video, and
 "Search in" limits them to speech or scenes (the old `?tab=legendas` and `?tab=cenas` addresses still work).
 
-## Add videos (new interface)
+## Adding files (new interface)
 
 **Add** in the menu has three tabs: upload a file, paste links (needs the `downloader` service, see
 [DOWNLOADER.md](DOWNLOADER.md)) and import from the network folder (files copied to the inbox folder by Samba). The
 old addresses `/?tab=downloader` and `/admin#inbox` lead there.
+
+**Upload files** takes one or many videos, audio files and images at once, in any mix. Videos and audio join the
+processing queue as each one finishes uploading, with the options chosen for their type; images are added right away.
+A file that fails does not stop the others and can be retried; cancelling removes the partial file from the server.
+Keep the tab open until the batch ends: after closing it, pick the missing files again. Dropping a folder is not
+supported. Each library menu has its own upload button (`/upload?kind=video|audio|image`). Nothing to install.
 
 ## Custom fields (new interface)
 

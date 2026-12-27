@@ -87,3 +87,15 @@ def test_delete_removes_the_file(ana, tmp_path, monkeypatch):
     path = _send(client, "foto.jpg", _jpeg()).get_json()["video"]["play_path"]
     assert client.delete("/api/video", query_string={"video_path": path}).status_code == 200
     assert not (tmp_path / "RAW" / "foto.jpg").exists() and not db.list_catalog_videos()
+
+
+@pytest.mark.parametrize("ext,fmt", [("jpg", "JPEG"), ("png", "PNG"), ("webp", "WEBP"), ("gif", "GIF"), ("jpg", "MPO")])
+def test_every_accepted_format(ana, ext, fmt):
+    client, _ = ana
+    out = io.BytesIO()
+    first = Image.new("RGB", (30, 20), "blue")
+    if fmt == "MPO":
+        first.save(out, fmt, save_all=True, append_images=[Image.new("RGB", (30, 20), "red")])
+    else:
+        first.save(out, fmt)
+    assert _send(client, f"foto-{fmt.lower()}.{ext}", out.getvalue()).status_code == 200

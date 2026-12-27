@@ -115,7 +115,7 @@
     opts = opts || {};
     let data;
     try { data = await api("/api/conversion-profiles"); }
-    catch (e) { box.textContent = e.message; return { selected: () => { throw e; }, setRawSafe() {} }; }
+    catch (e) { box.textContent = e.message; return { selected: () => { throw e; }, hasH264: () => false, setRawSafe() {} }; }
     let rawSafe = opts.rawSafe === undefined ? null : opts.rawSafe, saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* sem escolha salva */ }
     const known = data.profiles.map((p) => p.id);
@@ -154,7 +154,8 @@
     const remember = () => localStorage.setItem(KEY, JSON.stringify(selected().filter((i) => typeof i === "number")));
     box.onchange = () => { remember(); sync(); };
     draw();
-    return { selected, setRawSafe(v) { rawSafe = v; sync(); } };
+    const hasH264 = () => checked().some((v) => pick(v).spec.codec === "h264");
+    return { selected, hasH264, setRawSafe(v) { rawSafe = v; sync(); } };
   }
 
   /* Gestão dos perfis pessoais. */

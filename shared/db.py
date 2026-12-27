@@ -2160,6 +2160,14 @@ def get_upload(upload_id: str, db_path: str | None = None) -> dict | None:
         conn.close()
 
 
+def delete_upload(upload_id: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("DELETE FROM uploads WHERE id = ?", (upload_id,))
+    finally:
+        conn.close()
+
+
 def mark_upload_chunk(upload_id: str, chunk_index: int, db_path: str | None = None) -> dict | None:
     conn = get_db(db_path)
     try:

@@ -157,7 +157,7 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |
 | Home | Videos to review, open comments and recently added videos on the first screen |
 | One search | A search box on every screen for speech and scenes, with results grouped by video and each moment playable |
-| Add videos | File upload, links and the network folder on one screen (`/upload`) |
+| Add files | Upload one or many videos, audio files and images at once, with options per type, progress, retry and cancel for each file; links and the network folder on the same screen (`/upload`) |
 | Administration | For administrators, grouped as Library, AI and System |
 | Queue | Its own menu; the admin chooses whether editors see the whole queue (on by default) or only their own submissions |
 | Creative area per user | Allowed or blocked for each editor in **Admin > Users** |

@@ -27,6 +27,26 @@
     .slider-row { display: flex; align-items: center; gap: 12px; }
     .slider-row input[type="range"] { flex: 1; accent-color: var(--color-accent); }
     .slider-val { min-width: 44px; font-weight: 600; color: var(--color-accent); }
+    .bu-coll { max-width: 320px; }
+    .bu-drop-title { display: block; font-size: 15px; font-weight: 500; margin-bottom: 6px; }
+    .bu-total { font-weight: 600; margin: 14px 0 6px; }
+    .bu-total:empty { display: none; }
+    .bu-list { list-style: none; max-height: 420px; overflow-y: auto; margin-bottom: 14px; }
+    .bu-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) auto; gap: 4px 14px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--color-divider); }
+    .bu-name { min-width: 0; overflow-wrap: anywhere; }
+    .bu-name b { display: block; font-weight: 500; }
+    .bu-name small { color: var(--color-neutral-400); }
+    .bu-state progress { display: block; width: 100%; height: 6px; accent-color: var(--color-accent); }
+    .bu-row[data-status="done"] .bu-state { color: var(--color-ok); }
+    .bu-row[data-status="error"] .bu-state, .bu-row[data-status="invalid"] .bu-state { color: var(--color-err); }
+    .bu-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .bu-note { grid-column: 1 / -1; font-size: 12px; color: var(--color-neutral-300); }
+    .bu-opt { border-top: 1px solid var(--color-divider); padding: 10px 0; }
+    .bu-opt > summary { cursor: pointer; font-weight: 500; min-height: 28px; }
+    .bu-opt[open] > summary { margin-bottom: 10px; }
+    .bu-summary { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 16px 0 0; }
+    .bu-summary[hidden] { display: none; }
+    @media (max-width: 560px) { .bu-row { grid-template-columns: 1fr; } .bu-actions { justify-content: flex-start; } }
   </style>
 </head>
 <body>
@@ -43,113 +63,107 @@
     <div id="msg-box" class="alert hidden" role="status"></div>
 
     <div id="add-file" role="tabpanel" aria-labelledby="src-file" hidden>
-    <p class="muted" style="margin-bottom:14px" data-i18n-html="up.intro"></p>
-    <!-- Step 1: Select file & folder + resumable upload -->
-    <div class="card" id="step-upload">
-      <div class="section-title" data-i18n="up.step1"></div>
-      <div class="grid-2">
-        <div class="field">
-          <label for="folder-input" data-i18n="coll.one"></label>
-          <select class="select" id="folder-input"></select>
-        </div>
-        <div class="field">
-          <label data-i18n="up.selected"></label>
-          <div id="file-summary" class="muted" style="padding:8px 0" data-i18n="up.noFile"></div>
-        </div>
+    <p class="muted" style="margin-bottom:14px" data-i18n-html="bu.intro"></p>
+    <div class="card">
+      <div class="field bu-coll">
+        <label for="folder-input" data-i18n="coll.one"></label>
+        <select class="select" id="folder-input"></select>
       </div>
 
       <button type="button" class="dropzone" id="dropzone">
-        <span style="display:block;font-size:15px;font-weight:500;margin-bottom:6px" data-i18n="up.drop"></span>
-        <span class="muted" data-i18n="up.formats"></span>
+        <span class="bu-drop-title" id="bu-drop-title"></span>
+        <span class="muted" id="bu-formats"></span>
       </button>
-      <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,.mpg,.mpeg,.vob,.ts,.m2ts,.mts,.avi,.wav,.flac,.mp3,.m4a,.aac,.ogg,.opus,.jpg,.jpeg,.png,.webp,.gif,video/*,audio/*,image/*" class="hidden">
+      <input type="file" id="file-input" multiple class="hidden">
 
-      <div id="upload-progress-wrap" class="hidden" style="margin-top:16px">
-        <div class="row" style="justify-content:space-between;margin-bottom:6px">
-          <span id="upload-status-text" style="font-size:13px;font-weight:500" data-i18n="up.sending"></span>
-          <span id="upload-pct-text" class="muted">0%</span>
-        </div>
-        <div class="progress-track"><div class="progress-fill" id="upload-bar" style="width:0%"></div></div>
-      </div>
+      <p class="bu-total" id="bu-total" role="status"></p>
+      <ul class="bu-list" id="bu-list" data-i18n-aria="bu.list"></ul>
 
-      <div class="row" style="margin-top:16px">
-        <button class="btn btn-primary" id="start-upload-btn" disabled data-i18n="up.send"></button>
-        <button class="btn hidden" id="resume-upload-btn" data-i18n="up.resume"></button>
-      </div>
-    </div>
-
-    <!-- Step 2: Indexing & Conversion Options (revealed after ffprobe) -->
-    <div class="card hidden" id="step-options">
-      <div class="section-title" data-i18n="up.step2"></div>
-      <div id="probe-summary" class="alert" style="background:var(--color-bg)"></div>
-
-      <div class="grid-2">
-        <div class="field">
-          <label for="primary-lang" data-i18n="up.videoLang"></label>
-          <select class="select" id="primary-lang">
+      <details class="bu-opt" id="bu-opt-video" hidden>
+        <summary data-i18n="bu.opt.video"></summary>
+        <div class="grid-2">
+          <div class="field">
+            <label for="v-lang" data-i18n="up.videoLang"></label>
+            <select class="select" id="v-lang">
             <option value="pt-BR">Português (Brasil)</option>
             <option value="en">English</option>
             <option value="es">Español</option>
-          </select>
-        </div>
-        <div class="field">
-          <label data-i18n="up.extraLangs"></label>
-          <div class="chip-group" id="extra-langs-group">
-            <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
-            <label class="chip"><input type="checkbox" value="en"> English</label>
-            <label class="chip"><input type="checkbox" value="es"> Español</label>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="up.extraLangs"></label>
+            <div class="chip-group" id="v-extra">
+              <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
+              <label class="chip"><input type="checkbox" value="en"> English</label>
+              <label class="chip"><input type="checkbox" value="es"> Español</label>
+            </div>
           </div>
         </div>
-      </div>
-
-      <p class="muted hidden" id="audio-note" data-i18n="up.audioNote" style="margin-bottom:12px"></p>
-      <div class="grid-2">
-        <div class="field video-only">
+        <div class="field">
           <label data-i18n="conv.title"></label>
           <div id="conv-picker"></div>
         </div>
-        <div class="field">
-          <label for="priority-select" data-i18n="prio.queue"></label>
-          <select class="select" id="priority-select">
-            <option value="1" data-i18n="prio.low"></option>
-            <option value="5" selected data-i18n="prio.normal"></option>
-            <option value="10" data-i18n="prio.high"></option>
-          </select>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="field">
-          <label data-i18n="up.indexSteps"></label>
-          <div class="chip-group">
-            <label class="chip"><input type="checkbox" id="opt-subs" checked> <span data-i18n="up.subs"></span></label>
-            <label class="chip video-only"><input type="checkbox" id="opt-scenes" checked> <span data-i18n="up.scenes"></span></label>
+        <div class="grid-2">
+          <div class="field">
+            <label data-i18n="up.indexSteps"></label>
+            <div class="chip-group">
+              <label class="chip"><input type="checkbox" id="v-subs" checked> <span data-i18n="up.subs"></span></label>
+              <label class="chip"><input type="checkbox" id="v-scenes" checked> <span data-i18n="up.scenes"></span></label>
+            </div>
           </div>
-          <p id="no-audio-msg" class="muted hidden" style="margin-top:6px"></p>
-        </div>
-        <div class="field video-only">
-          <label for="interval-slider" data-i18n="up.interval"></label>
-          <div class="slider-row">
-            <input type="range" id="interval-slider" min="2" max="10" step="1" value="10">
-            <span class="slider-val" id="interval-val">10s</span>
+          <div class="field">
+            <label for="v-interval" data-i18n="up.interval"></label>
+            <div class="slider-row">
+              <input type="range" id="v-interval" min="2" max="10" step="1" value="10">
+              <span class="slider-val" id="v-interval-val">10s</span>
+            </div>
           </div>
-          <div class="muted" id="frames-estimate" style="font-size:12px"></div>
         </div>
+      </details>
+
+      <details class="bu-opt" id="bu-opt-audio" hidden>
+        <summary data-i18n="bu.opt.audio"></summary>
+        <p class="muted" data-i18n="up.audioNote" style="margin-bottom:12px"></p>
+        <div class="grid-2">
+          <div class="field">
+            <label for="a-lang" data-i18n="bu.audioLang"></label>
+            <select class="select" id="a-lang">
+            <option value="pt-BR">Português (Brasil)</option>
+            <option value="en">English</option>
+            <option value="es">Español</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="up.extraLangs"></label>
+            <div class="chip-group" id="a-extra">
+              <label class="chip"><input type="checkbox" value="pt-BR"> Português (Brasil)</label>
+              <label class="chip"><input type="checkbox" value="en"> English</label>
+              <label class="chip"><input type="checkbox" value="es"> Español</label>
+            </div>
+          </div>
+        </div>
+        <div class="chip-group">
+          <label class="chip"><input type="checkbox" id="a-subs" checked> <span data-i18n="up.subs"></span></label>
+        </div>
+      </details>
+
+      <div class="field bu-coll" id="bu-opt-priority" hidden>
+        <label for="bu-priority" data-i18n="prio.queue"></label>
+        <select class="select" id="bu-priority">
+          <option value="1" data-i18n="prio.low"></option>
+          <option value="5" selected data-i18n="prio.normal"></option>
+          <option value="10" data-i18n="prio.high"></option>
+        </select>
       </div>
 
-      <div class="row" style="margin-top:12px">
-        <button class="btn btn-primary" id="start-job-btn" data-i18n="up.start"></button>
+      <div class="row" style="margin-top:16px">
+        <button type="button" class="btn btn-primary" id="bu-send" disabled></button>
       </div>
-    </div>
 
-    <!-- Step 3: Done / links -->
-    <div class="card hidden" id="step-done">
-      <div class="section-title" data-i18n="up.step3"></div>
-      <p style="margin-bottom:14px" data-i18n="up.doneMsg"></p>
-      <div class="row">
-        <a class="btn btn-primary" id="open-video-link" href="/" data-i18n="up.openVideo"></a>
-        <a class="btn" href="/queue" data-i18n="up.follow"></a>
-        <button class="btn" onclick="window.location.reload()" data-i18n="up.another"></button>
+      <div class="alert bu-summary" id="bu-summary" hidden>
+        <span id="bu-summary-text" role="status"></span>
+        <a class="btn" id="bu-see" href="/" data-i18n="bu.see"></a>
+        <a class="btn" id="bu-queue" href="/queue" data-i18n="up.follow"></a>
       </div>
     </div>
     </div>
@@ -220,27 +234,11 @@
 
   <script src="/static/add_link.js"></script>
   <script src="/static/add_folder.js"></script>
+  <script src="/static/add_files.js"></script>
   <script>
 
-    let selectedFile = null;
-    let currentUpload = null;
-    let uploadedVideo = null;
-    let conv = null;      // seletor de perfis de conversão
-    let webSafe = false;
-    let globalSettings = {};
-
-    function fmtBytes(b) {
-      if (!b) return "0 B";
-      const u = ["B", "KB", "MB", "GB", "TB"];
-      let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
-      return `${b.toFixed(i >= 2 ? 2 : 0)} ${u[i]}`;
-    }
-
-    function showMsg(text, isErr) {
-      const box = document.getElementById("msg-box");
-      box.textContent = text;
-      box.className = "alert " + (isErr ? "alert-err" : "alert-ok");
-    }
+    const KIND = new URLSearchParams(location.search).get("kind");   // lido antes de showSource limpar a URL
+    const fillColl = () => VFColl.fill(document.getElementById("folder-input"), { empty: "coll.none" });
 
     async function init() {
       const [cfg, settingsRes] = await Promise.all([
@@ -249,225 +247,9 @@
         VFColl.load(),
       ]);
       if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
-
-      globalSettings = settingsRes.settings || {};
-      const defInterval = Math.max(2, Math.min(10, parseInt(globalSettings.default_timebox_interval || "10", 10)));
-      document.getElementById("interval-slider").value = defInterval;
-      document.getElementById("interval-val").textContent = defInterval + "s";
-      if (globalSettings.default_language) {
-        document.getElementById("primary-lang").value = globalSettings.default_language;
-      }
-      syncExtraLangs();
-
       fillColl();
+      await VFAddFiles.init(settingsRes.settings || {}, KIND);
     }
-
-    const fillColl = () => VFColl.fill(document.getElementById("folder-input"), { empty: "coll.none" });
-
-    function syncExtraLangs() {
-      const primary = document.getElementById("primary-lang").value;
-      document.querySelectorAll("#extra-langs-group input").forEach(cb => {
-        const isPrimary = cb.value === primary;
-        cb.disabled = isPrimary;
-        if (isPrimary) cb.checked = false;
-        cb.parentElement.classList.toggle("disabled", isPrimary);
-      });
-    }
-
-    function updateFrameEstimate() {
-      const sec = parseInt(document.getElementById("interval-slider").value, 10);
-      document.getElementById("interval-val").textContent = sec + "s";
-      const el = document.getElementById("frames-estimate");
-      if (uploadedVideo && uploadedVideo.duration) {
-        const frames = Math.max(1, Math.ceil(uploadedVideo.duration / sec));
-        el.textContent = t("up.estimate", { n: frames, d: Math.round(uploadedVideo.duration) });
-      } else {
-        el.textContent = "";
-      }
-    }
-
-    document.getElementById("primary-lang").addEventListener("change", syncExtraLangs);
-    document.getElementById("interval-slider").addEventListener("input", updateFrameEstimate);
-
-    // Dropzone
-    const dz = document.getElementById("dropzone");
-    const fi = document.getElementById("file-input");
-    dz.addEventListener("click", () => fi.click());
-    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
-    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
-    dz.addEventListener("drop", (e) => {
-      e.preventDefault(); dz.classList.remove("dragover");
-      if (e.dataTransfer.files.length) selectFile(e.dataTransfer.files[0]);
-    });
-    fi.addEventListener("change", () => { if (fi.files.length) selectFile(fi.files[0]); });
-
-    function selectFile(file) {
-      selectedFile = file;
-      currentUpload = null;
-      const summary = document.getElementById("file-summary");
-      summary.removeAttribute("data-i18n");   // trocar o idioma não apaga o nome do arquivo
-      summary.textContent = `${file.name} (${fmtBytes(file.size)})`;
-      document.getElementById("start-upload-btn").disabled = false;
-      document.getElementById("resume-upload-btn").classList.add("hidden");
-    }
-
-    async function runChunkedUpload(resumeExisting) {
-      if (!selectedFile) return;
-      const startBtn = document.getElementById("start-upload-btn");
-      const resumeBtn = document.getElementById("resume-upload-btn");
-      startBtn.disabled = true;
-      resumeBtn.classList.add("hidden");
-      document.getElementById("upload-progress-wrap").classList.remove("hidden");
-      document.getElementById("msg-box").classList.add("hidden");
-
-      try {
-        if (!resumeExisting || !currentUpload) {
-          const r = await fetch("/api/uploads/init", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              filename: selectedFile.name,
-              total_size: selectedFile.size,
-              folder: document.getElementById("folder-input").value,
-            }),
-          });
-          const data = await r.json();
-          if (!r.ok) throw new Error(data.error || t("up.initFail"));
-          currentUpload = data.upload;
-        } else {
-          const st = await fetch(`/api/uploads/${currentUpload.id}`).then(r => r.json());
-          currentUpload = st.upload;
-        }
-
-        const received = new Set(currentUpload.received_chunks || []);
-        const chunkSize = currentUpload.chunk_size;
-        const totalChunks = currentUpload.total_chunks;
-        const t0 = Date.now();
-        let sentBytes = received.size * chunkSize;
-
-        for (let idx = 0; idx < totalChunks; idx++) {
-          if (received.has(idx)) continue;
-          const start = idx * chunkSize;
-          const end = Math.min(selectedFile.size, start + chunkSize);
-          const blob = selectedFile.slice(start, end);
-
-          const res = await fetch(`/api/uploads/${currentUpload.id}/chunk?index=${idx}`, {
-            method: "PATCH",
-            body: blob,
-          });
-          if (!res.ok) throw new Error(t("up.chunkFail", { i: idx + 1, n: totalChunks }));
-          sentBytes += (end - start);
-          const pct = Math.min(100, (sentBytes / selectedFile.size) * 100);
-          const elapsed = Math.max(0.1, (Date.now() - t0) / 1000);
-          const speed = sentBytes / elapsed;
-          document.getElementById("upload-bar").style.width = pct.toFixed(1) + "%";
-          document.getElementById("upload-pct-text").textContent = `${pct.toFixed(1)}% · ${fmtBytes(speed)}/s`;
-          const status = document.getElementById("upload-status-text");
-          status.removeAttribute("data-i18n");
-          status.textContent = t("up.chunk", { i: idx + 1, n: totalChunks, sent: fmtBytes(sentBytes), total: fmtBytes(selectedFile.size) });
-        }
-
-        document.getElementById("upload-status-text").textContent = t("up.finishing");
-        const comp = await fetch(`/api/uploads/${currentUpload.id}/complete`, { method: "POST" });
-        const compData = await comp.json();
-        if (!comp.ok) throw new Error(compData.error || t("up.completeFail"));
-
-        uploadedVideo = compData.video;
-        if (/\.(jpe?g|png|webp|gif)$/i.test(compData.video.play_path)) return imageDone(compData.video);
-        renderOptionsStep(compData);
-      } catch (err) {
-        showMsg(t("up.error", { error: err.message }), true);
-        resumeBtn.classList.remove("hidden");
-        startBtn.disabled = false;
-      }
-    }
-
-    // imagem não tem opções nem fila: já está no acervo
-    function imageDone(v) {
-      const text = document.querySelector('#step-done [data-i18n="up.doneMsg"]');
-      text.dataset.i18n = "up.imageDone";
-      text.textContent = t("up.imageDone");
-      const link = document.getElementById("open-video-link");
-      link.href = "/image?path=" + encodeURIComponent(v.play_path);
-      link.dataset.i18n = "img.open";
-      link.textContent = t("img.open");
-      document.querySelector('#step-done a[href="/queue"]').classList.add("hidden");
-      document.getElementById("step-upload").classList.add("hidden");
-      document.getElementById("step-done").classList.remove("hidden");
-    }
-
-    async function renderOptionsStep(data) {
-      const v = data.video;
-      const probe = data.probe || {};
-      const vinfo = probe.video || {};
-      const resLabel = vinfo.width && vinfo.height ? `${vinfo.width}×${vinfo.height}` : t("up.unknownRes");
-      const durLabel = v.duration ? `${Math.round(v.duration)}s` : "—";
-      const audio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(v.play_path);
-      document.querySelectorAll("#step-options .video-only").forEach((el) => el.classList.toggle("hidden", audio));
-      document.getElementById("audio-note").classList.toggle("hidden", !audio);
-      document.getElementById("probe-summary").innerHTML =
-        `<strong>${v.name}</strong> ${t("up.saved")} <code>RAW/</code> · ${audio ? t("lib.kind.audio") : resLabel} · ${t("up.duration")}: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
-
-      webSafe = data.web_safe;
-      conv = audio ? null : await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe });
-
-      // Vídeo mudo: legenda não faz sentido; avisa e desmarca (cenas seguem).
-      const subs = document.getElementById("opt-subs");
-      const noAudioMsg = document.getElementById("no-audio-msg");
-      if (data.probe && !probe.audio) {
-        subs.checked = false;
-        noAudioMsg.textContent = t("upload.noAudio");
-        noAudioMsg.classList.remove("hidden");
-      } else {
-        subs.checked = true;
-        noAudioMsg.classList.add("hidden");
-      }
-
-      document.getElementById("step-options").classList.remove("hidden");
-      updateFrameEstimate();
-    }
-
-    document.getElementById("start-upload-btn").addEventListener("click", () => runChunkedUpload(false));
-    document.getElementById("resume-upload-btn").addEventListener("click", () => runChunkedUpload(true));
-
-    document.getElementById("start-job-btn").addEventListener("click", async () => {
-      if (!uploadedVideo) return;
-      const btn = document.getElementById("start-job-btn");
-      btn.disabled = true;
-
-      const extra_langs = [...document.querySelectorAll("#extra-langs-group input:checked")].map(el => el.value);
-
-      const payload = {
-        video_id: uploadedVideo.id,
-        primary_lang: document.getElementById("primary-lang").value,
-        extra_langs,
-        profile_ids: conv ? conv.selected() : [],
-        generate_subtitles: document.getElementById("opt-subs").checked,
-        generate_scenes: document.getElementById("opt-scenes").checked,
-        timebox_interval: parseInt(document.getElementById("interval-slider").value, 10),
-        priority: parseInt(document.getElementById("priority-select").value, 10),
-      };
-
-      try {
-        const r = await fetch("/api/jobs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.error || t("up.jobFail"));
-
-        document.getElementById("open-video-link").href = `/video?path=${encodeURIComponent(uploadedVideo.play_path)}`;
-        document.getElementById("step-options").classList.add("hidden");
-        document.getElementById("step-done").classList.remove("hidden");
-        showMsg(t("up.jobOk", { id: data.job.id }), false);
-        VFJobs.message(document.getElementById("msg-box"), t("up.jobOk", { id: data.job.id }));
-      } catch (err) {
-        showMsg(t("up.pipelineFail", { error: err.message }), true);
-        btn.disabled = false;
-      }
-    });
-
 
     function renderStatic() {
       VFI18N.applyStatic();
@@ -501,15 +283,13 @@
     });
     VFI18N.init();
     VFI18N.onChange(async () => {
-      renderStatic(); fillColl(); updateFrameEstimate(); VFAddLink.relabel();
+      renderStatic(); fillColl(); VFAddLink.relabel();
       if (source === "folder") VFAddFolder.relabel();
-      if (conv) {   // remonta o seletor de perfis sem perder o que foi marcado
-        const chosen = conv.selected();
-        conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe, selected: chosen });
-      }
+      await VFAddFiles.relabel();
     });
     renderStatic();
-    init().then(() => showSource(new URLSearchParams(location.search).get("src")));
+    showSource(new URLSearchParams(location.search).get("src"));
+    init();
   </script>
 </body>
 </html>

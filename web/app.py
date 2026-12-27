@@ -63,6 +63,7 @@ from shared.db import (
     get_latest_job_for_video_path,
     control_job,
     create_upload,
+    delete_upload,
     get_upload,
     mark_upload_chunk,
     complete_upload_record,
@@ -1233,6 +1234,21 @@ def upload_status(upload_id: str):
     if not rec:
         abort(404)
     return jsonify({"upload": rec})
+
+
+@app.route("/api/uploads/<upload_id>", methods=["DELETE"])
+@scope_required("write")
+def upload_cancel(upload_id: str):
+    """Envio interrompido pela pessoa: apaga o arquivo parcial (só dela; admin pode qualquer um)."""
+    me = load_current_user()
+    rec = get_upload(upload_id)
+    if not rec or (rec["user_id"] != me["id"] and me.get("role") != "admin"):
+        abort(404)
+    if rec["status"] != "uploading":
+        return jsonify({"error": "already_completed"}), 409
+    Path(rec["temp_path"]).unlink(missing_ok=True)
+    delete_upload(upload_id)
+    return jsonify({"ok": True})
 
 
 @app.route("/api/uploads/<upload_id>/chunk", methods=["PATCH", "PUT"])
