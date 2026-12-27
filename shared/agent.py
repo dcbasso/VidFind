@@ -15,7 +15,7 @@ import unicodedata
 
 from urllib.parse import parse_qsl, urlencode
 
-from shared.media import is_audio
+from shared.media import is_audio, is_image
 from shared import collections_registry as collections
 from shared import library, rag, skills
 
@@ -172,6 +172,9 @@ def describe_video(v: dict) -> str:
     info, parts = v.get("tech"), []
     if is_audio(v.get("raw_path") or v.get("video_path")):
         parts.append("[áudio]")
+    if is_image(v.get("raw_path") or v.get("video_path")):
+        dims = f" {info['width']}x{info['height']}" if info and info.get("width") else ""
+        return "[imagem]" + dims
     if v.get("status") == "processing":
         parts.append("[em processamento]")
     elif v.get("status") == "failed":

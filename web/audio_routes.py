@@ -14,7 +14,7 @@ from auth import load_current_user, login_required, scope_required
 from shared import audio_edit, audio_meta, audio_quality, speakers, tech
 from shared.collections_registry import key_of
 from shared.db import create_job, get_db, get_setting, get_video_by_path, upsert_video
-from shared.media import free_name, is_audio, probe_video, sanitize_filename, sanitize_rel_folder
+from shared.media import free_name, is_audio, is_image, probe_video, sanitize_filename, sanitize_rel_folder
 
 bp = Blueprint("audio", __name__)
 
@@ -153,7 +153,7 @@ def set_track():
     d = request.get_json(silent=True) or {}
     video, audio = _video(d.get("video_path")), _video(d.get("audio_path"))
     mode, language = d.get("mode"), str(d.get("language") or "").strip().lower()
-    if is_audio(video["raw_path"]) or not is_audio(audio["raw_path"]):
+    if is_audio(video["raw_path"]) or is_image(video["raw_path"]) or not is_audio(audio["raw_path"]):
         raise audio_edit.AudioError("kind_invalid")
     if mode not in ("replace", "add"):
         raise audio_edit.AudioError("mode_invalid")

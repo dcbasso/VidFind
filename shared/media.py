@@ -23,12 +23,21 @@ def is_audio(path: str | None) -> bool:
     return Path(str(path or "")).suffix.lower() in AUDIO_EXTS
 
 
+# Imagem também é item do catálogo, sem etapas no worker. SVG fica de fora (pode levar script).
+IMAGE_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+IMAGE_EXTS = set(IMAGE_MIME)
+
+
+def is_image(path: str | None) -> bool:
+    return Path(str(path or "")).suffix.lower() in IMAGE_EXTS
+
+
 def free_name(folder: Path, filename: str) -> Path:
     """Destino que não sobrescreve nada. A legenda é guardada pelo nome sem extensão, então um áudio
-    também não pode ter o mesmo nome de um vídeo (ou de outro áudio) na pasta."""
+    nem uma imagem podem ter o mesmo nome de outro item na pasta (vídeos entre si podem: a.mov e a.mp4)."""
     dest = folder / filename
     stem, suffix = dest.stem, dest.suffix
-    clash = dest.exists() or any(p.stem == stem and (is_audio(filename) or is_audio(p.name))
+    clash = dest.exists() or any(p.stem == stem and (is_audio(filename) or is_audio(p.name) or is_image(filename) or is_image(p.name))
                                  for p in folder.iterdir() if p.is_file() and p.suffix != ".part")
     return folder / f"{stem}_{uuid.uuid4().hex[:6]}{suffix}" if clash else dest
 

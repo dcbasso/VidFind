@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 from shared import db
+from shared.media import is_image
 
 WIDTH = 480
 MAX_UPLOAD = 8 * 1024 * 1024
@@ -74,6 +75,9 @@ def get(video: dict) -> Path | None:
         return None
     at = f"{max(0.0, float(video.get('duration') or 0) * 0.15):.2f}"
     with _slots:
+        if is_image(src):
+            from shared import images
+            return auto if auto.is_file() or images.thumbnail(src, auto, WIDTH) else None
         if auto.is_file() or _render(["-ss", at, "-i", src], auto, pick=True):
             return auto
     return None

@@ -1,4 +1,4 @@
-/* VidFind — Acervo (Todos, Vídeos e Áudios): filtros pela ficha técnica, grade com prévia e tabela.
+/* VidFind — Acervo (Todos, Vídeos, Áudios e Imagens): filtros pela ficha técnica, grade com prévia e tabela.
    Filtragem e páginas vêm de /api/library. Depende de i18n.js, collections.js e jobs.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
@@ -13,7 +13,8 @@
 
   // cada menu é o Acervo com o tipo fixo, sem os filtros que não se aplicam a ele
   const SECTIONS = { todos: { kind: "", hide: [] }, videos: { kind: "video", hide: ["kind"] },
-    audios: { kind: "audio", hide: ["kind", "resolution", "audio", "vcodec", "slang"] } };
+    audios: { kind: "audio", hide: ["kind", "resolution", "audio", "vcodec", "slang"] },
+    imagens: { kind: "image", hide: ["kind", "quality", "role", "audio", "vcodec", "acodec", "alang", "slang", "lang"] } };
   let section = "todos";
   let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null, fieldNames = {};
   const state = { q: "", sort: "name", page: 1 };
@@ -57,6 +58,7 @@
     : t("lib.audio.0");
   const rate = (bps) => (bps ? (bps / 1e6).toLocaleString(VFI18N.locale(), { maximumFractionDigits: 1 }) + " Mb/s" : "");
   const isAudio = (v) => /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(v.raw_path || v.video_path || "");
+  const isImage = (v) => /\.(jpe?g|png|webp|gif)$/i.test(v.raw_path || v.video_path || "");
   const WAVE = '<svg class="lib-wave" viewBox="0 0 48 24" aria-hidden="true"><path d="M3 10v4M9 6v12M15 2v20M21 8v8M27 4v16M33 9v6M39 6v12M45 10v4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
   const khz = (a) => (a.sample_rate ? num(a.sample_rate / 1000) + " kHz" : "");
   const href = (v) => "/video?path=" + encodeURIComponent(v.video_path);
@@ -132,6 +134,7 @@
     const facts = tc && isAudio(v) ? tc.audio.slice(0, 1).flatMap((a) => [(a.codec || "?").toUpperCase(), khz(a), channels(a)]).filter(Boolean) : tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
       tc.audio.length === 1 ? t("lib.tracks.one") : tc.audio.length ? t("lib.tracks.many", { n: tc.audio.length }) : t("lib.audio.0")].filter(Boolean) : [t("lib.noTech")];
     const vp = encodeURIComponent(v.video_path);
+    if (isImage(v)) return imageCard(v, i, tc);
     return `<li class="lib-card">
       <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${isAudio(v) ? WAVE + `<span class="lib-badge res">${t("lib.kind.audio")}</span>` : thumb(v)}
         ${tc && tc.resolution ? `<span class="lib-badge res">${t("lib.badge." + tc.resolution)}</span>` : ""}
@@ -152,6 +155,22 @@
       </div></li>`;
   }
 
+  function imageCard(v, i, tc) {
+    const facts = tc ? [`${tc.width}×${tc.height}`, String(tc.container || "").toUpperCase(), tc.size && h.fmtBytes(tc.size)].filter(Boolean) : [t("lib.noTech")];
+    return `<li class="lib-card">
+      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true">${thumb(v)}<span class="lib-badge res">${t("lib.kind.image")}</span></a>
+      <div class="lib-body">
+        <div class="lib-titleline">${check(v, i)}<h2><a href="${href(v)}">${esc(v.video_name)}</a></h2></div>
+        <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
+        <p class="lib-facts">${esc(VFColl.label(v.folder))}</p>
+        ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
+        <div class="lib-actions">
+          <a class="btn btn-primary" href="${href(v)}">${t("img.open")}</a>
+          <a class="btn btn-secondary" href="/api/video?path=${encodeURIComponent(v.video_path)}&download=1">${h.icon("download")}${t("img.download")}</a>
+        </div>
+      </div></li>`;
+  }
+
   function row(v, i) {
     const tc = v.tech || { audio: [] };
     return `<tr>
@@ -166,9 +185,10 @@
       <td>${v.tech ? esc(audioText(tc)) : "—"}</td>
       <td>${tc.size ? h.fmtBytes(tc.size) : "—"}</td>
       <td>${statusHtml(v) || t("lib.st.ready")}${reviewHtml(v)}</td>
-      <td class="lib-rowactions">
+      <td class="lib-rowactions">${isImage(v)
+        ? `<a class="btn btn-secondary" href="/api/video?path=${encodeURIComponent(v.video_path)}&download=1" aria-label="${t("img.download")}: ${esc(v.video_name)}">${h.icon("download")}</a>` : `
         <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t(isAudio(v) ? "btn.listen" : "btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
-        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>
+        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>`}
       </td></tr>`;
   }
 
@@ -259,7 +279,7 @@
   // ── prévia ao passar o mouse (sem som; respeita "reduzir movimento") ──
   function preview(box) {
     const v = items[+box.dataset.preview];
-    if (!v || isAudio(v) || v.status !== "ready" || box.querySelector("video")) return;
+    if (!v || isAudio(v) || isImage(v) || v.status !== "ready" || box.querySelector("video")) return;
     const video = document.createElement("video");
     Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "metadata", src: "/api/video?path=" + encodeURIComponent(v.video_path) });
     video.addEventListener("loadedmetadata", () => { if (video.duration > 20) video.currentTime = video.duration * 0.1; });

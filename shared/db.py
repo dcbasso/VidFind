@@ -1642,10 +1642,13 @@ def create_job(
     db_path: str | None = None,
 ) -> dict:
     now = utc_now()
-    from shared.media import is_audio      # aqui: media importa este módulo
+    from shared.media import is_audio, is_image      # aqui: media importa este módulo
     video = get_video_by_id(video_id, db_path=db_path)
     if video and is_audio(video["raw_path"]) and not options.get("edit_plan_id"):
         options = {**options, "generate_scenes": False, "resolutions": [], "conversions": []}
+    if video and is_image(video["raw_path"]):          # imagem não tem o que processar
+        options = {**options, "generate_subtitles": False, "generate_scenes": False, "resolutions": [],
+                   "conversions": [], "extra_langs": []}
     steps = build_steps_for_options(options)
     initial_status = "queued" if steps else "completed"
     initial_progress = 0.0 if steps else 100.0

@@ -14,7 +14,7 @@ import requests
 from shared import collections_registry as collections
 from shared import audio_meta, audio_quality, fields, review, tags, tech
 from shared.db import get_db, list_catalog_videos
-from shared.media import is_audio
+from shared.media import is_audio, is_image
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
 FILTERS = ("kind", "quality", "rights", "role", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
@@ -138,7 +138,8 @@ def _values(video: dict, key: str) -> set[str]:
     """Valores que o vídeo tem para um filtro (a mesma regra filtra e conta)."""
     info = video.get("tech")
     if key == "kind":
-        return {"audio" if is_audio(video.get("raw_path") or video.get("video_path")) else "video"}
+        path = video.get("raw_path") or video.get("video_path")
+        return {"audio" if is_audio(path) else "image" if is_image(path) else "video"}
     if key == "folder":
         return {collections.key_of(video.get("folder")) or "."}
     if key == "tag":
@@ -159,6 +160,8 @@ def _values(video: dict, key: str) -> set[str]:
     if key == "field":                      # só escolha e sim/não viram filtro: "<campo>:<valor>"
         return {f"{f['id']}:{f['value']}" for f in video.get("fields") or [] if f["type"] in ("choice", "boolean")}
     if not info:
+        return set()
+    if key in ("audio", "vcodec", "slang") and is_image(video.get("raw_path")):     # não se aplicam a foto
         return set()
     if key == "resolution":
         out = {info["resolution"]} if info["resolution"] else set()

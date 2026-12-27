@@ -146,9 +146,9 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 |---|---|
 | Technical data | Container, video, **every** audio track and embedded subtitles of each file, read automatically (`GET /api/video/tech`) |
 | New layout | Side menu and top bar on every screen; themes Core, Data Hub, Lineage, Staging, Baseline (neutral gray), Validation (high contrast), Legacy and Dictionary, plus Automatic (follows the system); works on phones |
-| Library | Menus **All**, **Videos** and **Audio** (each shows only the filters that apply): filter by collection, tag, resolution (4K, Full HD, HD, vertical), number of audio tracks, status, codec and language, e.g. *which videos have 2 audio tracks* |
+| Library | Menus **All**, **Videos**, **Audio** and **Images** (each shows only the filters that apply): filter by collection, tag, resolution (4K, Full HD, HD, vertical), number of audio tracks, status, codec and language, e.g. *which videos have 2 audio tracks* |
 | Grid and technical table | Silent preview on hover; sortable table with resolution, codec, fps, bit rate, audio and size |
-| Shareable filters | The page address keeps the filter (`/?tab=videos&resolution=fhd&audio=2`, `?tab=audios`, `?tab=todos`) |
+| Shareable filters | The page address keeps the filter (`/?tab=videos&resolution=fhd&audio=2`, `?tab=audios`, `?tab=imagens`, `?tab=todos`) |
 | Library API | `GET /api/library`: filtering, sorting and pages on the server |
 | Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
 | Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
@@ -161,6 +161,7 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Administration | For administrators, grouped as Library, AI and System |
 | Queue | Its own menu; the admin chooses whether editors see the whole queue (on by default) or only their own submissions |
 | Creative area per user | Allowed or blocked for each editor in **Admin > Users** |
+| Images | Upload JPG, PNG, WebP or GIF: thumbnail, dimensions, camera data (date, camera, exposure, GPS), collection, tags, custom fields and rights, in their own **Images** menu |
 | Audio files | Upload WAV, FLAC, MP3, M4A, AAC, OGG or Opus: technical data, transcription, search, player and a *Type* filter |
 | Audio quality | Loudness (LUFS), true peak, silences, clipping, dead channel, inverted phase and waveform for every audio track, with a filter in the Library |
 | Audio tracks | Download any track as WAV, FLAC, MP3, M4A or Opus, save it as a new item, or add/replace a track in a video without touching the original |
