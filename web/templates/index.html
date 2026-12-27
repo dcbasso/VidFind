@@ -461,6 +461,8 @@
   let foldersCaptions = [];
   let allVideos = [];
   const folderByTab = { inicio: "", geral: "", assistente: "", receitas: "" };
+  const LIBRARY_TABS = ["todos", "videos", "audios"];        // a mesma lista, por tipo de mídia
+  const isAudioPath = (p) => /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(p || "");
   const NO_SEARCH_TABS = ["inicio", "assistente", "receitas", "criar"]; // abas com tela própria
   const SEARCH_ENDPOINTS = { geral: "/api/search/all", legendas: "/api/search", cenas: "/api/search/scenes" };
   let searchMode = localStorage.getItem("vf-search-mode") || "hybrid";
@@ -511,7 +513,9 @@
   const TAB_DEFS = [
     { id: "inicio", labelKey: "nav.home", icon: "stack" },
     { id: "geral", labelKey: "nav.search", icon: "search" },
+    { id: "todos", labelKey: "nav.all.items", icon: "stack" },
     { id: "videos", labelKey: "nav.videos", icon: "film" },
+    { id: "audios", labelKey: "nav.audios", icon: "film" },
     { id: "assistente", labelKey: "nav.assistant", icon: "chat" },
     { id: "receitas", labelKey: "nav.recipes", icon: "recipe" },
     { id: "criar", labelKey: "nav.create", icon: "scene" },
@@ -535,7 +539,8 @@
     document.querySelectorAll("#nav-list .nav-item").forEach((b) => {
       const tab = b.dataset.tab;
       const def = TAB_DEFS.find((t) => t.id === tab);
-      const count = tab === "videos" ? statsData.videos : 0;
+      const audios = allVideos.filter((v) => isAudioPath(v.raw_path || v.video_path)).length;
+      const count = { todos: statsData.videos, videos: statsData.videos - audios, audios }[tab] || 0;
       const active = tab === activeTab;
       b.classList.toggle("active", active);
       if (active) { b.setAttribute("aria-current", "page"); document.getElementById("page-h1").textContent = t(def.labelKey); }
@@ -625,7 +630,7 @@
     homeEl.hidden = tab !== "inicio";
     showCreative(tab === "criar");
     subCreate.classList.toggle("hidden", tab !== "criar" && tab !== "receitas");   // Receitas fica dentro de Criar
-    const isLibrary = tab === "videos";
+    const isLibrary = LIBRARY_TABS.includes(tab);
     contentEl.classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
     document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
     if (!isLibrary) VFLibrary.hide();
@@ -642,7 +647,7 @@
     if (activeTab !== "assistente") VFAssistant.leavePage();
     VFFields.hideHits();
     if (activeTab === "criar") return;
-    if (activeTab === "videos") return VFLibrary.show();
+    if (LIBRARY_TABS.includes(activeTab)) return VFLibrary.show(activeTab);
     if (activeTab === "inicio") return VFHome.show();
     if (activeTab === "assistente") return renderAsk();
     if (activeTab === "receitas") return renderRecipes();
@@ -1024,10 +1029,10 @@
     const inField = tag === "input" || tag === "textarea" || tag === "select";
     if (inField) return;
     if (e.key === "/") {
-      if (activeTab === "videos") { e.preventDefault(); VFLibrary.focusSearch(); }
+      if (LIBRARY_TABS.includes(activeTab)) { e.preventDefault(); VFLibrary.focusSearch(); }
       else { e.preventDefault(); searchInput.focus(); }
-    } else if ("12345".includes(e.key)) goTab(["inicio", "geral", "videos", "assistente", "criar"][+e.key - 1]);
-    else if (e.key === "6") location.href = "/upload";
+    } else if ("1234567".includes(e.key)) goTab(["inicio", "geral", "todos", "videos", "audios", "assistente", "criar"][+e.key - 1]);
+    else if (e.key === "8") location.href = "/upload";
   });
 
   // ── Perguntar ao acervo: o mesmo chat do balão (static/assistant.js) ────────
@@ -1284,7 +1289,7 @@
   if (wanted === "downloader") location.replace("/upload?src=link");
   if (wanted === "assistente") history.replaceState(null, "", "/?tab=assistente");
   if (["legendas", "cenas"].includes(start.get("type"))) searchType = start.get("type");
-  if (!["videos", "criar"].includes(wanted) && start.get("q")) searchInput.value = start.get("q");
+  if (![...LIBRARY_TABS, "criar"].includes(wanted) && start.get("q")) searchInput.value = start.get("q");
   setTab(["legendas", "cenas"].includes(wanted) || TAB_DEFS.some((d) => d.id === wanted) ? wanted : "inicio");
 </script>
 </body>

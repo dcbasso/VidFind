@@ -125,7 +125,8 @@
 
   const q = new URLSearchParams(location.search);
   const here = location.pathname;
-  const current = here === "/video" ? "videos" : here === "/" ? q.get("tab") || "inicio" : here === "/create" ? "criar" : "";
+  const ofItem = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(q.get("path") || "") ? "audios" : "videos";
+  const current = here === "/video" ? ofItem : here === "/" ? q.get("tab") || "inicio" : here === "/create" ? "criar" : "";
   const tab = (id, key) =>
     `<a class="nav-item${current === id ? " active" : ""}" data-tab="${id}" href="/?tab=${id}"><span class="nav-label" data-i18n="${key}"></span></a>`;
   const link = (href, key) =>
@@ -133,14 +134,16 @@
   const sub = (group, key) => `<a class="nav-sub-item" data-group="${group}" href="/?tab=criar&group=${group}" data-i18n="${key}"></a>`;
 
   const key = (label, k) => `<div><span data-i18n="${label}"></span><kbd>${k}</kbd></div>`;
-  const keys = `<div class="vf-keys">${key("shortcuts.search", "/")}${key("shortcuts.switchTab", "1–6")}${key("shortcuts.closePlayer", "Esc")}</div>`;
+  const keys = `<div class="vf-keys">${key("shortcuts.search", "/")}${key("shortcuts.switchTab", "1–7")}${key("shortcuts.closePlayer", "Esc")}</div>`;
 
   const side = document.createElement("aside");
   side.id = "vf-side";
   side.innerHTML = `
     <a class="vf-logo" href="/" id="vf-logo">Vid<b>Find</b></a>
     <nav id="nav-list" data-i18n-aria="shell.nav">
-      ${tab("inicio", "nav.home")}${tab("geral", "nav.search")}${tab("videos", "nav.videos")}
+      ${tab("inicio", "nav.home")}${tab("geral", "nav.search")}
+      <hr>
+      ${tab("todos", "nav.all.items")}${tab("videos", "nav.videos")}${tab("audios", "nav.audios")}
       <hr>
       ${tab("assistente", "nav.assistant")}
       <hr>

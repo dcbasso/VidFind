@@ -1,4 +1,4 @@
-/* VidFind — Acervo (aba Vídeos): filtros pela ficha técnica, grade com prévia e tabela.
+/* VidFind — Acervo (Todos, Vídeos e Áudios): filtros pela ficha técnica, grade com prévia e tabela.
    Filtragem e páginas vêm de /api/library. Depende de i18n.js, collections.js e jobs.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
@@ -11,6 +11,10 @@
   const COLUMNS = [["name", "lib.col.name"], [null, "coll.label"], ["duration", "lib.col.duration"], ["resolution", "lib.resolution"],
     [null, "lib.col.codec"], [null, "lib.col.fps"], [null, "lib.col.bitrate"], [null, "lib.audio"], ["size", "lib.col.size"], [null, "lib.status"]];
 
+  // cada menu é o Acervo com o tipo fixo, sem os filtros que não se aplicam a ele
+  const SECTIONS = { todos: { kind: "", hide: [] }, videos: { kind: "video", hide: ["kind"] },
+    audios: { kind: "audio", hide: ["kind", "resolution", "audio", "vcodec", "slang"] } };
+  let section = "todos";
   let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null, fieldNames = {};
   const state = { q: "", sort: "name", page: 1 };
   const picked = new Set();
@@ -68,7 +72,7 @@
 
   // ── estrutura fixa (só muda com o idioma): os campos não perdem o foco ao filtrar ──
   function skeleton() {
-    const select = ([key, name]) => `<label class="lib-field"><span>${t(name)}</span><select class="input" data-filter="${key}"></select></label>`;
+    const select = ([key, name]) => SECTIONS[section].hide.includes(key) ? "" : `<label class="lib-field"><span>${t(name)}</span><select class="input" data-filter="${key}"></select></label>`;
     root.innerHTML = `
       <div class="lib-filters">
         <label class="lib-field lib-search"><span>${t("lib.search")}</span>
@@ -103,6 +107,7 @@
   function fillFilters() {
     KEYS.forEach((key) => {
       const select = $(`[data-filter="${key}"]`), counts = data.facets[key] || {};
+      if (!select) return;
       const values = Object.keys(counts);
       if (state[key] && !values.includes(state[key])) values.push(state[key]);
       values.sort(key === "resolution" ? (a, b) => RES.indexOf(a) - RES.indexOf(b) : (a, b) => label(key, a).localeCompare(label(key, b)));
@@ -179,13 +184,13 @@
   }
 
   function results() {
-    $(".lib-results").innerHTML = !items.length ? `<p class="lib-empty">${t("videos.none")}</p>`
+    $(".lib-results").innerHTML = !items.length ? `<p class="lib-empty">${t("lib.none." + section)}</p>`
       : view === "table" ? table() : `<ul class="lib-grid">${items.map(card).join("")}</ul>`;
   }
 
   function paint() {
     fillFilters();
-    $(".lib-count").textContent = `${num(data.total)} ${t(data.total === 1 ? "videos.one" : "videos.many")}`;
+    $(".lib-count").textContent = `${num(data.total)} ${t(`lib.count.${section}.${data.total === 1 ? "one" : "many"}`)}`;
     const note = $(".lib-note");
     note.hidden = !data.without_tech;
     if (data.without_tech) note.textContent = t("lib.pending", { n: data.without_tech });
@@ -235,7 +240,8 @@
   async function load() {
     if (root.hidden) return;
     const mine = ++seq, p = query();
-    history.replaceState(null, "", "/?" + new URLSearchParams([["tab", "videos"], ...p]));
+    history.replaceState(null, "", "/?" + new URLSearchParams([["tab", section], ...p]));
+    if (SECTIONS[section].kind) p.set("kind", SECTIONS[section].kind);
     $(".lib-results").setAttribute("aria-busy", "true");
     const [r, defs] = await Promise.all([fetch("/api/library?" + p).then((res) => (res.ok ? res.json() : null)).catch(() => null),
       fetch("/api/fields").then((res) => (res.ok ? res.json() : null)).catch(() => null), VFColl.load()]);
@@ -270,9 +276,10 @@
     root = el;
     h = helpers;
     const q = new URLSearchParams(location.search);
-    if (q.get("tab") === "videos") {
+    if (SECTIONS[q.get("tab")]) {
+      section = q.get("tab");
       state.q = q.get("q") || "";
-      KEYS.forEach((k) => { if (q.get(k)) state[k] = q.get(k); });
+      KEYS.forEach((k) => { if (q.get(k) && !SECTIONS[section].hide.includes(k)) state[k] = q.get(k); });
       if (SORTS.includes(q.get("sort"))) state.sort = q.get("sort");
       state.page = Number(q.get("page")) || 1;
     }
@@ -328,7 +335,19 @@
 
   window.VFLibrary = {
     init,
-    show() { if (root.hidden) { root.hidden = false; } load(); },
+    show(next) {
+      if (next !== section) {             // outro menu: começa sem filtros nem seleção do anterior
+        stopPreview();
+        section = next;
+        KEYS.forEach((k) => { delete state[k]; });
+        Object.assign(state, { q: "", page: 1 });
+        picked.clear();
+        data = null;
+        skeleton();
+      }
+      root.hidden = false;
+      load();
+    },
     hide() { stopPreview(); root.hidden = true; },
     relabel() { skeleton(); if (data && !root.hidden) paint(); },
     focusSearch() { $("#lib-q").focus(); },

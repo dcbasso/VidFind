@@ -146,9 +146,9 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 |---|---|
 | Technical data | Container, video, **every** audio track and embedded subtitles of each file, read automatically (`GET /api/video/tech`) |
 | New layout | Side menu and top bar on every screen; themes Core, Data Hub, Lineage, Staging, Baseline (neutral gray), Validation (high contrast), Legacy and Dictionary, plus Automatic (follows the system); works on phones |
-| Library | "Videos": filter by collection, tag, resolution (4K, Full HD, HD, vertical), number of audio tracks, status, codec and language, e.g. *which videos have 2 audio tracks* |
+| Library | Menus **All**, **Videos** and **Audio** (each shows only the filters that apply): filter by collection, tag, resolution (4K, Full HD, HD, vertical), number of audio tracks, status, codec and language, e.g. *which videos have 2 audio tracks* |
 | Grid and technical table | Silent preview on hover; sortable table with resolution, codec, fps, bit rate, audio and size |
-| Shareable filters | The page address keeps the filter (`/?tab=videos&resolution=fhd&audio=2`) |
+| Shareable filters | The page address keeps the filter (`/?tab=videos&resolution=fhd&audio=2`, `?tab=audios`, `?tab=todos`) |
 | Library API | `GET /api/library`: filtering, sorting and pages on the server |
 | Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
 | Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
