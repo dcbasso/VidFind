@@ -1,6 +1,6 @@
-/* VidFind — Adicionar > Enviar arquivos: lote de vídeos, áudios e imagens.
-   Um arquivo por vez, em blocos (/api/uploads); vídeo e áudio entram na fila assim que terminam de subir,
-   com as opções do seu tipo; imagem entra direto no acervo. Uma falha não para os demais. */
+/* VidFind — Add > Upload files: a batch of videos, audio files and images.
+   One file at a time, in chunks (/api/uploads); video and audio are queued as soon as they finish uploading,
+   with the options of their type; an image goes straight into the archive. One failure does not stop the rest. */
 const VFAddFiles = (function () {
   const EXTS = {
     video: ["mp4", "mov", "mkv", "mxf", "mpg", "mpeg", "vob", "ts", "m2ts", "mts", "avi"],
@@ -30,7 +30,7 @@ const VFAddFiles = (function () {
   }
   const post = (url, body, signal) => call(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 
-  // ── lista ──
+  // ── list ──
   function add(files) {
     for (const file of files) {
       const key = `${file.name}|${file.size}|${file.lastModified}`;
@@ -61,7 +61,7 @@ const VFAddFiles = (function () {
     return t(it.kind === "image" ? "bu.st.done" : "bu.st.job");
   }
 
-  // a linha só é redesenhada quando muda de estado; o progresso atualiza no lugar para não perder o foco
+  // a row is only redrawn when its state changes; progress updates in place so focus is not lost
   function draw(it) {
     const name = escHtml(it.file.name);
     const button = (act, label) => `<button type="button" class="btn btn-sm" data-act="${act}" aria-label="${t(label)}: ${name}">${t(label)}</button>`;
@@ -112,7 +112,7 @@ const VFAddFiles = (function () {
     $("bu-queue").hidden = !done.some((i) => i.jobId);
   }
 
-  // ── envio ──
+  // ── upload ──
   function options(kind) {
     const p = kind === "video" ? "v" : "a";
     const selected = kind === "video" && conv ? conv.selected() : [];
@@ -129,7 +129,7 @@ const VFAddFiles = (function () {
 
   async function upload(it) {
     const signal = it.abort.signal;
-    if (it.upload) {   // retomar: o servidor diz quais blocos já chegaram
+    if (it.upload) {   // resume: the server says which chunks have already arrived
       it.upload = await call(`/api/uploads/${it.upload.id}`, { signal }).then((d) => (d.upload.status === "uploading" || d.upload.status === "completed" ? d.upload : null))
         .catch((e) => { if (e.name === "AbortError") throw e; return null; });
     }
@@ -153,7 +153,7 @@ const VFAddFiles = (function () {
       it.probe = data.probe;
       it.webSafe = data.web_safe;
     } catch (e) {
-      if (e.message !== "network") it.upload = null;   // o servidor recusou o arquivo: tentar de novo recomeça
+      if (e.message !== "network") it.upload = null;   // the server refused the file: retrying starts over
       throw e;
     }
   }
@@ -198,7 +198,7 @@ const VFAddFiles = (function () {
     refresh();
   }
 
-  // ── tela ──
+  // ── screen ──
   function syncExtra(p) {
     const primary = $(p + "-lang").value;
     document.querySelectorAll(`#${p}-extra input`).forEach((cb) => {
@@ -257,7 +257,7 @@ const VFAddFiles = (function () {
     labels();
     items.forEach(draw);
     refresh();
-    if (conv) conv = await VFConv.picker($("conv-picker"), { selected: conv.selected() });   // mantém o que foi marcado
+    if (conv) conv = await VFConv.picker($("conv-picker"), { selected: conv.selected() });   // keeps what was checked
   }
 
   return { init, relabel };

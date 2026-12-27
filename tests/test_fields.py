@@ -1,9 +1,9 @@
-"""Campos personalizados: definição (admin), valores por vídeo, busca, Acervo e sugestão da IA."""
+"""Custom fields: definition (admin), values per video, search, Library and AI suggestion."""
 
 from __future__ import annotations
 
 from shared import fields
-from test_recipes import _client, env  # noqa: F401  (mesma montagem de app e usuários)
+from test_recipes import _client, env  # noqa: F401  (same app and user setup)
 
 
 def _video(db, tmp_path, name="a", folder="RAW"):
@@ -52,7 +52,7 @@ def test_values_are_typed_filtered_searched_and_deleted(env, tmp_path):
 
     for bad in ({number["id"]: "três"}, {when["id"]: "01/03/2026"}, {choice["id"]: "Filme"}, {flag["id"]: "talvez"}):
         assert ana.put(url, json={"video_path": path, "values": {text["id"]: "outro", **bad}}).status_code == 400, bad
-    assert fields.for_video(db.get_video_by_path(path))[0]["value"] == "Prefeitura de Lages"    # tudo ou nada
+    assert fields.for_video(db.get_video_by_path(path))[0]["value"] == "Prefeitura de Lages"    # all or nothing
 
     lib = ana.get("/api/library?q=lages").get_json()
     assert lib["total"] == 1 and lib["facets"]["field"] == {f"{choice['id']}:Aula": 1, f"{flag['id']}:yes": 1}

@@ -1,7 +1,7 @@
-"""Sandbox de skills (passo 8): protocolo, runner, importação de scripts, loop do modelo e rotas.
+"""Skill sandbox (step 8): protocol, runner, script import, model loop and routes.
 
-O isolamento de verdade (rede, fs, uid, memória) é testado em tests/test_sandbox_container.py,
-que sobe o container endurecido e só roda com Docker.
+The real isolation (network, fs, uid, memory) is tested in tests/test_sandbox_container.py,
+which starts the hardened container and only runs with Docker.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "web"))
 sys.path.insert(0, str(REPO_ROOT / "sandbox"))
 
 from shared import sandbox as proto  # noqa: E402
-sys.modules["sandbox"] = proto      # no container, shared/sandbox.py é copiado como sandbox.py
+sys.modules["sandbox"] = proto      # in the container, shared/sandbox.py is copied as sandbox.py
 import runner  # noqa: E402
 
 RID = "a" * 32
@@ -37,12 +37,12 @@ def _req(**kw):
     return base
 
 
-# ── protocolo ────────────────────────────────────────────────────────────────
+# ── protocol ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("patch,code", [
     ({"id": "../../etc/passwd"}, "bad_request"),
-    ({"script": "scripts/other.py"}, "script_not_allowed"),                       # fora da skill
-    ({"script": "scripts/x.js", "files": {"scripts/x.js": "1"}}, "script_not_allowed"),  # sem suporte
+    ({"script": "scripts/other.py"}, "script_not_allowed"),                       # outside the skill
+    ({"script": "scripts/x.js", "files": {"scripts/x.js": "1"}}, "script_not_allowed"),  # unsupported
     ({"files": {"../evil.py": "1"}, "script": "../evil.py"}, "bad_files"),
     ({"files": {"/abs.py": "1"}, "script": "/abs.py"}, "bad_files"),
     ({"files": {"a/../../b.py": "1"}, "script": "a/../../b.py"}, "bad_files"),
@@ -62,7 +62,7 @@ def test_validate_clamps_timeout():
     assert proto.validate_request(_req(timeout=0))["timeout"] == proto.DEFAULT_TIMEOUT
 
 
-# ── runner (sem largar uid: roda como o usuário do teste) ────────────────────
+# ── runner (without dropping uid: runs as the test user) ─────────────────────
 
 def _run(tmp_path, script, name="scripts/x.py", args=(), inputs=None, timeout=5, extra_files=None):
     files = {name: script, **(extra_files or {})}
@@ -74,7 +74,7 @@ def test_runs_script_with_args_and_inputs(tmp_path):
     r = _run(tmp_path, "import sys;print(sys.argv[1], open('transcript.txt').read().upper())",
              args=["ola"], inputs={"transcript.txt": "abc"})
     assert r["ok"] and r["stdout"].strip() == "ola ABC" and r["exit_code"] == 0
-    assert not list(tmp_path.glob("*/")) or not [p for p in tmp_path.iterdir() if p.name != ".io"]   # pasta apagada
+    assert not list(tmp_path.glob("*/")) or not [p for p in tmp_path.iterdir() if p.name != ".io"]   # folder deleted
 
 
 def test_shell_script_gets_args_as_data_not_code(tmp_path):
@@ -117,7 +117,7 @@ def test_imports_sibling_module(tmp_path):
     assert r["stdout"].strip() == "42"
 
 
-# ── ponta a ponta do protocolo (web ↔ runner) ────────────────────────────────
+# ── protocol end to end (web ↔ runner) ───────────────────────────────────────
 
 def test_spool_roundtrip(tmp_path):
     spool = tmp_path / "spool"; (spool / "req").mkdir(parents=True); (spool / "res").mkdir()
@@ -152,7 +152,7 @@ def test_runner_rejects_hostile_request_file(tmp_path):
     assert json.loads((res / (RID + ".json")).read_text())["error"] == "bad_files"
 
 
-# ── importação de zip ────────────────────────────────────────────────────────
+# ── zip import ───────────────────────────────────────────────────────────────
 
 def _zip(files: dict) -> bytes:
     b = io.BytesIO()
@@ -171,7 +171,7 @@ def test_zip_keeps_runnable_scripts_only():
                               "demo/scripts/run.sh": "echo 1", "demo/scripts/x.js": "1", "demo/notes.md": "n",
                               "demo/scripts/big.py": "x" * (proto.MAX_FILE_BYTES + 1)}))
     assert p["has_scripts"] and sorted(p["script_files"]) == ["scripts/count.py", "scripts/run.sh"]
-    assert "scripts/x.js" in p["files"] and "scripts/big.py" in p["files"]      # listados, não executáveis
+    assert "scripts/x.js" in p["files"] and "scripts/big.py" in p["files"]      # listed, not executable
 
 
 def test_zip_without_scripts_has_none():
@@ -180,7 +180,7 @@ def test_zip_without_scripts_has_none():
     assert not p["has_scripts"] and p["script_files"] == {}
 
 
-# ── loop do modelo ───────────────────────────────────────────────────────────
+# ── model loop ───────────────────────────────────────────────────────────────
 
 def _call(name, args, cid="c1"):
     return SimpleNamespace(id=cid, function=SimpleNamespace(name=name, arguments=json.dumps(args)))
@@ -219,7 +219,7 @@ def test_model_that_skips_required_script_is_made_to_run_it():
         asked.append(len(m)); return replies.pop(0)
     msgs = skill_exec.build_messages(skill, "v", "t")
     ev = list(skill_exec.run_skill(chat, skill, msgs, "t", "", run_fn=lambda *a, **k: {"ok": True, "exit_code": 0, "stdout": "52", "stderr": "", "files": {}}))
-    assert [e[0] for e in ev] == ["tool", "final"] and ev[-1][1] == "52 falas"      # a resposta inventada nunca sai
+    assert [e[0] for e in ev] == ["tool", "final"] and ev[-1][1] == "52 falas"      # the made-up answer never gets out
     assert "não executou" in [m for m in msgs if m["role"] == "user"][-1]["content"]
 
 
@@ -228,8 +228,8 @@ def test_nudge_happens_once_then_gives_up_and_optional_scripts_are_not_forced():
     skill = {**SKILL, "body": "Rode scripts/count.py"}
     replies = [_msg("a"), _msg("b")]
     ev = list(skill_exec.run_skill(lambda m, t: replies.pop(0), skill, skill_exec.build_messages(skill, "v", "t"), "t", "", run_fn=None))
-    assert ev == [("final", "b")]                                                    # insistiu 1 vez, depois entrega
-    loose = {**SKILL, "body": "Resuma o vídeo."}                                      # não cita o script: nada a forçar
+    assert ev == [("final", "b")]                                                    # insisted once, then delivers
+    loose = {**SKILL, "body": "Resuma o vídeo."}                                      # does not mention the script: nothing to force
     replies = [_msg("resumo")]
     assert list(skill_exec.run_skill(lambda m, t: replies.pop(0), loose, skill_exec.build_messages(loose, "v", "t"), "t", "", run_fn=None)) == [("final", "resumo")]
 
@@ -244,7 +244,7 @@ def test_model_cannot_run_unknown_tool_or_foreign_script():
     assert ev[-1] == ("final", "ok")
 
 
-# ── rotas ────────────────────────────────────────────────────────────────────
+# ── routes ───────────────────────────────────────────────────────────────────
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
@@ -287,7 +287,7 @@ def test_activation_needs_confirmation_and_running_sandbox(env, monkeypatch):
     root = _login(app_, "root@x.com")
     s = _import(root, {"d/SKILL.md": SKILL_MD, "d/scripts/count.py": "print(1)"})
     assert s["scripts"] == ["scripts/count.py"] and "script_files" not in root.get("/api/skills/all").get_json()["skills"][0]
-    assert root.get(f"/api/skills/{s['id']}").get_json()["skill"]["script_files"]["scripts/count.py"] == "print(1)"  # admin revisa o código
+    assert root.get(f"/api/skills/{s['id']}").get_json()["skill"]["script_files"]["scripts/count.py"] == "print(1)"  # admin reviews the code
     assert root.patch(f"/api/skills/{s['id']}", json={"status": "active"}).get_json()["error"] == "confirm_scripts"
     monkeypatch.setattr(sr.sandbox, "available", lambda *a, **k: False)
     assert root.patch(f"/api/skills/{s['id']}", json={"status": "active", "confirm_scripts": True}).get_json()["error"] == "sandbox_unavailable"
@@ -310,7 +310,7 @@ def test_run_in_script_mode(env, monkeypatch):
     ed = _login(app_, "ed@x.com")
     body = ed.post(f"/api/skills/{s['id']}/run", json={"video_path": "/v/a.mp4"}).get_data(as_text=True)
     assert "event: tool" in body and "run_script" in body and "Resultado final" in body and "event: done" in body
-    # sandbox caiu depois de ativar: não executa nada
+    # sandbox went down after activation: nothing is executed
     monkeypatch.setattr(sr.sandbox, "available", lambda *a, **k: False)
     assert ed.post(f"/api/skills/{s['id']}/run", json={"video_path": "/v/a.mp4"}).status_code == 503
 
@@ -318,6 +318,6 @@ def test_run_in_script_mode(env, monkeypatch):
 def test_skill_without_runnable_scripts_still_runs_as_instructions(env, monkeypatch):
     app_, db_mod, sr = env
     root = _login(app_, "root@x.com")
-    s = _import(root, {"d/SKILL.md": SKILL_MD, "d/scripts/tool.js": "1"})     # só .js: não executável
+    s = _import(root, {"d/SKILL.md": SKILL_MD, "d/scripts/tool.js": "1"})     # only .js: not executable
     assert s["has_scripts"] and s["scripts"] == []
     assert root.patch(f"/api/skills/{s['id']}", json={"status": "active", "confirm_scripts": True}).status_code == 200

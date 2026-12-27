@@ -1,4 +1,4 @@
-"""Skills de conteúdo (passo 4): parser SKILL.md, importação, revisão/ativação e execução. Sem rede/modelo reais."""
+"""Content skills (step 4): SKILL.md parser, import, review/activation and execution. No real network/model."""
 
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ def _zip(files: dict) -> bytes:
     return buf.getvalue()
 
 
-# ── parser / adaptação ───────────────────────────────────────────────────────
+# ── parser / adaptation ──────────────────────────────────────────────────────
 
 def test_parse_skill_md():
     from shared import skills
@@ -101,7 +101,7 @@ def test_suggest_trim_drops_setup_sections():
     out = skills.suggest_trim(skills.parse_skill_md(SKILL)["body"])
     assert "Setup" not in out and "Pitfalls" not in out
     assert "Output Formats" in out and "Workflow" in out
-    assert skills.suggest_trim("# Setup\nso isso") == "# Setup\nso isso"   # nunca devolve vazio
+    assert skills.suggest_trim("# Setup\nso isso") == "# Setup\nso isso"   # never returns empty
 
 
 def test_suggest_trim_ignores_headings_inside_code_fences():
@@ -149,7 +149,7 @@ def test_format_transcript_clock_format():
     assert long.splitlines() == ["[00:00:05] a", "[01:02:05] b"]
 
 
-# ── rotas ────────────────────────────────────────────────────────────────────
+# ── routes ───────────────────────────────────────────────────────────────────
 
 def test_import_review_activate_and_visibility(env):
     app_mod, db_mod, _ = env
@@ -164,7 +164,7 @@ def test_import_review_activate_and_visibility(env):
 
     ed = app_mod.app.test_client()
     _login(ed, db_mod, "ed@x.com", "editor")
-    assert ed.get("/api/skills").get_json()["skills"] == []          # pendente: invisível
+    assert ed.get("/api/skills").get_json()["skills"] == []          # pending: invisible
     assert ed.get("/api/skills/all").status_code == 403
     assert ed.post("/api/skills/import", json={"text": SKILL}).status_code == 403
 
@@ -175,7 +175,7 @@ def test_import_review_activate_and_visibility(env):
     assert [s["name"] for s in ed.get("/api/skills").get_json()["skills"]] == ["youtube-content"]
 
     admin.patch(f"/api/skills/{sk['id']}", json={"roles": ["admin"]})
-    assert ed.get("/api/skills").get_json()["skills"] == []          # perfil não liberado
+    assert ed.get("/api/skills").get_json()["skills"] == []          # role not allowed
 
 
 def test_skill_with_scripts_needs_admin_confirmation(env):
@@ -218,19 +218,19 @@ def test_run_skill_streams_and_saves_in_user_conversation(env, monkeypatch):
     sid = admin.post("/api/skills/import", json={"text": SKILL}).get_json()["skill"]["id"]
     ed = app_mod.app.test_client()
     _login(ed, db_mod, "ed@x.com", "editor")
-    assert ed.post(f"/api/skills/{sid}/run", json={"video_path": "/v/v1.mp4"}).status_code == 404  # pendente
+    assert ed.post(f"/api/skills/{sid}/run", json={"video_path": "/v/v1.mp4"}).status_code == 404  # pending
     admin.patch(f"/api/skills/{sid}", json={"status": "active"})
 
     assert ed.post(f"/api/skills/{sid}/run", json={}).status_code == 400
     r = ed.post(f"/api/skills/{sid}/run", json={"video_path": "/v/v1.mp4", "instruction": "curto"})
     ev = _events(r)
     assert ev[0][0] == "meta" and ev[-1][0] == "done"
-    assert ev[-1][1]["answer"] == "00:05 Abertura [1]"                  # texto da skill não é filtrado por citações
+    assert ev[-1][1]["answer"] == "00:05 Abertura [1]"                  # skill text is not filtered by citations
     assert sent["messages"][0]["content"].startswith("# YouTube Content")
     assert "[00:05] olá mundo" in sent["messages"][1]["content"] and "Pedido: curto" in sent["messages"][1]["content"]
     cid = ev[0][1]["conversation_id"]
     assert [m["role"] for m in ed.get(f"/api/ai/conversations/{cid}").get_json()["conversation"]["messages"]] == ["user", "assistant"]
-    assert admin.get(f"/api/ai/conversations/{cid}").status_code == 404   # isolamento
+    assert admin.get(f"/api/ai/conversations/{cid}").status_code == 404   # isolation
 
 
 def test_run_without_transcript(env, monkeypatch):

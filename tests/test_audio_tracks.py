@@ -1,4 +1,4 @@
-"""Faixas de áudio: exportar, guardar como item novo e trocar ou somar faixa sem tocar no original."""
+"""Audio tracks: export, save as a new item and replace or add a track without touching the original."""
 from __future__ import annotations
 
 import subprocess

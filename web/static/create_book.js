@@ -1,5 +1,5 @@
-// VidFind — ebook na aba Criar. Usa os globais de create.html (open, api, run, msg, save, t, esc, canEdit, meta).
-// A liberação para editores e os formatos ficam em Admin > Configurações Globais.
+// VidFind — ebook in the Create tab. Uses the globals of create.html (open, api, run, msg, save, t, esc, canEdit, meta).
+// The permission for editors and the formats are in Admin > Global settings.
 (function () {
   "use strict";
   let cfg = { enabled: false, formats: [], all_formats: [], templates: [] };
@@ -55,7 +55,7 @@
       ${book.chapters.map((c, i) => chapterCard(c, i + 1)).join("")}`;
   }
 
-  // Só sobrescreve o que está na tela: com o ebook escondido, os capítulos continuam como estavam.
+  // Only overwrites what is on screen: with the ebook hidden, the chapters stay as they were.
   function collect() {
     const root = document.getElementById("book");
     if (!root || !open || !open.data.book) return;

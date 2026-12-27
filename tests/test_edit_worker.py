@@ -1,4 +1,4 @@
-"""Worker de edição com ffmpeg real (passo 7). Pula se faltar ffmpeg ou as dependências do indexer."""
+"""Edit worker with real ffmpeg (step 7). Skips if ffmpeg or the indexer dependencies are missing."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def world(tmp_path, monkeypatch):
     import indexer as idx
     importlib.reload(idx)
     src = tmp_path / "talk.mp4"
-    # 12 s: 0-4 tom, 4-8 silêncio, 8-12 tom (vídeo 640x360)
+    # 12 s: 0-4 tone, 4-8 silence, 8-12 tone (640x360 video)
     subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=12",
                     "-f", "lavfi", "-i", "sine=frequency=440:duration=12",
                     "-af", "volume=enable='between(t,4,8)':volume=0", "-c:v", "libx264", "-pix_fmt", "yuv420p",
@@ -69,13 +69,13 @@ def test_cut_vertical_keeps_original(world):
     assert job["status"] == "completed", job.get("error_message")
     dur, kinds = _probe(e["output_path"])
     assert 4.5 < dur < 5.6 and (kinds["video"]["width"], kinds["video"]["height"]) == (1080, 1920) and "audio" in kinds
-    assert ".edits" in e["output_path"] and world[5].read_bytes() == before     # original intacto
+    assert ".edits" in e["output_path"] and world[5].read_bytes() == before     # original intact
 
 
 def test_remove_silence_shortens(world):
     e, job = _run(world, {"summary": "", "ops": [{"op": "remove_silence", "min_silence": 1, "threshold_db": -40}]})
     assert job["status"] == "completed", job.get("error_message")
-    assert _probe(e["output_path"])[0] < 9.5          # os ~4 s de silêncio saíram
+    assert _probe(e["output_path"])[0] < 9.5          # the ~4 s of silence were removed
 
 
 def test_burn_subtitles_and_missing_srt_fails_cleanly(world):
@@ -84,10 +84,10 @@ def test_burn_subtitles_and_missing_srt_fails_cleanly(world):
     assert job["status"] == "failed" and "legenda" in job["error_message"]
     srt = "1\n00:00:01,000 --> 00:00:03,000\nola mundo\n"
     db_mod, idx, user, vid, root, src = world
-    # novo plano (o anterior falhou); agora com legenda
+    # new plan (the previous one failed); now with subtitles
     e2, job2 = _run(world, plan, srt=srt)
     assert job2["status"] == "completed", job2.get("error_message")
-    assert not list(Path(e2["output_path"]).parent.glob("sub.srt"))      # temporário removido
+    assert not list(Path(e2["output_path"]).parent.glob("sub.srt"))      # temporary file removed
 
 
 def test_worker_refuses_unapproved_plan(world):

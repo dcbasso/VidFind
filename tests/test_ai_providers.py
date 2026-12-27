@@ -1,6 +1,6 @@
-"""Provedores/modelos de IA (passo 1 do assistente): banco, LiteLLM e rotas.
+"""AI providers/models (assistant step 1): database, LiteLLM and routes.
 
-Sem serviços externos: o LiteLLM e o servidor de modelos são simulados.
+No external services: LiteLLM and the model server are simulated.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _login(client, db_mod, role="admin", email="a@x.com"):
     assert r.status_code == 200, r.get_data(as_text=True)
 
 
-# ── banco ────────────────────────────────────────────────────────────────────
+# ── database ─────────────────────────────────────────────────────────────────
 
 def test_models_filtered_by_role_and_default(env):
     _, db, _, _ = env
@@ -60,7 +60,7 @@ def test_models_filtered_by_role_and_default(env):
 
     m1 = db.add_ai_model(p["id"], "qwen2.5:7b", roles=["admin", "editor"])
     m2 = db.add_ai_model(p["id"], "qwen2.5:14b", roles=["admin"])
-    assert m1["is_default"] is True          # o primeiro vira padrão
+    assert m1["is_default"] is True          # the first one becomes the default
     assert m2["is_default"] is False
 
     assert [m["model"] for m in db.list_ai_models_for_role("editor")] == ["qwen2.5:7b"]
@@ -68,7 +68,7 @@ def test_models_filtered_by_role_and_default(env):
 
     db.update_ai_model(m2["id"], is_default=True)
     admin_models = db.list_ai_models_for_role("admin")
-    assert admin_models[0]["model"] == "qwen2.5:14b"          # padrão primeiro
+    assert admin_models[0]["model"] == "qwen2.5:14b"          # default first
     assert sum(1 for m in admin_models if m["is_default"]) == 1
 
 
@@ -105,10 +105,10 @@ def test_default_provider_seeded_once(env):
     _, db, _, _ = env
     db.init_db()
     db.ensure_default_ai_provider("http://ollama:11434", "qwen2.5:7b")
-    db.ensure_default_ai_provider("http://outro:11434", "outro")     # não duplica
+    db.ensure_default_ai_provider("http://outro:11434", "outro")     # does not duplicate
     provs = db.list_ai_providers()
     assert len(provs) == 1 and provs[0]["models"][0]["model"] == "qwen2.5:7b"
-    db.ensure_default_ai_provider("", "")                           # sem URL: nada
+    db.ensure_default_ai_provider("", "")                           # no URL: nothing
 
 
 # ── LiteLLM ──────────────────────────────────────────────────────────────────
@@ -143,7 +143,7 @@ def test_discover_models(env, monkeypatch):
     assert seen == ["http://o:1/api/tags", "http://lm:2/v1/models"]
 
 
-# ── rotas ────────────────────────────────────────────────────────────────────
+# ── routes ───────────────────────────────────────────────────────────────────
 
 def test_routes_require_admin_and_filter_for_editor(env):
     web, db, _, _ = env

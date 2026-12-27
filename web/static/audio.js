@@ -1,5 +1,5 @@
-/* Áudio na página do item. Aba Arquivos: baixar ou guardar uma faixa em outro formato. Gerenciar, nos
-   vídeos: trocar ou somar faixa usando um áudio do acervo. O original nunca é alterado. */
+/* Audio on the item page. Files tab: download or save a track in another format. Manage, on videos:
+   replace or add a track using an audio item from the archive. The original is never changed. */
 window.VFAudio = (() => {
   const FORMATS = [["wav", "WAV 16 bits"], ["wav24", "WAV 24 bits"], ["flac", "FLAC"], ["mp3", "MP3 192 kbps"], ["m4a", "M4A (AAC) 192 kbps"], ["opus", "Opus 128 kbps"]];
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -8,7 +8,7 @@ window.VFAudio = (() => {
   const value = (sel) => (out.querySelector(sel) || box.querySelector(sel)).value;
   const say = (area, msg, html) => { const el = area.querySelector("[data-au-msg]"); if (html) el.innerHTML = msg; else el.textContent = msg; };
 
-  // "1:02.5", "62.5" ou vazio
+  // "1:02.5", "62.5" or empty
   function seconds(text) {
     const s = text.trim().replace(",", ".");
     if (!s) return "";
@@ -37,7 +37,7 @@ window.VFAudio = (() => {
     button.disabled = false;
   }
 
-  // item de áudio recém-enviado ainda pode estar sem ficha técnica: ele tem ao menos uma faixa
+  // a newly uploaded audio item may still have no technical data: it has at least one track
   function audioTracks() {
     const tech = ctx.getTech();
     return tech && tech.status === "ok" ? tech.audio : ctx.isAudio ? [{}] : [];
@@ -84,7 +84,7 @@ window.VFAudio = (() => {
       const button = e.currentTarget, q = Object.fromEntries(exportQuery());
       button.disabled = true;
       say(out, t("au.queuing"));
-      try {                                  // vai para a fila, pelo Conversor
+      try {                                  // goes to the queue, through the Converter
         const spec = { kind: "audio", fmt: q.format, track: q.track, ch: q.mono === "1" ? "1" : "orig", abr: q.format === "opus" ? "128" : "192",
                        start: q.start, end: q.end, fade_in: q.fade_in, fade_out: q.fade_out, normalize: q.normalize };
         const r = await fetch("/api/convert", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -126,7 +126,7 @@ window.VFAudio = (() => {
     });
   }
 
-  // ── Detalhes: metadados embutidos, função das faixas e direitos ──────────
+  // ── Details: embedded metadata, track role and rights ────────────────────
   const section = (title, inner) => `<div class="meta-group"><h2>${esc(title)}</h2>${inner}</div>`;
   const line = (label, v) => `<div class="meta-row"><span class="meta-label">${esc(label)}</span><span class="meta-value">${esc(v)}</span></div>`;
   const errorText = (code) => t("rt.err." + code) === "rt.err." + code ? t("rt.err.generic") : t("rt.err." + code);
@@ -141,7 +141,7 @@ window.VFAudio = (() => {
     } catch (e) { msg.textContent = errorText(e.message); }
   }
 
-  // ── Quem fala ───────────────────────────────────────────────────────
+  // ── Who speaks ──────────────────────────────────────────────────────
   let voices = null, poll = null;
   const who = (v) => v.name || t("sp.person", { n: v.id });
   const busy = (job) => job && ["queued", "running", "paused", "canceling"].includes(job.status);
@@ -251,7 +251,7 @@ window.VFAudio = (() => {
       VFI18N.onChange(() => { draw(); if (out.firstElementChild) drawExport(); });
       if (ctx.videoPath) loadVoices();
     },
-    // só monta uma vez, para não apagar o que a pessoa preencheu
+    // mounted only once, so what the person filled in is not erased
     exportPanel() { if (!out.firstElementChild) drawExport(); },
     async open() {
       draw();

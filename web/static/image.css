@@ -1,4 +1,4 @@
-/* VidFind — página de uma imagem: o modelo da página do vídeo (static/video.css). Só tokens de theme.css. */
+/* VidFind — page of an image: the model of the video page (static/video.css). Only theme.css tokens. */
 html, body { height: 100%; overflow: hidden; font-size: 15px; line-height: 1.55; }
 .vp-grid[hidden] { display: none; }
 .img-view { margin: 0; text-align: center; background: black; }

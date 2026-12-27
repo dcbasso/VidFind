@@ -1,5 +1,5 @@
-/* VidFind — Campos personalizados: ficha no vídeo, cadastro no Admin e achados na Busca.
-   Depende de i18n.js. A IA só sugere: nada é gravado sem a pessoa salvar. */
+/* VidFind — Custom fields: card on the video, registry in Admin and matches in Search.
+   Depends on i18n.js. The AI only suggests: nothing is saved without the person saving it. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -14,8 +14,8 @@
   const errText = (e) => { const k = "fld.err." + e.message; return t(k) === k ? t("fld.err.failed") : t(k); };
   const shownValue = (type, value) => (type === "boolean" ? t(value === "yes" ? "fld.yes" : "fld.no") : value);
 
-  // ── ficha do vídeo ─────────────────────────────────────────────────────────
-  // rascunho por vídeo: a aba Detalhes é redesenhada (idioma, ficha técnica) e não pode perder o que foi digitado
+  // ── video card ─────────────────────────────────────────────────────────────
+  // draft per video: the Details tab is redrawn (language, technical data) and must not lose what was typed
   const state = { path: null, fields: [], draft: {}, suggested: {}, fromAi: new Set(), msg: "" };
 
   function control(f) {
@@ -112,7 +112,7 @@
     } catch (e) { box.innerHTML = `<h2>${t("fld.title")}</h2><p class="cut-note">${esc(errText(e))}</p>`; }
   }
 
-  // ── cadastro (Admin) ───────────────────────────────────────────────────────
+  // ── registry (Admin) ───────────────────────────────────────────────────────
   async function manager(pane, flash) {
     let fields, collections;
     try {
@@ -172,13 +172,13 @@
     });
   }
 
-  // ── Busca: vídeos em que o texto aparece num campo ─────────────────────────
+  // ── Search: videos where the text appears in a field ───────────────────────
   let hitSeq = 0;
   function hideHits() { hitSeq++; const box = document.getElementById("field-hits"); if (box) box.hidden = true; }
   async function showHits(box, q, folder) {
     const mine = ++hitSeq;
     let results = [];
-    try { results = (await api("/api/fields/search?" + new URLSearchParams({ q, folder: folder || "" }))).results; } catch (e) { /* a busca principal segue */ }
+    try { results = (await api("/api/fields/search?" + new URLSearchParams({ q, folder: folder || "" }))).results; } catch (e) { /* the main search goes on */ }
     if (mine !== hitSeq) return;
     box.hidden = !results.length;
     if (!results.length) return;

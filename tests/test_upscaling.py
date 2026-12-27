@@ -1,4 +1,4 @@
-"""Upscaling: estado dos motores, escolha automática, plano e comando ffmpeg."""
+"""Upscaling: engine state, automatic choice, plan and ffmpeg command."""
 
 from __future__ import annotations
 
@@ -25,22 +25,22 @@ def _status(hw, disabled=(), service=SERVICE):
 def test_status_follows_hardware():
     cpu, rtx = _status(CPU), _status(RTX)
     assert cpu["lanczos"] == rtx["lanczos"] == "ready"
-    assert cpu["seedvr2"] == "needs_gpu" and rtx["flashvsr"] == "coming_soon"      # 12 GB informados como 11,8
-    assert cpu["realesrgan"] == "ready"                                           # roda em CPU
+    assert cpu["seedvr2"] == "needs_gpu" and rtx["flashvsr"] == "coming_soon"      # 12 GB reported as 11.8
+    assert cpu["realesrgan"] == "ready"                                           # runs on CPU
     assert _status(RTX, service=())["realesrgan"] == "not_installed"
     assert _status({**RTX, "vram_gb": 8})["seedvr2"] == "low_vram"
     assert _status(RTX, ["realesrgan"])["realesrgan"] == "disabled_admin"
 
 
 def test_auto_and_explicit_choice():
-    assert up.resolve(None, "auto", "real", CPU, [], SERVICE) == "lanczos"      # IA na CPU só se pedir
+    assert up.resolve(None, "auto", "real", CPU, [], SERVICE) == "lanczos"      # AI on CPU only on request
     assert up.resolve("realesrgan", "auto", "real", CPU, [], SERVICE) == "realesrgan"
     assert up.resolve(None, "auto", "real", RTX, [], SERVICE) == "realesrgan"
     assert up.resolve(None, "auto", "drawing", RTX, [], SERVICE) == "realesrgan_anime"
-    assert up.resolve(None, "auto", "real", RTX, []) == "lanczos"               # serviço fora
+    assert up.resolve(None, "auto", "real", RTX, []) == "lanczos"               # service down
     assert up.resolve("realesrgan", "auto", "real", RTX, []) is None
-    assert up.resolve("flashvsr", "auto", "real", RTX, [], SERVICE) is None      # ainda não executa
-    assert up.resolve(None, "realcugan", "drawing", CPU, [], SERVICE) == "realcugan"   # padrão do admin
+    assert up.resolve("flashvsr", "auto", "real", RTX, [], SERVICE) is None      # does not run yet
+    assert up.resolve(None, "realcugan", "drawing", CPU, [], SERVICE) == "realcugan"   # admin default
     assert up.resolve(None, "realcugan", "real", CPU, [], SERVICE) == "lanczos"
 
 
@@ -67,7 +67,7 @@ def test_rtx_vsr_wins_for_real_video_but_not_for_drawings():
     service = [*SERVICE, "rtx_vsr", "seedvr2"]
     assert up.resolve("auto", "auto", "real", RTX, [], service) == "rtx_vsr"
     assert up.resolve("auto", "auto", "drawing", RTX, [], service) == "realesrgan_anime"
-    assert up.resolve("seedvr2", "auto", "real", RTX, [], service) == "seedvr2"    # só a pedido
+    assert up.resolve("seedvr2", "auto", "real", RTX, [], service) == "seedvr2"    # only on request
 
 
 def test_8k_is_a_valid_target():

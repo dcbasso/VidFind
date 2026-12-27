@@ -1,4 +1,4 @@
-/* Início e resultados da busca agrupados por vídeo. Só tokens de theme.css. */
+/* Home and search results grouped by video. Only theme.css tokens. */
 #home { display: flex; flex-direction: column; gap: 20px; }
 #home[hidden] { display: none; }
 .home-head { display: flex; justify-content: flex-end; }
@@ -27,7 +27,7 @@
 .home-time { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--color-neutral-300); }
 .home-body { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* busca agrupada */
+/* grouped search */
 .vgroup { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
 .vgroup-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; }
 .vgroup-thumb { flex: none; width: 128px; }

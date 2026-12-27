@@ -1,6 +1,6 @@
-"""Robustez da gravação no Meilisearch (Ollama/embedder indisponível).
+"""Robustness of writing to Meilisearch (Ollama/embedder unavailable).
 
-Sem serviços externos: índice Meilisearch simulado; banco SQLite temporário.
+No external services: simulated Meilisearch index; temporary SQLite database.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ sys.path.insert(0, str(REPO_ROOT / "indexer"))
 
 
 class FakeIndex:
-    """Simula um índice: `outcomes` define o status de cada task, em ordem
-    (o último se repete). Só aplica os documentos quando a task tem sucesso."""
+    """Simulates an index: `outcomes` defines the status of each task, in order
+    (the last one repeats). Only applies the documents when the task succeeds."""
 
     def __init__(self, outcomes=("succeeded",), uid="videos"):
         self.uid = uid
@@ -134,7 +134,7 @@ def test_subtitle_step_fails_and_retry_completes(indexer, subtitle_job):
     assert detail["status"] == "failed"
     step = next(s for s in detail["steps"] if s["step_type"].startswith("subtitle"))
     assert step["status"] == "failed" and "ollama down" in (step["error_message"] or "")
-    assert not sub.docs  # nada "concluído" sem documentos
+    assert not sub.docs  # nothing "done" without documents
 
     control_job(subtitle_job, "retry")
     sub.outcomes = ["succeeded"]
@@ -152,12 +152,12 @@ def test_scenes_batched_and_checkpoint_only_after_flush(indexer, tmp_path, monke
     monkeypatch.setattr(indexer, "describe_frame", lambda f, lang: f"cena {f}")
     job_id = _make_job(indexer, tmp_path, {"primary_lang": "pt-BR", "extra_langs": [], "generate_subtitles": False,
                                            "generate_scenes": True, "timebox_interval": 2, "resolutions": []})
-    # 10 frames, lotes de 3 → tasks 1..4; a 2ª falha sempre (3 tentativas).
+    # 10 frames, batches of 3 → tasks 1..4; the 2nd always fails (3 attempts).
     vis = FakeIndex(["succeeded", "failed", "failed", "failed", "succeeded"], uid="video_scenes")
     detail = _run(indexer, job_id, FakeIndex(), vis)
     assert detail["status"] == "failed"
     step = next(s for s in detail["steps"] if s["step_type"].startswith("scenes"))
-    assert step["checkpoint"]["last_frame_sec"] == 4  # só o 1º lote (0,2,4) confirmado
+    assert step["checkpoint"]["last_frame_sec"] == 4  # only the 1st batch (0,2,4) confirmed
     assert len(vis.docs) == 3
 
     control_job(job_id, "retry")
@@ -165,7 +165,7 @@ def test_scenes_batched_and_checkpoint_only_after_flush(indexer, tmp_path, monke
     assert detail["status"] == "completed" and len(vis.docs) == 10
 
 
-# ── manutenção ───────────────────────────────────────────────────────────────
+# ── maintenance ──────────────────────────────────────────────────────────────
 
 def test_maintenance_does_not_mark_version_on_failure(indexer, monkeypatch):
     subs = [{"id": "s1", "video_path": "v", "lang": "pt-BR", "start": 0, "text": "oi", "context": None}]
@@ -239,7 +239,7 @@ def test_replace_scenes_clears_old_scenes_once(indexer, tmp_path, monkeypatch):
     vis = FakeIndex(uid="video_scenes")
     vis.docs = {"old_7s": {"id": "old_7s", "video_path": video, "description": "llava antigo"},
                 "outro": {"id": "outro", "video_path": "/outro.mp4", "description": "fica"}}
-    # task 1 = delete, 2 = lote ok, 3..5 = lote falha → retry não pode apagar de novo
+    # task 1 = delete, 2 = batch ok, 3..5 = batch fails → retry must not delete again
     vis.outcomes = ["succeeded", "succeeded", "failed", "failed", "failed", "succeeded"]
     detail = _run(indexer, job_id, FakeIndex(), vis)
     assert detail["status"] == "failed"

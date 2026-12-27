@@ -1,4 +1,4 @@
-"""Envio em lote: cancelar um envio apaga o arquivo parcial, só de quem enviou e antes de terminar."""
+"""Batch upload: cancelling an upload deletes the partial file, only the uploader's and before it finishes."""
 from __future__ import annotations
 
 from pathlib import Path

@@ -74,7 +74,7 @@
     .dl-opt .dl-size { font-size: 11px; color: var(--color-neutral-500); }
 
 
-    /* ── Perguntar ao acervo ───────────────────────────────────────────────── */
+    /* ── Ask the archive ───────────────────────────────────────────────────── */
     .rcp { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
     .rcp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .rcp-head h2 { margin: 0; font-size: 16px; flex: 1; }
@@ -95,13 +95,13 @@
     .rcp-row .note { color: var(--color-neutral-400); font-size: 12px; }
     .rcp-row select.input { width: auto; }
     .rcp-ro { font-size: 12px; color: var(--color-neutral-400); }
-    /* ── Conteúdo ──────────────────────────────────────────────────────────── */
+    /* ── Content ───────────────────────────────────────────────────────────── */
     .body { display: flex; flex: 1; min-height: 0; }
 
     .main { flex: 1; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
 
     /* ── Filter bar ────────────────────────────────────────────────────────── */
-    /* Área criativa: página própria dentro do quadro, na altura do conteúdo (rola a tela, não o quadro) */
+    /* Creative area: own page inside the frame, as tall as its content (the screen scrolls, not the frame) */
     #creative { display: block; width: 100%; min-height: 70vh; border: 0; flex: none; }
     #creative.hidden { display: none; }
     .filter-bar.hidden { display: none; }
@@ -248,9 +248,9 @@
       .body { flex-direction: column; }
       .main { padding: 16px; }
       .stats-btn .lbl-full { display: none; }
-      /* cabe na largura do celular: topo quebra linha e o menu vira botões lado a lado */
+      /* fits the phone width: the top wraps and the menu becomes side-by-side buttons */
       .main { overflow: visible; min-width: 0; }
-      /* topo, menu e filtros compactos: o conteúdo precisa caber na primeira tela */
+      /* compact top, menu and filters: the content must fit on the first screen */
       .stats-btn > :not(.info-i) { display: none; }
       .filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .filter-bar .field { width: auto; min-width: 0; }
@@ -461,10 +461,10 @@
   let foldersCaptions = [];
   let allVideos = [];
   const folderByTab = { inicio: "", geral: "", assistente: "", receitas: "" };
-  const LIBRARY_TABS = ["todos", "videos", "audios", "imagens"];        // a mesma lista, por tipo de mídia
+  const LIBRARY_TABS = ["todos", "videos", "audios", "imagens"];        // the same list, by media type
   const isAudioPath = (p) => /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(p || "");
   const isImagePath = (p) => /\.(jpe?g|png|webp|gif)$/i.test(p || "");
-  const NO_SEARCH_TABS = ["inicio", "assistente", "receitas", "criar"]; // abas com tela própria
+  const NO_SEARCH_TABS = ["inicio", "assistente", "receitas", "criar"]; // tabs with their own screen
   const SEARCH_ENDPOINTS = { geral: "/api/search/all", legendas: "/api/search", cenas: "/api/search/scenes" };
   let searchMode = localStorage.getItem("vf-search-mode") || "hybrid";
   const statsData = { captions: 0, scenes: 0, videos: 0, folders: 0 };
@@ -472,7 +472,7 @@
   let lastResults = [];
 
   const contentEl = document.getElementById("content");
-  const searchInput = document.getElementById("vf-q"); // a busca fica na barra do topo (shell.js)
+  const searchInput = document.getElementById("vf-q"); // the search is in the top bar (shell.js)
   const typeSelect = document.getElementById("type-select");
   const homeEl = document.getElementById("home");
   let searchType = "geral";
@@ -480,8 +480,8 @@
   const modeField = document.getElementById("mode-field");
   const langField = document.getElementById("lang-field");
   const contentLangSelect = document.getElementById("content-lang-select");
-  // Idioma do CONTEÚDO (legendas/cenas), não da interface. "" = todos.
-  // Sem escolha salva, usa o idioma da UI se ele existir no acervo.
+  // Language of the CONTENT (subtitles/scenes), not of the interface. "" = all.
+  // With no saved choice, uses the UI language if it exists in the archive.
   const UI_TO_CONTENT_LANG = { pt: "pt-BR", en: "en", es: "es" };
   let contentLangs = [];
   let contentLang = localStorage.getItem("vf-content-lang");
@@ -551,7 +551,7 @@
       b.innerHTML = `<span class="nav-label">${t(def.labelKey)}</span>${count ? `<span class="nav-count">${num(count)}</span>` : ""}`;
     });
   }
-  // troca de aba sem recarregar; com Ctrl/⌘ o link abre em outra aba do navegador
+  // switches tab without reloading; with Ctrl/⌘ the link opens in another browser tab
   function goTab(tab) {
     history.replaceState(null, "", "/?tab=" + tab);
     searchInput.value = "";
@@ -565,7 +565,7 @@
   });
 
   // ── Folder select ───────────────────────────────────────────────────────────
-  // o valor do filtro é a coleção; "." = sem coleção ("" é "todas")
+  // the filter value is the collection; "." = no collection ("" is "all")
   const collOf = (folder) => VFColl.key(folder) || ".";
   function buildFolderSelect() {
     const opts = [...new Set(foldersCaptions.map(collOf))].sort((a, b) => VFColl.label(a).localeCompare(VFColl.label(b)));
@@ -576,13 +576,13 @@
   }
   folderSelect.addEventListener("change", () => {
     folderByTab[activeTab] = folderSelect.value;
-    if (NO_SEARCH_TABS.includes(activeTab)) return; // nada a refazer ao trocar a pasta
+    if (NO_SEARCH_TABS.includes(activeTab)) return; // nothing to redo when the folder changes
     render();
   });
 
   // ── Tab switching ───────────────────────────────────────────────────────────
-  // ── Área criativa ───────────────────────────────────────────────────────────
-  // carrega na primeira visita e fica: trocar de aba não perde o que está sendo escrito
+  // ── Creative area ───────────────────────────────────────────────────────────
+  // loads on the first visit and stays: switching tabs does not lose what is being written
   const creative = document.getElementById("creative");
   const subCreate = document.getElementById("nav-sub-create");
   let creativeGroup = "projects";
@@ -595,11 +595,11 @@
     if (!b) return;
     e.preventDefault();
     const page = creative.contentWindow;
-    // o quadro pode recusar (texto não salvo) e ainda pode estar carregando
+    // the frame may refuse (unsaved text) and may still be loading
     if (page && page.VFCreate) { if (page.VFCreate.setGroup(b.dataset.group)) markCreativeGroup(b.dataset.group); }
     else markCreativeGroup(b.dataset.group);
   });
-  // o quadro também troca de grupo sozinho (abrir um projeto a partir do elemento)
+  // the frame also switches group by itself (opening a project from the element)
   window.addEventListener("message", (e) => {
     if (e.origin === location.origin && e.data && e.data.vfCreateGroup) markCreativeGroup(e.data.vfCreateGroup);
   });
@@ -616,7 +616,7 @@
     const inner = creative.contentWindow.VFCreate;
     if (inner && creativeGroup !== "projects") inner.setGroup(creativeGroup);
   });
-  // tema e idioma escolhidos aqui fora valem dentro do quadro
+  // theme and language chosen out here apply inside the frame
   function syncCreative() {
     const win = creative.getAttribute("src") && creative.contentWindow;
     if (!win || !win.VFI18N) return;
@@ -627,12 +627,12 @@
   VFI18N.onChange(syncCreative);
 
   function setTab(tab) {
-    if (tab === "legendas" || tab === "cenas") { searchType = tab; tab = "geral"; } // endereços antigos
+    if (tab === "legendas" || tab === "cenas") { searchType = tab; tab = "geral"; } // old addresses
     activeTab = tab;
     typeSelect.value = searchType;
     homeEl.hidden = tab !== "inicio";
     showCreative(tab === "criar");
-    subCreate.classList.toggle("hidden", tab !== "criar" && tab !== "receitas");   // Receitas fica dentro de Criar
+    subCreate.classList.toggle("hidden", tab !== "criar" && tab !== "receitas");   // Recipes lives inside Create
     const isLibrary = LIBRARY_TABS.includes(tab);
     contentEl.classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
     document.querySelector(".filter-bar").classList.toggle("hidden", isLibrary || tab === "criar" || tab === "inicio");
@@ -659,7 +659,7 @@
     runTextSearch(q);
   }
 
-  // na Busca, procura enquanto se digita; nas outras telas, Enter abre a Busca (sem trocar de tela a cada letra)
+  // in Search, searches while typing; on the other screens, Enter opens Search (without switching screens on every letter)
   searchInput.addEventListener("input", () => {
     clearTimeout(searchDebounce);
     if (activeTab === "geral") searchDebounce = setTimeout(render, 280);
@@ -694,7 +694,7 @@
       </div>`;
   }
 
-  // ── Text search (geral / legendas / cenas) ──────────────────────────────────
+  // ── Text search (all / subtitles / scenes) ──────────────────────────────────
   let searchSeq = 0;
   function runTextSearch(q) {
     const tab = searchType;
@@ -709,7 +709,7 @@
     fetch(`${SEARCH_ENDPOINTS[tab]}?${params}`)
       .then((r) => r.json())
       .then((data) => {
-        if (seq !== searchSeq || tab !== searchType || activeTab !== "geral") return; // resposta obsoleta
+        if (seq !== searchSeq || tab !== searchType || activeTab !== "geral") return; // stale response
         addRecent(q);
         renderResults(data, tab, q);
       })
@@ -736,7 +736,7 @@
       isScenes: tab === "cenas" || h.type === "scene",
       lang: h.lang,
     }));
-    const groups = new Map(); // na ordem do melhor trecho de cada vídeo
+    const groups = new Map(); // in the order of each video's best excerpt
     lastResults.forEach((r, i) => {
       if (!groups.has(r.video_path)) groups.set(r.video_path, []);
       groups.get(r.video_path).push({ r, i });
@@ -1038,17 +1038,17 @@
     else if (e.key === "9") location.href = "/upload";
   });
 
-  // ── Perguntar ao acervo: o mesmo chat do balão (static/assistant.js) ────────
+  // ── Ask the archive: the same chat as the bubble (static/assistant.js) ──────
   function renderAsk() { VFAssistant.page(contentEl, { folder: () => folderSelect.value }); }
 
 
-  // ── Receitas (pedidos de edição reutilizáveis) ─────────────────────────────
+  // ── Recipes (reusable edit requests) ───────────────────────────────────────
   const RCP_FIELDS = ["goal", "rules", "start", "end", "format", "structure", "examples"];
   const rcp = { list: null, open: null, panel: "", people: null, shares: [], versions: [], edits: [], models: null, draft: null, poll: null };
   const rcpDate = (s) => String(s || "").slice(0, 16).replace("T", " ");
   const rcpJson = async (url, method, body) => {
     const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    let data = {}; try { data = await r.json(); } catch (e) { /* sem corpo */ }
+    let data = {}; try { data = await r.json(); } catch (e) { /* no body */ }
     if (!r.ok) throw new Error(data.error || String(r.status));
     return data;
   };
@@ -1282,12 +1282,12 @@
   VFI18N.applyStatic();
   renderAboutLinks();
   renderNav();
-  // antes de setTab: a primeira leitura da URL traz os filtros do Acervo
+  // before setTab: the first URL read brings the Library filters
   VFHome.init(document.getElementById("home-body"), { escHtml });
   VFLibrary.init(document.getElementById("library"), { icon, escHtml, fmtBytes, play: openVideoModal, download: openDownloadMenu });
   const start = new URLSearchParams(location.search);
   if (start.get("group")) markCreativeGroup(start.get("group"));
-  const OLD_TABS = { perguntar: "assistente" };                     // endereços antigos
+  const OLD_TABS = { perguntar: "assistente" };                     // old addresses
   const wanted = OLD_TABS[start.get("tab")] || start.get("tab");
   if (wanted === "downloader") location.replace("/upload?src=link");
   if (wanted === "assistente") history.replaceState(null, "", "/?tab=assistente");

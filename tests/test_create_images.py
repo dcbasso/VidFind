@@ -1,4 +1,4 @@
-"""Criação (fase 2): fila de imagens, aprovação, referências nas cenas, acesso e worker com ComfyUI simulado."""
+"""Creation (phase 2): image queue, approval, references in scenes, access and worker with simulated ComfyUI."""
 
 from __future__ import annotations
 

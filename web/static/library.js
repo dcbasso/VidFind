@@ -1,8 +1,8 @@
-/* VidFind — Acervo (Todos, Vídeos, Áudios e Imagens): filtros pela ficha técnica, grade com prévia e tabela.
-   Filtragem e páginas vêm de /api/library. Depende de i18n.js, collections.js e jobs.js. */
+/* VidFind — Library (All, Videos, Audio and Images): filters by technical data, grid with preview and table.
+   Filtering and pages come from /api/library. Depends on i18n.js, collections.js and jobs.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
-  // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
+  // filter key → label; those of the first row are always visible
   const MAIN = [["kind", "lib.kind"], ["quality", "aq.filter"], ["rights", "rt.filter"], ["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
   const MORE = [["fpsmode", "lib.fpsmode"], ["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["role", "rt.role"], ["field", "fld.filter"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
@@ -11,14 +11,14 @@
   const COLUMNS = [["name", "lib.col.name"], [null, "coll.label"], ["duration", "lib.col.duration"], ["resolution", "lib.resolution"],
     [null, "lib.col.codec"], [null, "lib.col.fps"], [null, "lib.col.bitrate"], [null, "lib.audio"], ["size", "lib.col.size"], [null, "lib.status"]];
 
-  // cada menu é o Acervo com o tipo fixo, sem os filtros que não se aplicam a ele
+  // each menu is the Library with a fixed type, without the filters that do not apply to it
   const SECTIONS = { todos: { kind: "", hide: [] }, videos: { kind: "video", hide: ["kind"] },
     audios: { kind: "audio", hide: ["kind", "resolution", "fpsmode", "audio", "vcodec", "slang"] },
     imagens: { kind: "image", hide: ["kind", "quality", "role", "fpsmode", "audio", "vcodec", "acodec", "alang", "slang", "lang"] } };
   let section = "todos";
   let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null, fieldNames = {};
   const state = { q: "", sort: "name", page: 1 };
-  let account = {};                     // ordenações salvas na conta: valem em qualquer computador
+  let account = {};                     // sort orders saved in the account: valid on any computer
   const savedSort = () => {
     const value = account["sort_" + section] || localStorage.getItem("vf-sort-" + section);
     return SORTS.includes(value) ? value : "name";
@@ -51,7 +51,7 @@
     if (key === "audio") return t("lib.audio." + value);
     if (key === "status") return t("lib.st." + value);
     if (key === "review") return t("rv." + value);
-    if (key === "field") {                        // "<campo>:<valor>"
+    if (key === "field") {                        // "<field>:<value>"
       const id = value.slice(0, value.indexOf(":")), v = value.slice(value.indexOf(":") + 1);
       return `${fieldNames[id] || "?"}: ${v === "yes" || v === "no" ? t("fld." + v) : v}`;
     }
@@ -84,7 +84,7 @@
   const check = (v, i) => v.video_id
     ? `<input type="checkbox" class="lib-pick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}: ${esc(v.video_name)}" ${picked.has(v.video_path) ? "checked" : ""}>` : "";
 
-  // ── estrutura fixa (só muda com o idioma): os campos não perdem o foco ao filtrar ──
+  // ── fixed structure (only changes with the language): the fields keep focus while filtering ──
   const addLink = () => `<a class="btn btn-primary lib-add" href="/upload${SECTIONS[section].kind ? "?kind=" + SECTIONS[section].kind : ""}">${t("bu.add." + section)}</a>`;
 
   function skeleton() {
@@ -131,23 +131,23 @@
       select.innerHTML = `<option value="">${t("lib.any")}</option>` +
         values.map((v) => `<option value="${esc(v)}">${esc(label(key, v))} (${num(counts[v] || 0)})</option>`).join("");
       select.value = state[key] || "";
-      if (key === "field") select.closest("label").hidden = !values.length;   // sem campo de lista, o filtro não aparece
+      if (key === "field") select.closest("label").hidden = !values.length;   // without a list field, the filter does not show
     });
     const extra = MORE.filter(([k]) => state[k]).length;
     $(".lib-more > summary").textContent = t("lib.more") + (extra ? ` (${extra})` : "");
   }
 
-  // ── resultados ──
+  // ── results ──
   function reviewHtml(v) {
     const parts = [v.review ? `<span class="lib-review" data-status="${v.review}">${t("rv." + v.review)}</span>` : "",
       v.open_comments ? `<a href="${href(v)}">${t("cm.open", { n: v.open_comments })}</a>` : ""].filter(Boolean);
     return parts.length ? `<p class="lib-facts lib-reviewline">${parts.join(" ")}</p>` : "";
   }
 
-  // áudio tirado de um vídeo não tem legenda própria: a fala é a do vídeo
+  // audio taken from a video has no subtitles of its own: the speech is the video's
   const extracted = (v) => !!v.source && isAudio(v) && !v.segment_count;
 
-  // de onde o áudio ou o quadro saiu; no quadro, o link leva ao instante
+  // where the audio or frame came from; for a frame, the link goes to the instant
   function originHtml(v) {
     const s = v.source;
     if (!s) return "";
@@ -258,7 +258,7 @@
       <button type="button" class="btn" data-page="${data.page + 1}" ${data.page >= data.pages ? "disabled" : ""}>${t("lib.next")}</button>`;
   }
 
-  // ── seleção e mudança de coleção ──
+  // ── selection and collection change ──
   async function moveBar(msg) {
     const bar = $(".lib-move");
     bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("lib.selectPage")}</button>`
@@ -273,7 +273,7 @@
   }
 
   async function move(what) {
-    if (what === "convert") {           // o conversor confere o tipo e o limite do lote
+    if (what === "convert") {           // the converter checks the type and the batch limit
       sessionStorage.setItem("vf-cv-batch", JSON.stringify([...picked]));
       location.href = "/convert?batch=new";
       return;
@@ -289,7 +289,7 @@
     load();
   }
 
-  // ── carga: o estado fica na URL, para guardar ou enviar um filtro pronto ──
+  // ── loading: the state is in the URL, so a ready-made filter can be saved or sent ──
   function query() {
     const p = new URLSearchParams();
     if (state.q) p.set("q", state.q);
@@ -322,7 +322,7 @@
     load();
   };
 
-  // ── prévia ao passar o mouse (sem som; respeita "reduzir movimento") ──
+  // ── preview on hover (muted; respects "reduce motion") ──
   function preview(box) {
     const v = items[+box.dataset.preview];
     if (!v || isAudio(v) || isImage(v) || v.status !== "ready" || box.querySelector("video")) return;
@@ -407,7 +407,7 @@
   window.VFLibrary = {
     init,
     show(next) {
-      if (next !== section) {             // outro menu: começa sem filtros nem seleção do anterior
+      if (next !== section) {             // another menu: starts without the previous one's filters or selection
         stopPreview();
         section = next;
         KEYS.forEach((k) => { delete state[k]; });

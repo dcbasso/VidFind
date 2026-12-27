@@ -1,4 +1,4 @@
-/* VidFind — assistente (static/assistant.js). Só tokens de theme.css. */
+/* VidFind — assistant (static/assistant.js). Only theme.css tokens. */
 .vfa { display: flex; flex-direction: column; min-height: 0; height: 100%; color: var(--color-text); font-size: 14px; }
 .vfa [hidden], .vfa-drawer[hidden], .vfa-fab[hidden] { display: none !important; }
 .vfa-head { display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--color-divider); }
@@ -62,7 +62,7 @@
 .vfa-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .vfa-options .select { width: auto; max-width: 100%; font-size: 12px; }
 
-/* balão e gaveta */
+/* bubble and drawer */
 .vfa-fab {
   position: fixed; right: 16px; bottom: 16px; z-index: 45; width: 52px; height: 52px; border-radius: 50%; padding: 0;
   display: flex; align-items: center; justify-content: center; border: 1px solid var(--color-accent);
@@ -77,7 +77,7 @@
 body.vfa-docked .vfj-tab { right: min(400px, 100vw); }
 body.vfa-has-fab .footer { padding-right: 84px; }
 @media (min-width: 1100px) {
-  body.vfa-docked { padding-right: 400px; }        /* ao lado do conteúdo, sem cobrir o player */
+  body.vfa-docked { padding-right: 400px; }        /* beside the content, without covering the player */
   .vfa-drawer { box-shadow: none; }
 }
 @media (max-width: 600px) {
@@ -85,7 +85,7 @@ body.vfa-has-fab .footer { padding-right: 84px; }
   body.vfa-docked .vfj-tab { display: none; }
 }
 
-/* aba Perguntar */
+/* Ask tab */
 .vfa-page { max-width: 1100px; width: 100%; margin: 0 auto; flex: 1; min-height: 420px; }
 .vfa-page .vfa-min, .vfa-page .vfa-end, .vfa-page .vfa-expand { display: none; }
 @media (min-width: 1000px) {

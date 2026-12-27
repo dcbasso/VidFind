@@ -1,4 +1,4 @@
-"""Ebook (fase 3): sumário, capítulos, liberação por perfil e exportação em PDF, EPUB e HTML."""
+"""Ebook (phase 3): outline, chapters, permission per role and export to PDF, EPUB and HTML."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def test_outline_chapter_and_exports(env):
     assert "RESUMO" not in chapter["text"]
     assert ana.post(url + "/book/outline", json={}).get_json()["error"] == "has_chapters"
 
-    # ilustração aprovada da capa e do capítulo entram no livro
+    # the approved cover and chapter illustrations go into the book
     monkeypatch.setattr(image_routes, "_engines", lambda: [
         {"id": "flux2_klein_4b", "state": "ready", "needs_reference": False}])
     from PIL import Image
@@ -110,7 +110,7 @@ def test_outline_chapter_and_exports(env):
     assert z.namelist()[0] == "mimetype" and z.read("mimetype") == b"application/epub+zip"
     for name in z.namelist():
         if name.endswith((".xhtml", ".opf", ".xml")):
-            minidom.parseString(z.read(name))          # XML bem formado
+            minidom.parseString(z.read(name))          # well-formed XML
     assert {"OEBPS/cover.jpg", "OEBPS/img1.jpg", "OEBPS/c1.xhtml", "OEBPS/nav.xhtml"} <= set(z.namelist())
 
 
@@ -131,4 +131,4 @@ def test_admin_controls_editors_and_formats(env):
     assert ana.get(url + "/export/epub").get_json()["error"] == "format_disabled"
     root.patch("/api/create/ebook", json={"editors": False})
     assert ana.get(url + "/export/pdf").get_json()["error"] == "ebook_disabled"
-    assert root.get(url + "/export/pdf").status_code == 404        # projeto alheio
+    assert root.get(url + "/export/pdf").status_code == 404        # someone else's project

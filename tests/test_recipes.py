@@ -1,4 +1,4 @@
-"""Receitas (passo 6): CRUD, versões, cópia, compartilhamento e isolamento entre usuários."""
+"""Recipes (step 6): CRUD, versions, copy, sharing and isolation between users."""
 
 from __future__ import annotations
 
@@ -59,13 +59,13 @@ def test_crud_and_versions(env):
     assert "owner_id" not in rec
 
     rid = rec["id"]
-    # edição real cria v2; salvar igual não cria
+    # a real edit creates v2; saving the same does not create one
     assert ana.patch(f"/api/recipes/{rid}", json={"content": {"goal": "Novo objetivo"}}).get_json()["recipe"]["version"] == 2
     assert ana.patch(f"/api/recipes/{rid}", json={"content": {"goal": "Novo objetivo"}}).get_json()["recipe"]["version"] == 2
     vs = ana.get(f"/api/recipes/{rid}/versions").get_json()["versions"]
     assert [v["version"] for v in vs] == [2, 1]
 
-    # restaurar v1 cria v3 (histórico preservado)
+    # restoring v1 creates v3 (history preserved)
     back = ana.post(f"/api/recipes/{rid}/restore/1").get_json()["recipe"]
     assert back["version"] == 3 and back["content"]["goal"].startswith("Gerar um corte")
     assert len(ana.get(f"/api/recipes/{rid}/versions").get_json()["versions"]) == 3
@@ -88,7 +88,7 @@ def test_isolation_between_users(env):
     ana, bia = _client(app_, "ana@x.com"), _client(app_, "bia@x.com")
     rid = ana.post("/api/recipes", json=BODY).get_json()["recipe"]["id"]
     assert bia.get("/api/recipes").get_json()["recipes"] == []
-    # outro usuário recebe 404 (não 403) em tudo, inclusive o admin
+    # another user gets 404 (not 403) on everything, including the admin
     assert bia.get(f"/api/recipes/{rid}").status_code == 404
     assert bia.patch(f"/api/recipes/{rid}", json={"name": "x"}).status_code == 404
     assert bia.delete(f"/api/recipes/{rid}").status_code == 404
@@ -106,25 +106,25 @@ def test_share_use_and_edit(env):
     r = ana.put(f"/api/recipes/{rid}/shares", json={"shares": [
         {"user_id": _uid(db_mod, "bia@x.com"), "access": "use"},
         {"user_id": _uid(db_mod, "cai@x.com"), "access": "edit"},
-        {"user_id": _uid(db_mod, "ana@x.com"), "access": "edit"},   # o dono é ignorado
-        {"user_id": 9999, "access": "edit"},                         # inexistente é ignorado
+        {"user_id": _uid(db_mod, "ana@x.com"), "access": "edit"},   # the owner is ignored
+        {"user_id": 9999, "access": "edit"},                         # a non-existent one is ignored
     ]})
     assert sorted(s["access"] for s in r.get_json()["shares"]) == ["edit", "use"]
 
     got = bia.get("/api/recipes").get_json()["recipes"]
     assert [x["access"] for x in got] == ["use"] and got[0]["owner_name"] == "Ana"
-    # 'use' lê e copia, mas não edita, não apaga, não compartilha
+    # 'use' reads and copies, but does not edit, delete or share
     assert bia.get(f"/api/recipes/{rid}").status_code == 200
     assert bia.patch(f"/api/recipes/{rid}", json={"name": "x"}).status_code == 403
     assert bia.delete(f"/api/recipes/{rid}").status_code == 403
     assert bia.get(f"/api/recipes/{rid}/shares").status_code == 404
     assert bia.put(f"/api/recipes/{rid}/shares", json={"shares": []}).status_code == 404
-    # 'edit' edita (nova versão), mas não apaga nem compartilha
+    # 'edit' edits (new version), but does not delete or share
     assert cai.patch(f"/api/recipes/{rid}", json={"rules": None, "content": {"goal": "Do Cai"}}).get_json()["recipe"]["version"] == 2
     assert cai.delete(f"/api/recipes/{rid}").status_code == 403
     assert cai.put(f"/api/recipes/{rid}/shares", json={"shares": []}).status_code == 404
 
-    # descompartilhar tira o acesso
+    # unsharing removes access
     ana.put(f"/api/recipes/{rid}/shares", json={"shares": []})
     assert bia.get(f"/api/recipes/{rid}").status_code == 404
 
@@ -137,7 +137,7 @@ def test_duplicate_is_independent(env):
     cp = bia.post(f"/api/recipes/{rid}/duplicate").get_json()["recipe"]
     assert cp["name"] == "Reels 9:16 (cópia)" and cp["version"] == 1 and cp["access"] == "owner"
     assert cp["content"] == ana.get(f"/api/recipes/{rid}").get_json()["recipe"]["content"]
-    # a cópia é da Bia: ela edita sem afetar a original, e a Ana não a vê
+    # the copy is Bia's: Bia edits it without affecting the original, and Ana does not see it
     bia.patch(f"/api/recipes/{cp['id']}", json={"name": "Minha"})
     assert ana.get(f"/api/recipes/{cp['id']}").status_code == 404
     assert ana.get(f"/api/recipes/{rid}").get_json()["recipe"]["name"] == "Reels 9:16"

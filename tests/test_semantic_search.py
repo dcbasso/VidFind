@@ -1,6 +1,6 @@
-"""Busca semântica/híbrida: parâmetros, fallback, federação e helpers do indexer.
+"""Semantic/hybrid search: parameters, fallback, federation and indexer helpers.
 
-Sem serviços externos: o Meilisearch é simulado com monkeypatch em requests.post.
+No external services: Meilisearch is simulated with monkeypatch on requests.post.
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ def test_build_context_expands_short_segments(indexer):
     ctx = indexer.build_context(texts, 2)
     assert "clientes." in ctx and "nosso cliente" in ctx and len(ctx) > len(texts[2])
     long = ["x" * 300, "y" * 300]
-    assert indexer.build_context(long, 0) == long[0]  # já é longo: sem vizinhos
+    assert indexer.build_context(long, 0) == long[0]  # already long: no neighbors
 
 
 @pytest.mark.parametrize("text,expected", [

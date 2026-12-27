@@ -1,4 +1,4 @@
-"""Criação (fase 1): elementos, projetos, isolamento, liberação por perfil e roteiro com modelo simulado."""
+"""Creation (phase 1): elements, projects, isolation, permission per role and script with a simulated model."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def test_editors_blocked_until_admin_allows(env):
     assert ana.patch("/api/create/access", json={"editors_enabled": True}).status_code == 403
     _open(client)
     assert ana.get("/api/create/elements").status_code == 200
-    assert ana.get("/create").headers["Location"].endswith("/?tab=criar")      # abre na tela principal
+    assert ana.get("/create").headers["Location"].endswith("/?tab=criar")      # opens on the main screen
     assert ana.get("/create?embed=1").status_code == 200
 
 
@@ -87,7 +87,7 @@ def test_isolation_and_sharing(env):
     el = _element(ana)
     url = f"/api/create/elements/{el['id']}"
     assert bia.get(url).status_code == 404
-    assert client("root@x.com").get(url).status_code == 404          # nem o admin
+    assert client("root@x.com").get(url).status_code == 404          # not even the admin
     assert bia.post("/api/create/projects", json={"name": "p", "data": {"element_ids": [el["id"]]}}).status_code == 400
     assert ana.put(url + "/shares", json={"shares": [{"user_id": uid("bia@x.com"), "access": "use"}]}).status_code == 200
     assert bia.get(url).get_json()["item"]["access"] == "use"

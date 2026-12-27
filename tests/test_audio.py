@@ -1,4 +1,4 @@
-"""Áudio no acervo: envio, nomes que não se atropelam, job sem cenas e filtro por tipo."""
+"""Audio in the archive: upload, names that do not collide, job without scenes and filter by type."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def test_audio_name_never_matches_a_video_name(tmp_path):
     taken = free_name(tmp_path, "entrevista.wav")
     assert taken.name != "entrevista.wav" and taken.suffix == ".wav" and taken.stem.startswith("entrevista_")
     assert free_name(tmp_path, "outra.wav").name == "outra.wav"
-    assert free_name(tmp_path, "entrevista.mov").name == "entrevista.mov"     # entre vídeos nada muda
+    assert free_name(tmp_path, "entrevista.mov").name == "entrevista.mov"     # between videos nothing changes
     assert is_audio("a/B.FLAC") and not is_audio("a/b.mp4") and not is_audio(None)
 
 

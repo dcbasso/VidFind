@@ -159,7 +159,7 @@
       </table>
     </div>
 
-    <!-- TAB: Modelos de IA (Admin only) -->
+    <!-- TAB: AI models (Admin only) -->
     <div id="pane-ai" class="card hidden">
       <div class="section-title" data-i18n="admin.tab.ai"></div>
       <p class="muted" style="margin-bottom:14px" data-i18n-html="ai.intro"></p>
@@ -192,7 +192,7 @@
       </form>
     </div>
 
-    <!-- TAB: Medições de IA (Admin only) -->
+    <!-- TAB: AI metrics (Admin only) -->
     <div id="pane-metrics" class="card hidden">
       <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
         <div class="section-title" style="margin:0" data-i18n="admin.tab.metrics"></div>
@@ -298,7 +298,7 @@
   <script>
 
     let me = null;
-    // /queue é a Fila (tela própria); /admin são as seções de administração
+    // /queue is the Queue (its own screen); /admin holds the administration sections
     const isQueue = location.pathname === "/queue";
     let activeTab = isQueue ? "queue" : "";
 
@@ -369,8 +369,8 @@
       box.append(table);
     }
     function openHash() {
-      if (location.hash === "#queue") return location.replace("/queue");              // endereço antigo
-      if (location.hash === "#inbox") return location.replace("/upload?src=folder");   // endereço antigo
+      if (location.hash === "#queue") return location.replace("/queue");              // old address
+      if (location.hash === "#inbox") return location.replace("/upload?src=folder");   // old address
       const b = location.hash && document.querySelector(`.tab-btn[data-tab="${CSS.escape(location.hash.slice(1))}"]:not(.hidden)`);
       if (b) b.click();
     }
@@ -580,13 +580,13 @@
       loadUsers();
     }
 
-    // Modelos de IA (Admin)
+    // AI models (Admin)
     const aiJson = (method, url, body) => fetch(url, {
       method, headers: { "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
 
-    // ── Medições e parâmetros de IA ──
+    // ── AI metrics and parameters ──
     const PRM = ["ai_num_ctx", "ai_agent_max_steps", "ai_temperature_ask", "ai_temperature_skill"];
     async function loadParams() {
       const d = await fetch("/api/ai/params").then(r => r.json());
@@ -828,7 +828,7 @@
     document.getElementById("set-interval").addEventListener("input", (e) => {
       document.getElementById("set-interval-val").textContent = e.target.value + "s";
     });
-    // resultado real de uma conversão: onde rodou, quanto levou e o tamanho
+    // actual result of a conversion: where it ran, how long it took and the size
     function convResult(c) {
       const note = c.gpu_error ? t("job.stepGpuFallback") : c.note ? t("job.note." + c.note) : "";
       return " — " + [c.device === "nvidia" ? "GPU" : "CPU", c.seconds ? Math.round(c.seconds) + " s" : "",
@@ -860,7 +860,7 @@
       document.getElementById("set-conc").value = s.max_concurrent_jobs || 1;
     }
 
-    // Quem usa a área Criar e em que formatos o ebook sai; cada caixa grava na hora
+    // Who uses the Create area and which formats the ebook comes out in; each checkbox saves right away
     async function saveCreate(url, body) {
       const r = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       flash(t(r.ok ? "set.saved" : "set.error"), !r.ok);
@@ -880,14 +880,14 @@
       box.onchange = () => saveCreate("/api/create/ebook", { formats: [...box.querySelectorAll("input:checked")].map((x) => x.value) });
     }
 
-    // o manager registra o evento no elemento: um nó novo a cada abertura evita salvar em dobro
+    // the manager registers the event on the element: a new node on each opening avoids saving twice
     function loadUpscaling() {
       const old = document.getElementById("up-box"), box = old.cloneNode(false);
       old.replaceWith(box);
       VFUp.manager(box);
     }
 
-    // Cookies de login do Downloader (a API só devolve os domínios)
+    // Downloader login cookies (the API only returns the domains)
     async function loadCookies(method = "GET", body = null, okMsg = "") {
       const r = await fetch("/api/downloads/cookies", { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
       const c = await r.json().catch(() => ({}));
@@ -932,7 +932,7 @@
     });
 
 
-    // textos estáticos e os montados por script; trocar o idioma refaz os dois
+    // static texts and those built by script; switching language redoes both
     function renderStatic() {
       if (isQueue) {
         document.querySelector(".adm").classList.add("queue-only");

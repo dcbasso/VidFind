@@ -1,4 +1,4 @@
-"""Criação (fase 4): animação a partir do quadro aprovado, montagem com ffmpeg e narração simulada."""
+"""Creation (phase 4): animation from the approved frame, assembly with ffmpeg and simulated narration."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import wave
 
 import pytest
 
-from test_create_images import env, REPO_ROOT  # noqa: F401  (fixture reaproveitada)
+from test_create_images import env, REPO_ROOT  # noqa: F401  (reused fixture)
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="sem ffmpeg")
 
@@ -67,7 +67,7 @@ def test_video_needs_frames_then_assembles(env, monkeypatch, tmp_path):  # noqa:
     assert done["status"] == "done", done["error"]
     seconds = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                                     str(folder / done["file"])], capture_output=True, text=True).stdout)
-    assert 3.4 < seconds < 3.9          # cena 1 esticada pela narração (2,6 s) + cena 2 (1 s)
+    assert 3.4 < seconds < 3.9          # scene 1 stretched by the narration (2.6 s) + scene 2 (1 s)
     part = ana.get(f"/api/create/images/{vid}/file", headers={"Range": "bytes=0-9"})
     assert part.status_code == 206 and len(part.data) == 10
 
@@ -133,7 +133,7 @@ def test_music_and_fade(env, monkeypatch, tmp_path):  # noqa: F811
     assert done["status"] == "done", done["error"]
     log = subprocess.run(["ffmpeg", "-i", str(folder / done["file"]), "-af", "volumedetect", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
-    assert float(log.split("mean_volume:")[1].split()[0]) > -60        # a trilha (curta) repetiu e está audível
+    assert float(log.split("mean_volume:")[1].split()[0]) > -60        # the (short) music track repeated and is audible
     assert ana.delete(url + "/music").get_json()["music"] is None
 
 
@@ -198,6 +198,6 @@ def test_scene_refs_and_trim(tmp_path):
     clip = tmp_path / "c.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:d=2", str(clip)], check=True)
     spec = {"format": "16:9", "narration": False, "subtitles": False}
-    for trim in ([0.5, 1.5], [4.0, 0]):          # trecho normal e início além do fim do clipe
+    for trim in ([0.5, 1.5], [4.0, 0]):          # normal excerpt and start beyond the end of the clip
         seconds = video.segment(0, {"clip": clip, "seconds": 2, "lines": [], "trim": trim}, (320, 180), tmp_path, spec)
         assert abs(video._duration(tmp_path / "seg0.mp4") - seconds) < 0.2

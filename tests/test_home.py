@@ -1,8 +1,8 @@
-"""Tela Início: o que revisar, comentários abertos e o que chegou há pouco."""
+"""Home screen: what to review, open comments and what arrived recently."""
 
 from __future__ import annotations
 
-from test_recipes import _client, env  # noqa: F401  (mesma montagem de app e usuários)
+from test_recipes import _client, env  # noqa: F401  (same app and user setup)
 
 
 def test_home_lists_review_queue_comments_and_recent(env, tmp_path):

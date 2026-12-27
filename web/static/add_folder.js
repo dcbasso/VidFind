@@ -1,5 +1,5 @@
-/* VidFind — Adicionar > Pasta de rede (arquivos copiados por Samba para a pasta de entrada).
-   Depende de i18n.js, collections.js, conversion.js e jobs.js. */
+/* VidFind — Add > Network folder (files copied over Samba to the inbox folder).
+   Depends on i18n.js, collections.js, conversion.js and jobs.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");

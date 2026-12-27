@@ -1,6 +1,6 @@
-/* VidFind — assistente: um único chat, no balão de todas as telas e na aba Perguntar.
-   Depende de i18n.js. A conversa aberta fica no navegador e a resposta é gerada no servidor,
-   por isso ela acompanha a pessoa de uma tela para outra. */
+/* VidFind — assistant: a single chat, in the bubble on every screen and in the Ask tab.
+   Depends on i18n.js. The open conversation is kept in the browser and the answer is generated on the server,
+   so it follows the person from one screen to another. */
 (function () {
   if (new URLSearchParams(location.search).get("embed") === "1") return;
   const t = (k, v) => VFI18N.t(k, v);
@@ -20,7 +20,7 @@
   let root, fab, drawer, live, host = null, pageFolder = null, enabled = false, mounted = false, run = 0, loaded = false;
   const $ = (sel) => root.querySelector(sel);
 
-  // vídeo aberto na tela (página /video): vira o contexto da pergunta, até a pessoa tirar
+  // video open on screen (/video page): becomes the context of the question until the person removes it
   let context = location.pathname === "/video" ? new URLSearchParams(location.search).get("path") || "" : "";
   const fileName = (p) => p.split("/").pop();
 
@@ -30,7 +30,7 @@
     return r.json();
   }
 
-  // ── Texto das respostas ─────────────────────────────────────────────────────
+  // ── Answer text ─────────────────────────────────────────────────────────────
   const videoHref = (s) => `/video?path=${encodeURIComponent(s.video_path)}&t=${Math.floor(s.start || 0)}`;
   function citeHtml(text, sources, strict) {
     const byN = new Map((sources || []).filter((s) => s.n).map((s) => [s.n, s]));
@@ -74,7 +74,7 @@
       + (qs ? `<div>consultas</div>${qs}` : "") + `</details>`;
   }
 
-  // ── "Pensando": uma linha, com palavras do ofício de quem cuida de acervo ───
+  // ── "Thinking": one line, with words from the trade of looking after an archive ───
   function thinking(bubble) {
     const words = t("asst.words").split("|");
     let i = Math.floor(Math.random() * words.length);
@@ -98,7 +98,7 @@
     };
   }
 
-  // ── Mensagens ───────────────────────────────────────────────────────────────
+  // ── Messages ────────────────────────────────────────────────────────────────
   const log = () => $(".vfa-log");
   const toEnd = () => { log().scrollTop = log().scrollHeight; };
   function addMsg(role, html) {
@@ -127,7 +127,7 @@
     live.textContent = t("asst.ready") + (text ? ": " + text.replace(/\[\d+\]/g, "").slice(0, 300) : "");
   }
 
-  // lê o fluxo de eventos de uma resposta; `mine` descarta o que sobrou de outra conversa
+  // reads the event stream of an answer; `mine` discards what is left over from another conversation
   async function consume(response, mine) {
     const bubble = addMsg("assistant", "");
     const wait = thinking(bubble);
@@ -231,7 +231,7 @@
           : { question, model_id: model.id, conversation_id: st.convId, agent: true,
               folder: host && pageFolder ? pageFolder() : "", video_path: context }),
       });
-    } catch (e) { /* tratado abaixo */ }
+    } catch (e) { /* handled below */ }
     if (mine !== run) return;
     if (!r || !r.ok) {
       const data = r ? await r.json().catch(() => ({})) : {};
@@ -243,7 +243,7 @@
     if (mine === run) loadConvs();
   }
 
-  // ── Lista de conversas ──────────────────────────────────────────────────────
+  // ── Conversation list ───────────────────────────────────────────────────────
   const when = (iso) => new Date(iso).toLocaleDateString(VFI18N.locale(), { day: "2-digit", month: "short" });
   async function loadConvs() {
     try { st.convs = (await getJSON("/api/ai/conversations")).conversations || []; } catch (e) { st.convs = []; }
@@ -266,7 +266,7 @@
     if (on) loadConvs();
   }
 
-  // ── Montagem ────────────────────────────────────────────────────────────────
+  // ── Assembly ────────────────────────────────────────────────────────────────
   function renderContext() {
     const el = $(".vfa-context");
     el.hidden = !context || !!st.skillId;
@@ -319,7 +319,7 @@
         </div>
       </div>`;
     const input = $(".vfa-input");
-    input.value = sessionStorage.getItem(STORE) || "";          // rascunho atravessa a troca de tela
+    input.value = sessionStorage.getItem(STORE) || "";          // the draft survives a screen change
     input.addEventListener("input", () => sessionStorage.setItem(STORE, input.value));
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
     $(".vfa-form").addEventListener("submit", (e) => { e.preventDefault(); send(); });
@@ -384,7 +384,7 @@
     document.body.classList.toggle("vfa-has-fab", !fab.hidden);
   }
 
-  // abre (foco no campo) ou minimiza (foco volta ao balão); a conversa continua
+  // opens (focus on the field) or minimizes (focus returns to the bubble); the conversation goes on
   function toggle(open) {
     if (host) return $(".vfa-input").focus();
     st.open = open;
@@ -400,7 +400,7 @@
     } else if (!fab.hidden) fab.focus();
   }
 
-  // ── Aba Perguntar: o mesmo chat, em tela cheia ──────────────────────────────
+  // ── Ask tab: the same chat, full screen ─────────────────────────────────────
   function page(el, options) {
     mount();
     host = el;
@@ -454,12 +454,12 @@
     drawer.setAttribute("aria-label", t("asst.title"));
   }
 
-  // preferência da conta: balão ligado (padrão) ou não; a aba Perguntar funciona de qualquer jeito
+  // account preference: bubble on (default) or not; the Ask tab works either way
   function setEnabled(on) {
     enabled = on;
     document.dispatchEvent(new CustomEvent("vf:assistant", { detail: on }));
     if (!on) { st.open = false; persist(); }
-    else if (st.convId && !host) load();          // para avisar quando a resposta chegar
+    else if (st.convId && !host) load();          // to notify when the answer arrives
     sync();
   }
 
@@ -484,7 +484,7 @@
   document.addEventListener("DOMContentLoaded", async () => {
     mount();
     let prefs = null;
-    try { prefs = (await getJSON("/api/me/prefs")).prefs; } catch (e) { return; }     // sem sessão: nada aparece
+    try { prefs = (await getJSON("/api/me/prefs")).prefs; } catch (e) { return; }     // no session: nothing shows up
     setEnabled(prefs.assistant !== false);
     if (enabled && st.open && !host) load();
   });

@@ -1,4 +1,4 @@
-/* Comentários no instante do vídeo e status de revisão (página do vídeo). */
+/* Comments at a video instant and review status (video page). */
 window.VFComments = (() => {
   const t = (k, v) => VFI18N.t(k, v);
   const el = (id) => document.getElementById(id);
@@ -61,7 +61,7 @@ window.VFComments = (() => {
   async function load() {
     if (!ctx || !ctx.videoPath) return;
     try { data = await api(`/api/video/comments?video_path=${encodeURIComponent(ctx.videoPath)}`); }
-    catch (e) {                                  // fora do catálogo: não dá para comentar
+    catch (e) {                                  // not in the catalog: cannot be commented on
       el("comment-form").hidden = true;
       el("comment-list").innerHTML = `<li class="state-msg"><p>${t(e.message === "404" ? "cm.noCatalog" : "cm.error")}</p></li>`;
       return;
@@ -84,7 +84,7 @@ window.VFComments = (() => {
     el("comment-at").textContent = t("cm.at", { t: ctx.clock(Math.floor(ctx.player.currentTime || 0)) });
   }
 
-  /* vindo de um marcador da linha do tempo: mostra o comentário e vai ao instante */
+  /* coming from a timeline marker: shows the comment and jumps to the instant */
   function open(id) {
     const c = find(id);
     if (!c) return;
@@ -99,7 +99,7 @@ window.VFComments = (() => {
     ctx = options;
     const body = el("comment-body");
     ctx.player.addEventListener("timeupdate", showAt);
-    // ao começar a escrever o vídeo pausa: o comentário fica no instante que a pessoa está vendo
+    // the video pauses when typing starts: the comment stays at the instant the person is watching
     body.addEventListener("input", () => { if (!ctx.player.paused && el("comment-timed").checked) ctx.player.pause(); });
     el("pane-comments").addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.tagName === "TEXTAREA") {

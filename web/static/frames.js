@@ -1,4 +1,4 @@
-/* VidFind — aba Quadros do vídeo: guarda como imagem o quadro onde o player parou. Depende de i18n.js. */
+/* VidFind — video Frames tab: saves as an image the frame where the player stopped. Depends on i18n.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -6,7 +6,7 @@
   const clock = (s) => Math.floor(s / 60) + ":" + (s % 60).toFixed(2).padStart(5, "0");
   let ctx = null, frames = null, busy = false;
 
-  // "1:02.5" ou "62.5"; vazio ou ilegível devolve null
+  // "1:02.5" or "62.5"; empty or unreadable returns null
   function seconds(text) {
     const s = text.trim().replace(",", ".");
     if (!/^(\d+:)*\d+(\.\d+)?$/.test(s)) return null;
@@ -60,7 +60,7 @@
       follow();
       ["pause", "seeked"].forEach((e) => ctx.player.addEventListener(e, follow));
       $("sh-form").addEventListener("submit", (e) => { e.preventDefault(); capture(seconds($("sh-time").value)); });
-      $("sh-now").addEventListener("click", () => {       // o botão sob o player: para e guarda o que está na tela
+      $("sh-now").addEventListener("click", () => {       // the button under the player: stops and saves what is on screen
         ctx.player.pause();
         const time = ctx.player.currentTime || 0;
         $("sh-time").value = clock(time);

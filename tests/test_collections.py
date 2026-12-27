@@ -1,12 +1,12 @@
-"""Coleções: cadastro, pastas antigas, renomear sem mover, permissões e filtro de busca."""
+"""Collections: registry, old folders, rename without moving, permissions and search filter."""
 
 from __future__ import annotations
 
-from test_recipes import _client, env  # noqa: F401  (mesma montagem de app e usuários)
+from test_recipes import _client, env  # noqa: F401  (same app and user setup)
 
 
 def _named(client):
-    """Coleções sem a padrão (pasta '')."""
+    """Collections without the default one (folder '')."""
     return [c for c in client.get("/api/collections").get_json()["collections"] if c["folder"]]
 
 
@@ -29,7 +29,7 @@ def test_videos_create_collections_and_rename_keeps_folder(env, tmp_path):
 
     r = admin.patch(f"/api/collections/{c['id']}", json={"name": "Aulas de 2026", "description": "Turma A"})
     assert r.get_json()["collection"]["folder"] == "Aulas"
-    db.init_db()  # nova partida não recria pelo nome antigo
+    db.init_db()  # a restart does not recreate it under the old name
     assert [x["name"] for x in _named(admin)] == ["Aulas de 2026"]
 
     import shared.collections_registry as col
@@ -59,7 +59,7 @@ def test_default_collection_is_renamed_by_admin_and_never_deleted(env, tmp_path)
     assert (d["name"], d["videos"]) == ("RAW", 1)
     assert ana.patch(f"/api/collections/{d['id']}", json={"name": "x"}).status_code == 403
     assert admin.patch(f"/api/collections/{d['id']}", json={"name": "Originais"}).status_code == 200
-    db.init_db()                                                  # nova partida não volta para RAW
+    db.init_db()                                                  # a restart does not go back to RAW
     import shared.collections_registry as col
     assert col.resolve("originais") == "" and '"RAW"' in col.meili_filter("Originais")
     assert [c["name"] for c in admin.get("/api/collections").get_json()["collections"] if not c["folder"]] == ["Originais"]

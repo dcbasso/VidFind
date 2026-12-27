@@ -1,4 +1,4 @@
-"""Conversor: regras, permissões, fila e conversão com ffmpeg real."""
+"""Converter: rules, permissions, queue and conversion with real ffmpeg."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def test_rules_refuse_what_makes_no_sense(env):
     check = lambda **kw: c.post("/api/convert/check", json={"video_path": video["play_path"], **kw})
     same = _spec(vcodec="orig")
     assert check(spec=same).get_json()["error"] == "nothing_changes"
-    assert check(spec={**same, "cont": "mkv"}).status_code == 200                    # só o contêiner já vale
+    assert check(spec={**same, "cont": "mkv"}).status_code == 200                    # the container alone already counts
     assert check(spec={**same, "cont": "webm"}).get_json()["error"] == "copy_video_not_in_container"
     assert check(spec=_spec(cont="webm")).get_json()["error"] == "vcodec_not_in_container"
     assert check(spec=_spec(cont="webm", vcodec="vp9")).get_json()["error"] == "copy_audio_not_in_container"
@@ -142,7 +142,7 @@ def test_converts_in_order_with_several_tracks(env):
     v, a, fmt = probe(out[0])
     assert v[0]["codec_name"] == "h264" and [s["tags"]["language"] for s in a] == ["eng", "por"]
     assert a[0]["disposition"]["default"] == 1 and a[1]["disposition"]["default"] == 0
-    assert float(fmt["duration"]) < 2.3                      # o áudio de 5 s é cortado no tamanho do vídeo
+    assert float(fmt["duration"]) < 2.3                      # the 5 s audio is cut to the length of the video
     v, a, _ = probe(out[1])
     assert (v[0]["codec_name"], v[0]["width"], v[0]["height"]) == ("vp9", 320, 180)
     assert [s["codec_name"] for s in a] == ["opus", "opus"]
@@ -151,7 +151,7 @@ def test_converts_in_order_with_several_tracks(env):
     v, a, _ = probe(out[3])
     assert v[0]["codec_name"] == "hevc" and not a
 
-    # não vira estado do item nem entra nas versões do player
+    # does not become item state nor enter the player versions
     assert db.get_latest_job_for_video_path(video["play_path"]) is None
     assert db.list_video_files(video["id"]) == []
 
@@ -188,7 +188,7 @@ def test_empty_output_is_a_failure(env, monkeypatch):
     client, db, idx, video, _ = env
     c = client("ana")
     r = _convert(c, video, [{"preset": "web"}])
-    # o ffmpeg "dá certo" mas não grava nada que preste, como com um original que não decodifica
+    # ffmpeg "succeeds" but writes nothing usable, as with an original that does not decode
     monkeypatch.setattr(idx, "_run_ffmpeg", lambda job, step, cmd, *a: Path(cmd[-1]).write_bytes(b"x" * 261))
     job = _run(db, idx, r.get_json()["job_id"])
     assert job["steps"][0]["status"] == "failed"
@@ -257,7 +257,7 @@ def _photo(db, tmp_videos: Path, name="foto.jpg", mode="RGB"):
     if mode == "RGB":
         exif = Image.Exif()
         exif[0x010F] = "Marca"
-        exif[0x0112] = 6                                             # fotografada em pé
+        exif[0x0112] = 6                                             # photographed upright
         exif[0x8825] = {1: "S", 2: (23.0, 33.0, 0.0), 3: "W", 4: (46.0, 38.0, 0.0)}
         kwargs = {"exif": exif.tobytes(),
                   "xmp": b'<x:xmpmeta xmlns:x="adobe:ns:meta/">GPSLatitude="23,33S"</x:xmpmeta>'}
@@ -285,12 +285,12 @@ def test_images_are_converted_at_once(env, tmp_path):
         label = (spec["fmt"], spec["meta"])
         with Image.open(row["output_path"]) as out:
             exif = out.getexif()
-            assert out.size == (320, 640), label                     # rotação aplicada, sem ampliar
+            assert out.size == (320, 640), label                     # rotation applied, without upscaling
             assert exif.get(0x0112) in (None, 1), label
             make, gps = exif.get(0x010F), dict(exif.get_ifd(0x8825))
         assert b"GPSLatitude" not in Path(row["output_path"]).read_bytes(), label
         assert make == (None if spec["meta"] == "none" else "Marca"), label
-        assert bool(gps) == (spec["meta"] == "keep" and spec["fmt"] != "tiff"), label     # TIFF: só o básico
+        assert bool(gps) == (spec["meta"] == "keep" and spec["fmt"] != "tiff"), label     # TIFF: only the basics
     rows = c.get("/api/convert").get_json()["conversions"]
     assert {r["state"] for r in rows} == {"ready"}
     assert c.get(f"/api/convert/{made[0]}/file").mimetype == "image/jpeg"
@@ -305,7 +305,7 @@ def test_image_rules_and_transparency(env, tmp_path):
     c = client("ana")
     check = lambda spec: c.post("/api/convert/check", json={"video_path": logo["play_path"], "spec": spec}).get_json()
     assert check(_image(fmt="png"))["error"] == "nothing_changes"
-    assert check(_image(fmt="png", res="3840"))["error"] == "nothing_changes"           # nunca amplia
+    assert check(_image(fmt="png", res="3840"))["error"] == "nothing_changes"           # never upscales
     assert check(_image(res="custom", w=2))["error"] == "size_invalid"
     assert check(_image(fmt="bmp"))["error"] == "fmt_invalid"
     assert not check(_image(fmt="tiff"))["playable"]
@@ -334,14 +334,14 @@ def _subs(path):
 
 
 def _transcribe(tmp_path, *langs):
-    for folder in (tmp_path / "RAW", tmp_path / "srt" / "RAW"):     # web e worker; em produção é o mesmo /srt
+    for folder in (tmp_path / "RAW", tmp_path / "srt" / "RAW"):     # web and worker; in production it is the same /srt
         folder.mkdir(parents=True, exist_ok=True)
         for lang in langs:
             (folder / f"filme{lang}.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nOLA MUNDO\n", encoding="utf-8")
 
 
 def _changed_pixels(a, b):
-    """Pixels bem diferentes na parte de baixo do quadro em 1 s (onde a legenda é gravada)."""
+    """Very different pixels at the bottom of the frame at 1 s (where the subtitle is burned in)."""
     frame = lambda path: subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(path), "-frames:v", "1", "-vf",
                                          "crop=iw:ih/4:0:ih*3/4", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
                                         capture_output=True, check=True).stdout
@@ -357,8 +357,8 @@ def test_subtitle_rules(env, tmp_path):
     _transcribe(tmp_path, "", ".en")
     src = c.get("/api/convert/source", query_string={"video_path": video["play_path"]}).get_json()["source"]
     assert src["transcripts"] == [{"key": "main", "lang": "pt-BR"}, {"key": "en", "lang": "en"}]
-    assert str(tmp_path) not in json.dumps(src)                         # caminhos do servidor não saem
-    assert check(subs="embed", vcodec="orig")["spec"]["sub_src"] == "all"     # só embutir não é "nada muda"
+    assert str(tmp_path) not in json.dumps(src)                         # server paths do not leak
+    assert check(subs="embed", vcodec="orig")["spec"]["sub_src"] == "all"     # embedding alone is not "nothing changes"
     assert check(subs="burn")["spec"]["sub_src"] == "auto"
     assert check(subs="burn", vcodec="orig")["error"] == "burn_needs_encoding"
     assert check(subs="embed", sub_src="t:es")["error"] == "no_subtitles"
@@ -388,9 +388,9 @@ def test_subtitles_embedded_burned_and_from_the_original(env, tmp_path):
     assert _subs(out[1]) == [("subrip", "eng")]
     assert _subs(out[2]) == [("webvtt", "por"), ("webvtt", "eng")]
     assert _subs(out[3]) == [] and _subs(out[4]) == []
-    assert _changed_pixels(out[3], out[4]) > 300                       # o texto está mesmo na imagem
+    assert _changed_pixels(out[3], out[4]) > 300                       # the text really is in the picture
 
-    # legendas que já vêm no original: manter, gravar, e tirar passa a ser uma mudança
+    # subtitles already in the original: keep, burn in, and removing becomes a change
     mkv = tmp_path / "videos" / "RAW" / "legendado.mkv"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video["play_path"], "-i", str(tmp_path / "RAW" / "filme.srt"),
                     "-map", "0", "-map", "1", "-c", "copy", "-c:s", "srt", "-metadata:s:s:0", "language=spa", str(mkv)],
@@ -414,7 +414,7 @@ def test_batch_plan_skips_what_does_not_fit_and_groups_results(env, tmp_path):
     other = tmp_path / "videos" / "RAW" / "outro.mp4"
     shutil.copy(video["play_path"], other)
     second = db.upsert_video(raw_path=str(other), play_path=str(other), folder="RAW", name="outro", duration=2.0)
-    _transcribe(tmp_path, "")                                           # só "filme" tem legenda
+    _transcribe(tmp_path, "")                                           # only "filme" has subtitles
     paths = [video["play_path"], second["play_path"]]
     plan = c.post("/api/convert/plan", json={"video_paths": paths, "items": [{"preset": "web"}, {"spec": _spec(subs="burn")}]}).get_json()
     assert [i["fits"] for i in plan["items"]] == [2, 1] and plan["items"][1]["errors"] == {"no_subtitles": 1}
@@ -427,7 +427,7 @@ def test_batch_plan_skips_what_does_not_fit_and_groups_results(env, tmp_path):
     assert send(paths[0], batch="../..").get_json()["error"] == "batch_invalid"
     for path in paths:
         assert send(path, batch="lote0001abc").status_code == 201
-    assert send(paths[0]).status_code == 201                             # fora do lote
+    assert send(paths[0]).status_code == 201                             # outside the batch
     rows = c.get("/api/convert", query_string={"batch": "lote0001abc"}).get_json()["conversions"]
     assert sorted(r["video_name"] for r in rows) == ["filme", "outro"] and {r["batch"] for r in rows} == {"lote0001abc"}
     assert client("bia").get("/api/convert", query_string={"batch": "lote0001abc"}).get_json()["conversions"] == []
@@ -436,7 +436,7 @@ def test_batch_plan_skips_what_does_not_fit_and_groups_results(env, tmp_path):
 def test_timing_classifies_constant_and_variable():
     from shared import tech
     assert tech.classify_timing([i / 25 for i in range(100)])["mode"] == "cfr"
-    jitter = tech.classify_timing([round(i / 29.97, 3) for i in range(300)])      # MKV em milissegundos
+    jitter = tech.classify_timing([round(i / 29.97, 3) for i in range(300)])      # MKV in milliseconds
     assert jitter["mode"] == "cfr" and 29.9 < jitter["fps_max"] < 30.1
     gap = tech.classify_timing([i / 25 for i in range(100) if i != 40])
     assert gap == {"mode": "vfr", "fps_min": 12.5, "fps_max": 25.0, "irregular": 1}
@@ -447,7 +447,7 @@ def test_frame_rate_is_kept_or_fixed_and_shown(env, tmp_path):
     client, db, idx, video, audio = env
     from shared import tech
     path = Path(video["raw_path"])
-    odd = path.with_name("variavel.mp4")            # sem um quadro no meio: taxa variável de verdade
+    odd = path.with_name("variavel.mp4")            # without a frame in the middle: truly variable rate
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vf", "select='not(eq(n,20))'", "-fps_mode",
                     "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy", str(odd)], check=True)
     other = db.upsert_video(raw_path=str(odd), play_path=str(odd), folder="RAW", name="variavel", duration=2.0)
@@ -467,8 +467,8 @@ def test_frame_rate_is_kept_or_fixed_and_shown(env, tmp_path):
         return row["info"]
 
     assert made(video, _spec())["fps_mode"] == "cfr"
-    assert made(other, _spec())["fps_mode"] == "vfr"             # variável continua variável…
-    fixed = made(other, _spec(fps="cfr"))                        # …a não ser que se peça
+    assert made(other, _spec())["fps_mode"] == "vfr"             # variable stays variable…
+    fixed = made(other, _spec(fps="cfr"))                        # …unless requested
     assert fixed["fps_mode"] == "cfr" and fixed["width"] == 640
 
 
@@ -479,7 +479,7 @@ def test_old_sheets_are_measured_again(env):
     conn = db.get_db()
     conn.execute("UPDATE video_tech SET fps_mode = NULL")
     conn.close()
-    assert tech.scan() == 1                                      # só o vídeo; o áudio não tem quadros
+    assert tech.scan() == 1                                      # video only; audio has no frames
     assert tech.get(video["id"])["video"]["fps_mode"] == "cfr" and tech.scan() == 0
 
 
@@ -490,7 +490,7 @@ def test_extracted_audio_is_grouped_by_content(env):
     tech.scan()
     r = _convert(c, video, [{"preset": "a_mp3"}, {"preset": "a_flac"}])
     _run(db, idx, r.get_json()["job_id"])
-    r = _convert(c, audio, [{"preset": "a_mp3"}])             # de um áudio não é "tirado de vídeo"
+    r = _convert(c, audio, [{"preset": "a_mp3"}])             # from an audio item it is not "taken from video"
     _run(db, idx, r.get_json()["job_id"])
     get = lambda **q: client("bia").get("/api/convert/extracted", query_string=q).get_json()["items"]
     [group] = get()
@@ -510,7 +510,7 @@ def test_sort_preference_is_saved_per_menu(env):
     assert c.patch("/api/me/prefs", json={"sort_videos": "drop table"}).status_code == 400
 
 
-# ── itens tirados de vídeos: áudio e quadro ─────────────────────────────────
+# ── items taken from videos: audio and frame ────────────────────────────────
 
 def test_extracted_audio_becomes_an_item_of_the_archive(env, tmp_path, monkeypatch):
     client, db, idx, video, audio = env
@@ -520,16 +520,16 @@ def test_extracted_audio_becomes_an_item_of_the_archive(env, tmp_path, monkeypat
     c = client("ana")
     r = _convert(c, video, [{"preset": "a_mp3"}, {"spec": _audio(fmt="flac")}, {"spec": _audio(fmt="mp3", start=0.5, end=1.5)}])
     assert _run(db, idx, r.get_json()["job_id"])["status"] == "completed"
-    assert derived.sync(str(tmp_path / "videos")) == 0          # o worker já criou: um por trecho, não por formato
+    assert derived.sync(str(tmp_path / "videos")) == 0          # the worker already created it: one per excerpt, not per format
     items = c.get("/api/library", query_string={"kind": "audio"}).get_json()["items"]
     made = {i["video_name"]: i for i in items if i.get("source")}
     assert sorted(made) == ["filme - audio 1", "filme - audio 1 0m00s-0m01s"]
     whole = made["filme - audio 1"]
     assert sorted(whole["formats"]) == ["flac", "mp3"] and whole["source"]["video_name"] == "filme"
-    assert whole["job_status"] is None and whole["status"] == "ready"      # sem transcrição própria
+    assert whole["job_status"] is None and whole["status"] == "ready"      # no transcription of its own
 
     path = whole["video_path"]
-    assert path.endswith(".mp3") and Path(path).is_file()     # o primeiro formato que ficou pronto
+    assert path.endswith(".mp3") and Path(path).is_file()     # the first format that was ready
     page = c.get("/api/audio/item", query_string={"video_path": path}).get_json()
     assert page["source"]["video_path"] == video["play_path"] and page["extracted"]["track"] == 1
     assert sorted(f["fmt"] for f in page["files"]) == ["flac", "mp3"]
@@ -537,20 +537,20 @@ def test_extracted_audio_becomes_an_item_of_the_archive(env, tmp_path, monkeypat
     group = c.get("/api/convert/extracted", query_string={"video_path": video["play_path"]}).get_json()["items"]
     assert path in [g["item_path"] for g in group]
 
-    # a fala é a do vídeo, contada do início do trecho
+    # the speech is the video's, counted from the start of the excerpt
     monkeypatch.setattr(web_app, "_fetch_segments", lambda p, lang=None: [
         {"start": 0.0, "end": 0.4, "text": "antes"}, {"start": 1.0, "end": 1.4, "text": "dentro"}] if p == video["play_path"] else [])
     part = made["filme - audio 1 0m00s-0m01s"]["video_path"]
     got = c.get("/api/transcript", query_string={"video_path": part}).get_json()
     assert got["from_source"] and [(s["text"], s["start"]) for s in got["segments"]] == [("dentro", 0.5)]
 
-    # apagar o item leva os outros formatos, e ele não volta
+    # deleting the item takes the other formats with it, and it does not come back
     item = db.get_video_by_path(path)
     video_delete.delete(item, str(tmp_path / "videos"), str(tmp_path / "srt"), lambda paths: None)
     assert not Path(path).exists() and derived.sync(str(tmp_path / "videos")) == 0
     assert [g["start"] for g in c.get("/api/convert/extracted").get_json()["items"]] == [0.5]
 
-    # apagar o vídeo de origem não leva o item
+    # deleting the source video does not take the item
     video_delete.delete(db.get_video_by_id(video["id"]), str(tmp_path / "videos"), str(tmp_path / "srt"), lambda paths: None)
     assert Path(part).is_file() and c.get("/api/audio/item", query_string={"video_path": part}).get_json()["source"] is None
 
@@ -579,7 +579,7 @@ def test_frame_is_captured_as_an_image_of_the_archive(env, tmp_path):
     assert grab(audio["play_path"], time=0).get_json()["error"] == "kind_invalid"
     assert not list((tmp_path / "videos" / "RAW").glob(".frame-*"))
 
-    # pixel não quadrado (DVD): a imagem sai como o vídeo aparece
+    # non-square pixel (DVD): the image comes out as the video looks
     dvd = tmp_path / "videos" / "RAW" / "dvd.mpg"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=720x576:r=25:d=1", "-vf",
                     "setsar=16/15", "-c:v", "mpeg2video", str(dvd)], check=True)
@@ -599,10 +599,10 @@ def test_web_copy_is_made_when_the_browser_cannot_open_the_original(env, tmp_pat
     item = db.upsert_video(raw_path=str(dvd), play_path=str(dvd), folder="RAW", name="dvd", duration=1.0, created_by=owner)
     rows = lambda: c.get("/api/convert", query_string={"video_path": str(dvd)}).get_json()["conversions"]
 
-    assert webcopy.sweep(min_age=0) == 1                    # só o DVD: o MP4 H.264 já abre no navegador
+    assert webcopy.sweep(min_age=0) == 1                    # only the DVD: the H.264 MP4 already opens in the browser
     [copy] = rows()
     assert copy["preset"] == "webcopy" and copy["playable"] and copy["spec"]["res"] == "orig"
-    assert webcopy.sweep(min_age=0) == 0                    # não enfileira duas vezes
+    assert webcopy.sweep(min_age=0) == 0                    # does not queue twice
     assert c.post("/api/video/web-copy", json={"video_path": str(dvd)}).status_code == 200
 
     _run(db, idx, copy["job_id"])
@@ -610,11 +610,11 @@ def test_web_copy_is_made_when_the_browser_cannot_open_the_original(env, tmp_pat
     assert copy["state"] == "ready"
     out = c.get(f"/api/convert/{copy['id']}/file")
     assert out.status_code == 200 and out.mimetype == "video/mp4"
-    assert db.get_video_by_id(item["id"])["play_path"] == str(dvd)      # o original continua sendo o item
+    assert db.get_video_by_id(item["id"])["play_path"] == str(dvd)      # the original is still the item
 
     assert c.delete(f"/api/convert/{copy['id']}").status_code == 200
-    assert webcopy.sweep(min_age=0) == 0                    # o que a pessoa apagou não volta sozinho
-    assert c.post("/api/video/web-copy", json={"video_path": str(dvd)}).status_code == 201   # só se ela pedir
+    assert webcopy.sweep(min_age=0) == 0                    # what the person deleted does not come back by itself
+    assert c.post("/api/video/web-copy", json={"video_path": str(dvd)}).status_code == 201   # only if the person asks
     assert c.post("/api/video/web-copy", json={"video_path": "nada"}).status_code == 404
 
 

@@ -72,7 +72,7 @@
     .tag-chip button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 5px; }
     .tag-input { background: var(--surface); border: 1px solid var(--border2); border-radius: 999px; color: inherit; font-size: 0.72rem; padding: 3px 10px; width: 130px; }
 
-    /* ── Apagar vídeo ─────────────────────────────────────────────────────── */
+    /* ── Delete video ─────────────────────────────────────────────────────── */
     #del-dialog { max-width: min(520px, 92vw); background: var(--surface); color: inherit; border: 1px solid var(--border2); border-radius: 4px; padding: 20px 24px; margin: auto; }
     #del-dialog::backdrop { background: color-mix(in srgb, black 60%, transparent); }
     #del-dialog h2 { font-size: 0.95rem; margin-bottom: 10px; overflow-wrap: anywhere; }
@@ -377,7 +377,7 @@
   // ── Player setup ──────────────────────────────────────────────────────────
   const player = document.getElementById("video-player");
   const vp     = encodeURIComponent(videoPath);
-  // áudio usa a mesma página, sem o que depende de imagem (cenas, cortes, legenda por cima)
+  // audio uses the same page, without what depends on a picture (scenes, cuts, overlaid subtitles)
   const isAudio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(videoPath);
   if (isAudio) {
     document.body.classList.add("vp-audio");
@@ -385,7 +385,7 @@
     VFI18N.applyStatic(document.querySelector("footer"));
   }
 
-  // o que toca no player: original, versão, conversão ou a cópia para web (static/watch.js)
+  // what plays in the player: original, version, conversion or the web copy (static/watch.js)
   VFWatch.init({ videoPath, player, variants: () => { resolutionVariants = null; return fetchResolutionVariants(); },
                  switched() { showCaptions(); renderFileRows(); } });
 
@@ -412,8 +412,8 @@
   }
   const versionName = (v) => [v.label, v.device && (v.device === "nvidia" ? "GPU" : "CPU"), v.seconds && Math.round(v.seconds) + " s"].filter(Boolean).join(" · ");
   const downloadHref = (path) => `/api/video?path=${encodeURIComponent(path)}&download=1`;
-  // ── Aba Arquivos: versões, texto e áudio para levar ──────────────────────
-  const versionInfo = new Map();   // caminho → {codec, width, height}
+  // ── Files tab: versions, text and audio to take away ─────────────────────
+  const versionInfo = new Map();   // path → {codec, width, height}
   let variants = [];
   function versionLabel(v) {
     if (!v.label) return t(isAudio ? "lib.kind.audio" : "video.dlVideo");
@@ -447,12 +447,12 @@
       + row("vf.txt", speech.length, `/api/transcript/txt?video_path=${vp}${langParam()}`, "vf.noSpeech")
       + (isAudio ? "" : row("vf.scenes", sceneList.length, `/api/scenes/txt?video_path=${vp}${langParam()}`, "vf.noScenes"));
   }
-  // arquivos gerados no Conversor a partir deste original (de qualquer pessoa)
+  // files generated in the Converter from this original (by anyone)
   async function loadConversions() {
     const group = document.getElementById("vf-conv-group"), link = document.getElementById("vf-convert");
     link.href = `/convert?path=${vp}`;
     let rows = [];
-    try { rows = (await fetch(`/api/convert?video_path=${vp}`).then(r => r.json())).conversions || []; } catch (e) { /* sem a lista */ }
+    try { rows = (await fetch(`/api/convert?video_path=${vp}`).then(r => r.json())).conversions || []; } catch (e) { /* without the list */ }
     convRows = rows.filter(r => r.state === "ready");
     group.classList.toggle("hidden", !convRows.length);
     renderConversions();
@@ -470,7 +470,7 @@
     loadConversions();
     renderTextFiles();
     VFAudio.exportPanel();
-    resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
+    resolutionVariants = null;   // a conversion may have finished with the page open
     try { variants = await fetchResolutionVariants(); } catch (e) { variants = []; }
     if (!variants.length) variants = [{ path: videoPath }];
     renderVersions();
@@ -479,7 +479,7 @@
         const data = await fetch(`/api/metadata?video_path=${encodeURIComponent(v.path)}`).then(r => r.json());
         const stream = data.video || data.audio;
         if (stream) versionInfo.set(v.path, stream);
-      } catch (e) { /* fica só o nome e o tamanho */ }
+      } catch (e) { /* only the name and size remain */ }
     }));
     renderVersions();
   }
@@ -488,7 +488,7 @@
     if (!button) return;
     VFWatch.use(button.dataset.watch);
     renderFileRows();
-    document.getElementById("pane-files").focus();   // o botão usado deixou de existir
+    document.getElementById("pane-files").focus();   // the button used no longer exists
   }));
   document.getElementById("files-open").addEventListener("click", () => {
     const tab = document.getElementById("tab-files");
@@ -550,7 +550,7 @@
     e.currentTarget.textContent = t(e.currentTarget.dataset.i18n);
   });
 
-  // ── Falas, cenas e linha do tempo ─────────────────────────────────────────
+  // ── Speech, scenes and timeline ──────────────────────────────────────────
   let speech = [], sceneList = [], tech = null, fromSource = false;
   const paneMsg = (pane, key) => { pane.innerHTML = `<div class="state-msg"><p>${t(key)}</p></div>`; };
   const voiceOf = (seg, textKey) => {
@@ -566,10 +566,10 @@
     try {
       const data = await fetch(`/api/transcript?video_path=${vp}${langParam()}`).then(r => r.json());
       speech = data.segments || [];
-      fromSource = !!data.from_source;          // áudio extraído: as falas são as do vídeo
+      fromSource = !!data.from_source;          // extracted audio: the speech is the video's
       if (!speech.length) paneMsg(pane, data.no_audio ? "video.noAudio" : "video.noSubtitle");
       else {
-        pane.innerHTML = rowsHtml(speech, "text");      // os nomes entram quando VFAudio carregar
+        pane.innerHTML = rowsHtml(speech, "text");      // the names are filled in when VFAudio loads
         const hit = startSec > 0 && [...pane.querySelectorAll(".sub-row")].find(r => Math.abs(r.dataset.start - startSec) < 0.5);
         if (hit) { hit.setAttribute("aria-current", "true"); setTimeout(() => hit.scrollIntoView({ block: "center" }), 120); }
       }
@@ -599,7 +599,7 @@
     player.play().catch(() => {});
   }));
 
-  // legenda no player (WebVTT do mesmo idioma escolhido no painel)
+  // subtitles in the player (WebVTT of the same language chosen in the panel)
   let captionsOn = localStorage.getItem("vf-captions") === "1";
   const ccButton = document.getElementById("cc-toggle");
   function showCaptions() {
@@ -635,14 +635,14 @@
     tl.setAttribute("aria-valuemax", String(Math.round(d)));
     const spans = (list) => !d ? "" : list.map(s => `<i style="left:${Math.min(100, s.start / d * 100)}%;width:${Math.max(0.3, (Math.min(d, s.end) - s.start) / d * 100)}%"></i>`).join("");
     document.getElementById("tl-speech").innerHTML = spans(speech);
-    // cada cena vale até a próxima começar
+    // each scene lasts until the next one starts
     document.getElementById("tl-scenes").innerHTML = spans(sceneList.map((s, i) => ({ start: s.start, end: sceneList[i + 1] ? sceneList[i + 1].start : d })));
     document.getElementById("tl-cuts").innerHTML = spans(cutSpans());
     document.getElementById("tl-comments").innerHTML = !d ? "" : VFComments.marks().map(c => `<i data-comment="${c.id}" style="left:${Math.min(99, c.time / d * 100)}%"></i>`).join("");
     drawWave(d);
     syncPosition();
   }
-  // ── Forma de onda e qualidade do áudio ───────────────────────────────────
+  // ── Audio waveform and quality ───────────────────────────────────────────
   let quality = null;
   function drawWave(d) {
     const tr = quality && quality.tracks && quality.tracks[0], peaks = (tr && tr.peaks) || [];
@@ -659,7 +659,7 @@
       quality = r.ok ? await r.json() : null;
     } catch (e) { quality = null; }
     drawTimeline();
-    // redesenhar sem mudança apagaria o que a pessoa está preenchendo
+    // redrawing without a change would erase what the person is filling in
     if (JSON.stringify(quality) !== before && !document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
     if (quality && quality.status === "pending") setTimeout(loadQuality, 8000);
   }
@@ -691,7 +691,7 @@
     [["pane-subtitles", at(speech)], ["pane-scenes", at(sceneList)]].forEach(([id, i]) => {
       const pane = document.getElementById(id), rows = pane.querySelectorAll(".sub-row");
       rows.forEach((r, n) => n === i ? r.setAttribute("aria-current", "true") : r.removeAttribute("aria-current"));
-      // rola só o painel (nunca a página) e não puxa a lista de quem está lendo com o mouse ou o teclado
+      // scrolls only the panel (never the page) and does not pull the list from someone reading with the mouse or keyboard
       const row = rows[i];
       if (row && !player.paused && !pane.matches(":hover, :focus-within") && pane.scrollHeight > pane.clientHeight) {
         pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 3;
@@ -715,7 +715,7 @@
     else if (e.key === " " || e.key === "Enter") { e.preventDefault(); player.paused ? player.play().catch(() => {}) : player.pause(); }
   });
 
-  // ── Detalhes (ficha técnica) ─────────────────────────────────────────────
+  // ── Details (technical data) ─────────────────────────────────────────────
   function fmtDuration(s) {
     if (!s && s !== 0) return "—";
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
@@ -778,7 +778,7 @@
   async function loadDetails() {
     const pane = document.getElementById("pane-details");
     let variants = [];
-    try { variants = await fetchResolutionVariants(); } catch (e) { /* sem versões */ }
+    try { variants = await fetchResolutionVariants(); } catch (e) { /* no versions */ }
     const list = variants.length ? variants : [{ label: t("video.dlVideo"), path: videoPath }];
     pane.innerHTML = isAudio ? `<div id="ap-about"></div>` + qualityHtml() + `<div class="meta-group" id="fields-box"></div><div id="meta-box"></div>`
       : `<div class="meta-group" id="fields-box"></div>`
@@ -818,17 +818,17 @@
   }
 
   VFAudio.init({ box: document.getElementById("au-box"), exportBox: document.getElementById("au-export"), videoPath, isAudio, getTech: () => tech, now: () => player.currentTime || 0,
-    voicesChanged() {                  // os nomes entram nas falas já listadas
+    voicesChanged() {                  // the names are filled into the speech already listed
       if (speech.length) { document.getElementById("pane-subtitles").innerHTML = rowsHtml(speech, "text"); activeRows = ""; syncPosition(); }
     } });
 
-  // ── Coleção e miniatura ─────────────────────────────────────────────────
+  // ── Collection and thumbnail ────────────────────────────────────────────
   function initOrganize(folder) {
     const el = (id) => document.getElementById(id);
     const say = (key) => { el("organize-msg").textContent = key ? t(key) : ""; };
     const url = "/api/video/thumbnail", q = `?video_path=${encodeURIComponent(videoPath)}`;
     const refresh = () => {
-      if (isAudio) return;                // áudio não tem miniatura
+      if (isAudio) return;                // audio has no thumbnail
       const src = `${url}${q}&v=${Date.now()}`;
       el("detail-thumb").src = src;
       document.getElementById("video-player").poster = src;
@@ -897,7 +897,7 @@
       if (all.length > 1) {
         const sel = document.getElementById("content-lang-select");
         sel.innerHTML = all.map(l => `<option value="${escHtml(l)}">${escHtml(l)}</option>`).join("");
-        // abre no idioma original do vídeo; sem essa informação, no da interface
+        // opens in the original language of the video; without that information, in the interface language
         const video = await videoList.then(list => list.find(x => x.video_path === videoPath)).catch(() => null);
         const like = (code) => code && all.find(l => l === code || l.split("-")[0] === code.split("-")[0]);
         selectedContentLang = like(video && video.primary_lang) || like(document.documentElement.lang) || all[0];
@@ -905,7 +905,7 @@
         document.getElementById("content-lang-wrap").classList.remove("hidden");
         refreshDownloadLinks();
       }
-    } catch (e) { /* um idioma só */ }
+    } catch (e) { /* a single language */ }
     activeRows = "";
     loadSubtitles();
     loadScenes();
@@ -965,13 +965,13 @@
     const ss = (s < 10 ? "0" : "") + (Number.isInteger(s) ? s : s.toFixed(1));
     return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
   }
-  // aceita "75", "1:15", "1:15.5" ou "1:02:03"; devolve NaN se não for um tempo
+  // accepts "75", "1:15", "1:15.5" or "1:02:03"; returns NaN if it is not a time
   function cutSeconds(text) {
     const parts = String(text).trim().replace(",", ".").split(":");
     if (parts.length > 3 || parts.some(p => !/^\d+(\.\d+)?$/.test(p))) return NaN;
     return parts.reduce((acc, p) => acc * 60 + Number(p), 0);
   }
-  // aviso de "entrou na fila", com o número do job clicável
+  // "queued" notice, with the job number clickable
   function queuedMsg(el, made) {
     const id = made && made.edit && made.edit.job_id;
     VFJobs.message(el, t("cut.queued") + (id ? ` Job #${id}` : ""));
@@ -1009,11 +1009,11 @@
   async function cutApi(url, method, body) {
     const r = await fetch(url, { method: method || "GET", headers: { "Content-Type": "application/json" },
                                  body: body ? JSON.stringify(body) : undefined });
-    let data = {}; try { data = await r.json(); } catch (e) { /* sem corpo */ }
+    let data = {}; try { data = await r.json(); } catch (e) { /* no body */ }
     if (!r.ok) throw Object.assign(new Error(data.error || String(r.status)), { reason: data.reason });
     return data;
   }
-  let cutOutput = null;       // codec, qualidade e áudio escolhidos; null = padrão
+  let cutOutput = null;       // chosen codec, quality and audio; null = default
   function showOutput() {
     cutEl("cut-output-sum").textContent = cutOutput ? VFConv.describe(cutOutput) : t("conv.dlg.default");
     cutEl("cut-output-reset").hidden = !cutOutput;
@@ -1057,7 +1057,7 @@
     btn.disabled = false;
   });
 
-  // sem início e fim: o plano só tem a ampliação (e o formato/legenda marcados)
+  // without start and end: the plan only has the upscaling (and the checked format/subtitles)
   cutEl("up-whole").addEventListener("click", async () => {
     const msg = cutEl("cut-msg"), btn = cutEl("up-whole");
     btn.disabled = true;
@@ -1072,7 +1072,7 @@
     btn.disabled = false;
   });
 
-  // ── Apagar vídeo (admin ou quem enviou) ────────────────────────────────
+  // ── Delete video (admin or uploader) ───────────────────────────────────
   const delUrl = `/api/video/delete-preview?video_path=${vp}`;
   function renderDeletePreview(p) {
     const size = p.bytes >= 1048576 ? `${(p.bytes / 1048576).toFixed(1)} MB` : `${Math.ceil(p.bytes / 1024)} KB`;
@@ -1086,7 +1086,7 @@
     cutEl("del-ack-wrap").hidden = p.busy;
   }
   async function initDelete() {
-    try { await cutApi(delUrl); } catch (e) { return; }   // sem permissão ou vídeo fora do catálogo
+    try { await cutApi(delUrl); } catch (e) { return; }   // no permission or video not in the catalog
     cutEl("btn-delete").hidden = false;
   }
   cutEl("btn-delete").addEventListener("click", async () => {
@@ -1113,10 +1113,10 @@
   });
   initDelete();
 
-  // ── Sugestões de cortes por IA ─────────────────────────────────────────
+  // ── AI cut suggestions ─────────────────────────────────────────────────
   fetch("/api/ai/models").then(r => r.json()).then(d => {
     const models = d.models || [];
-    if (!models.length) return;                      // sem modelo liberado, o bloco nem aparece
+    if (!models.length) return;                      // with no model allowed, the block does not even appear
     const sel = cutEl("suggest-model");
     sel.innerHTML = models.map(m => `<option value="${m.id}">${escHtml(m.label || m.model)}</option>`).join("");
     sel.hidden = models.length < 2;
@@ -1153,7 +1153,7 @@
   }
   async function loadTagOptions() {
     try { cutEl("tag-options").innerHTML = (await cutApi("/api/tags")).tags.map(tg => `<option value="${escHtml(tg.name)}"></option>`).join(""); }
-    catch (e) { /* sugestões são opcionais */ }
+    catch (e) { /* suggestions are optional */ }
   }
   cutEl("tag-input").addEventListener("change", async (e) => {
     const name = e.target.value.trim();
@@ -1170,7 +1170,7 @@
     try { renderTags((await cutApi(`/api/video/tags?video_path=${vp}&tag_id=${btn.dataset.tag}`, "DELETE")).tags); }
     catch (err) { alert(t("tags.error")); }
   });
-  cutApi(`/api/video/tags?video_path=${vp}`).then(d => { renderTags(d.tags); loadTagOptions(); }).catch(() => {});   // fora do catálogo: sem tags
+  cutApi(`/api/video/tags?video_path=${vp}`).then(d => { renderTags(d.tags); loadTagOptions(); }).catch(() => {});   // not in the catalog: no tags
 
   let lineage = null;
   const videoLink = (v) => `<a href="/video?path=${encodeURIComponent(v.video_path)}">${escHtml(v.name)}</a>`;
@@ -1182,7 +1182,7 @@
   }
   async function loadLineage() {
     try { lineage = await cutApi(`/api/video/lineage?video_path=${vp}`); } catch (e) { return; }
-    // vídeo recém-criado ainda não está no índice de busca: o nome vem do catálogo
+    // a just-created video is not in the search index yet: the name comes from the catalog
     const title = cutEl("detail-name");
     if (lineage.name && title.textContent === t("video.loading")) title.textContent = lineage.name;
     renderLineage();
@@ -1212,9 +1212,9 @@
     drawTimeline();
     const box = cutEl("cut-list");
     if (!cuts.length) { box.innerHTML = `<div class="state-msg"><p>${t("cut.empty")}</p></div>`; return; }
-    // um prompt aberto continua aberto quando a lista é redesenhada
+    // an open prompt stays open when the list is redrawn
     const open = new Map([...box.querySelectorAll(".cut-prompt")].map(p => [p.closest(".cut-item").dataset.id, p]));
-    // tempos já ajustados nas sugestões também sobrevivem ao redesenho
+    // times already adjusted in the suggestions also survive the redraw
     const typed = new Map([...box.querySelectorAll("[data-sug]")].map(i => [i.id, i.value]));
     box.innerHTML = cuts.map(c => {
       const st = c.status === "proposed" ? "proposed" : (c.job_status || "queued");
@@ -1248,7 +1248,7 @@
     open.forEach((pre, id) => box.querySelector(`.cut-item[data-id="${id}"]`)?.appendChild(pre));
   }
 
-  // carrega os parâmetros de um corte no formulário; o original não muda
+  // loads the parameters of a cut into the form; the original does not change
   function reuseCut(c) {
     const op = (name) => c.plan.ops.find(o => o.op === name);
     const segs = op("cut")?.segments || [];
@@ -1328,7 +1328,7 @@
   if (params.get("tab") === "comments") showTab(document.getElementById("tab-comments"));
   VFComments.init({
     videoPath, player, seek, clock: cutClock, redrawn: drawTimeline,
-    cutFrom(c) {                       // abre os Cortes já preenchidos a partir do comentário
+    cutFrom(c) {                       // opens Cuts already filled in from the comment
       const end = duration() ? Math.min(duration(), c.time + 30) : c.time + 30;
       showTab(document.getElementById("tab-cuts"));
       cutEl("cut-start").value = cutClock(c.time);

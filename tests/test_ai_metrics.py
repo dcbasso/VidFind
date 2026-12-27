@@ -1,4 +1,4 @@
-"""Medição de tempo e tokens/s das chamadas ao modelo."""
+"""Measurement of time and tokens/s of the model calls."""
 import time
 from types import SimpleNamespace as NS
 
@@ -54,7 +54,7 @@ def test_wrap_sums_calls_and_finish_is_idempotent(tmp_path):
     chat([], None); chat([], None)
     r = m.finish(); m.finish()
     assert r["calls"] == 2 and r["completion_tokens"] == 40 and r["prompt_tokens"] == 20
-    assert r["tokens_per_sec"] is None            # sem streaming não dá para separar a leitura do prompt
+    assert r["tokens_per_sec"] is None            # without streaming the prompt reading cannot be separated
     assert len(db.list_ai_metrics(db_path=p)) == 1
 
 

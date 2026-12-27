@@ -1,6 +1,6 @@
-/* VidFind — base comum das telas: tema, menu lateral e barra superior.
-   Carregado como primeiro elemento do <body>: o menu já existe quando o script da página roda.
-   data-page="login" aplica só o tema; dentro de um quadro (?embed=1) também. Depende de i18n.js. */
+/* VidFind — common base of the screens: theme, side menu and top bar.
+   Loaded as the first element of <body>: the menu already exists when the page script runs.
+   data-page="login" applies only the theme; inside a frame (?embed=1) too. Depends on i18n.js. */
 (function () {
   const THEMES = ["auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"];
   const OLD = { nocturne: "grafite", onedark: "grafite", ocean: "lago", palenight: "ameixa" };
@@ -10,10 +10,10 @@
   const t = (k, v) => VFI18N.t(k, v);
   const known = (id) => (THEMES.includes(id) ? id : OLD[id] || null);
   const saved = known(localStorage.getItem("vf-theme"));
-  // lido antes de qualquer página gravar o idioma padrão do config.json
+  // read before any page saves the default language from config.json
   const hadLang = VFI18N.hasSaved();
   let fromAccount = false;
-  // "auto" é a escolha; em data-theme vai sempre um tema de verdade (claro ou grafite, como o sistema)
+  // "auto" is the choice; data-theme always gets a real theme (claro or grafite, like the system)
   const light = matchMedia("(prefers-color-scheme: light)");
   const resolve = (id) => (id === "auto" ? (light.matches ? "claro" : "grafite") : id);
   let choice = "grafite";
@@ -35,7 +35,7 @@
   window.VFTheme = { list: THEMES, set: setTheme };
   light.addEventListener("change", () => { if (choice === "auto") setTheme("auto"); });
 
-  // config.json: nome, logo próprio, tema e idioma padrão (a escolha da pessoa vale mais)
+  // config.json: name, own logo, default theme and language (the person's choice takes precedence)
   function config(apply) {
     fetch("/api/config").then((r) => r.json()).then((cfg) => {
       if (!saved && !fromAccount && cfg.theme) setTheme(cfg.theme);
@@ -43,9 +43,9 @@
       apply(cfg);
     }).catch(() => {});
   }
-  // Configurações rápidas: engrenagem que abre um painel (não é um "menu": tem controles de escolha)
+  // Quick settings: a gear that opens a panel (not a "menu": it has choice controls)
   const GEAR = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>';
-  // a amostra usa o próprio data-theme: as cores vêm do theme.css, nada repetido aqui
+  // the sample uses its own data-theme: the colors come from theme.css, nothing repeated here
   const swatch = (id) => `<span class="vf-sw" aria-hidden="true">${(id === "auto" ? ["claro", "grafite"] : [id])
     .map((th) => `<span data-theme="${th}"><i></i></span>`).join("")}</span>`;
   const option = (name, value, html, attrs) =>
@@ -100,7 +100,7 @@
       touched[key] = true;
       if (signedIn) savePref({ [key]: value }).catch(() => {});
     });
-    // o balão do assistente avisa quando liga ou desliga (também pelo Perfil)
+    // the assistant bubble notifies when it is turned on or off (also from Profile)
     document.addEventListener("vf:assistant", (e) => {
       const input = box.querySelector("#vf-quick-assistant");
       if (!input) return;
@@ -112,7 +112,7 @@
 
   if (embed) return;
   if (page === "login") {
-    // sem conta ainda: só o idioma (o tema da conta vale depois de entrar)
+    // no account yet: only the language (the account theme applies after signing in)
     document.addEventListener("DOMContentLoaded", () => {
       const slot = document.getElementById("vf-quick-slot");
       slot.append(quickSettings(false));
@@ -195,7 +195,7 @@
     if (e.key === "Escape" && document.body.classList.contains("vf-open")) { showMenu(false); menu.focus(); }
   });
 
-  // tema e idioma ficam na conta (valem em qualquer aparelho); o localStorage é só a cópia deste navegador
+  // theme and language are stored in the account (valid on any device); localStorage is only this browser's copy
   setTheme(choice);
   top.querySelector("#user-pill").before(quickSettings(true));
   top.querySelector("#logout-btn").addEventListener("click", async () => {
@@ -203,14 +203,14 @@
     location.href = "/login";
   });
 
-  // "/" leva à busca (na tela principal quem cuida é a própria página, por causa do Acervo)
+  // "/" goes to search (on the main screen the page itself handles it, because of the Library)
   if (page !== "index") document.addEventListener("keydown", (e) => {
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.target.closest("input, textarea, select, dialog, [contenteditable]")) return;
     e.preventDefault();
     top.querySelector("#vf-q").focus();
   });
 
-  // "Admin" só para quem administra; Fila e Área criativa conforme o que o admin liberou
+  // "Admin" only for administrators; Queue and Creative area according to what the admin allowed
   const item = (href) => side.querySelector(`a[href="${href}"]`);
   item("/admin").hidden = true;
   function applyAccess() {
@@ -218,7 +218,7 @@
     item("/admin").hidden = me.role !== "admin";
     item("/queue").hidden = !me.access.queue;
     if (me.access.create) return;
-    // Receitas mora dentro de Criar: sem a Área criativa, sobe para o menu principal
+    // Recipes lives inside Create: without the Creative area, it moves up to the main menu
     const sub = side.querySelector("#nav-sub-create");
     const recipes = sub.querySelector('[data-tab="receitas"]');
     if (recipes) { recipes.classList.remove("nav-sub-item"); sub.before(recipes); }
@@ -239,7 +239,7 @@
   fetch("/api/me/prefs").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d) return;
     const { theme, lang } = d.prefs;
-    const upload = {};      // conta ainda sem escolha: leva a que já estava neste navegador
+    const upload = {};      // account without a choice yet: takes the one that was already in this browser
     if (!touched.theme) {
       if (theme) { fromAccount = true; setTheme(theme, true); }
       else if (saved) upload.theme = saved;
@@ -262,7 +262,7 @@
   fetch("/api/auth/me").then((r) => r.json()).then((d) => { me = d.user || null; render(); applyAccess(); }).catch(() => {});
   config((cfg) => {
     const logo = side.querySelector("#vf-logo");
-    // nome diferente do padrão ou logo próprio em config.json substituem o logo em texto
+    // a non-default name or own logo in config.json replace the text logo
     if (cfg.title && cfg.title !== "VidFind") { logo.textContent = cfg.title; document.title = cfg.title; }
     if (cfg.logo_url) {
       const img = new Image();

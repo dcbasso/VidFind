@@ -1,15 +1,15 @@
-// VidFind — imagens da aba Criar. Usa os globais de create.html (open, api, run, msg, t, esc, canEdit).
-// Só redesenha os blocos de imagem: o que está sendo digitado na ficha ou no roteiro não se perde.
+// VidFind — images in the Create tab. Uses the globals of create.html (open, api, run, msg, t, esc, canEdit).
+// Only redraws the image blocks: what is being typed in the card or script is not lost.
 (function () {
   "use strict";
   const POLL_MS = 3000;
   const RATIOS = ["1:1", "16:9", "9:16", "4:5", "3:2", "2:3"], SIZES = ["small", "medium", "large"];
-  let draft = {};      // o que foi digitado no formulário do projeto de imagens sobrevive ao redesenho
+  let draft = {};      // what was typed in the image project form survives the redraw
   let upscaleFor = null, useFor = null, upscalers = { engines: [], factors: [2] };
   let engines = [], images = [], videoOptions = { voices: {}, narration: false }, music = null, indexing = false, timer = null, signature = "", itemId = null;
 
-  // Imagem ampliada num diálogo modal. Dentro da tela principal o quadro tem a altura do conteúdo,
-  // então o diálogo é criado na página de fora para ficar no centro do que está visível.
+  // Image enlarged in a modal dialog. Inside the main screen the frame is as tall as its content,
+  // so the dialog is created in the outer page to be centered in what is visible.
   const VIEWER_CSS = `#vf-viewer { margin: auto; padding: 8px; max-width: 94vw; max-height: 94vh; overflow: hidden;
       background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-divider); border-radius: 8px; }
     #vf-viewer::backdrop { background: color-mix(in srgb, black 75%, transparent); }
@@ -32,16 +32,16 @@
     dialog.id = "vf-viewer";
     dialog.setAttribute("aria-label", alt);
     dialog.innerHTML = `<button type="button" autofocus>${esc(t("common.close"))}</button><img src="${esc(src)}" alt="${esc(alt)}">`;
-    // fecha no botão, no Esc e no clique fora da imagem
+    // closes on the button, Esc and a click outside the image
     dialog.addEventListener("click", (e) => { if (e.target.tagName !== "IMG") dialog.close(); });
-    // os atalhos da tela principal não agem com a imagem aberta
+    // the main screen shortcuts do not act while the image is open
     dialog.addEventListener("keydown", (e) => e.stopPropagation());
     dialog.addEventListener("close", () => dialog.remove());
     doc.body.appendChild(dialog);
     dialog.showModal();
   }
 
-  // Ctrl/Cmd/Shift + clique continua abrindo o arquivo em outra aba
+  // Ctrl/Cmd/Shift + click still opens the file in another tab
   document.addEventListener("click", (e) => {
     const link = e.target.closest && e.target.closest("a.zoom");
     if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -97,7 +97,7 @@
     return t(key) === key ? t("cr.img.failed") + " " + img.error : t(key);
   }
 
-  // de que vídeo do acervo veio; o link abre o original no instante
+  // which archive video it came from; the link opens the original at the instant
   function origin(s) {
     const span = s.start === null || s.start === undefined ? ""
       : ` · ${Number(s.start).toFixed(1)}s${s.end ? "–" + Number(s.end).toFixed(1) + "s" : ""}`;
@@ -107,7 +107,7 @@
     return `<div class="muted">${esc(t("cr.pick.source"))}: ${name}${esc(span)}</div>`;
   }
 
-  // início, término, total e tokens de cada geração (envio de arquivo não é processo)
+  // start, end, total and tokens of each generation (a file upload is not a process)
   function timing(img) {
     if (img.engine === "upload") return "";
     const text = `<div class="muted">${esc(VFJobs.timing(img, img.status === "running"))}</div>`;
@@ -143,7 +143,7 @@
         </div></figcaption></figure>`;
   }
 
-  // ── Projeto de imagens ─────────────────────────────────────────────────────
+  // ── Image project ──────────────────────────────────────────────────────────
   const option = (value, label, current, off) =>
     `<option value="${esc(value)}" ${value === current ? "selected" : ""} ${off ? "disabled" : ""}>${esc(label)}</option>`;
 
@@ -214,7 +214,7 @@
       <div class="shots">${images.map(galleryCard).join("") || `<p class="muted">${esc(t("cr.empty"))}</p>`}</div>`;
   }
 
-  // o que falta para gerar neste servidor, na língua da tela
+  // what is missing to generate on this server, in the language of the screen
   function unavailable() {
     if (engine()) return "";
     const state = engines.some((e) => e.state === "missing_models") ? "missing_models" : "not_installed";
@@ -235,7 +235,7 @@
   function elementHtml() {
     const options = images.filter((i) => i.target === "candidate");
     const main = options.find((i) => i.approved);
-    // a folha vale para a referência aprovada agora; as de uma referência antiga somem daqui
+    // the sheet is valid for the currently approved reference; those of an old reference disappear from here
     const sheet = images.filter((i) => i.target === "sheet" && main && i.refs[0] === main.id);
     return `<div class="section-title">${esc(t("cr.img.title"))}</div>
       <p class="muted">${esc(t("cr.img.help"))}</p>${controls(true)}${archiveButtons(["frame"])}
@@ -246,7 +246,7 @@
         : `<p class="muted">${esc(t("cr.img.needApproval"))}</p>`}`;
   }
 
-  // animação: só nas cenas (não na capa nem nos capítulos) e a partir do quadro aprovado
+  // animation: only on scenes (not on the cover or chapters) and from the approved frame
   function clipHtml(sid, frames) {
     if (!sid.startsWith("s")) return "";
     const clips = images.filter((i) => i.target === "clip" && i.scene_id === sid);
@@ -254,7 +254,7 @@
     let button = "";
     const ready = frames.filter((i) => i.status === "done");
     if (canEdit()) {
-      // o bloco nunca fica vazio: ou o botão, ou o que falta para ele aparecer
+      // the block is never empty: either the button or what is missing for it to appear
       if (!motor || motor.state !== "ready") button = `<p class="muted">${esc(t("cr.video.noAnimation"))}</p>`;
       else if (ready.some((i) => i.approved) || ready.length === 1)
         button = `<div class="actions"><button class="btn btn-sm btn-primary" data-act="clip">${esc(t("cr.video.animate"))}</button><span class="muted">${esc(t("cr.video.animateHelp"))}</span></div>`;
@@ -315,12 +315,12 @@
     signature = next;
     boxes.forEach((box) => {
       const kind = box.dataset.images;
-      // as escolhas de voz e legenda sobrevivem ao redesenho
+      // the voice and subtitle choices survive the redraw
       const keep = [...box.querySelectorAll("#v-narration, #v-voice, #v-subtitles, #v-transition, #a-voice, #a-format")].map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]);
       const html = kind === "gallery" ? galleryHtml() : kind === "element" ? elementHtml() : kind === "video" ? videoHtml() : kind === "audiobook" ? audiobookHtml(box.dataset.enabled === "1") : sceneHtml(kind);
       if (html === box.vfHtml && box.innerHTML) return;
       box.vfHtml = html;
-      // o player que já existe volta para o lugar: aprovar ou dar sequência não recarrega o vídeo
+      // the existing player goes back into place: approving or continuing does not reload the video
       const players = [...box.querySelectorAll("video, audio")];
       box.innerHTML = html;
       box.querySelectorAll("video, audio").forEach((el) => {
@@ -370,7 +370,7 @@
       const id = Number(button.closest(".shot")?.dataset.id);
       const img = images.find((i) => i.id === id);
       if (act === "generate") {
-        // o quadro parte do que está salvo: grava a ficha ou o roteiro antes
+        // the frame is based on what is saved: saves the card or script first
         if (dirty) await save();
         const count = box.querySelector(".img-count");
         if (gallery) {
@@ -411,14 +411,14 @@
         const known = elements.find((e) => e.id === element.id);
         if (known) known.reference = true;
         else elements.push({ id: element.id, name: element.name, kind: body.kind, access: "owner", reference: true });
-        collect(); render();    // o elemento já pode ser marcado neste projeto
+        collect(); render();    // the element can already be marked in this project
         useFor = null;
         draw();
         return msg(t("cr.use.done", { name: element.name }));
       }
       if (act === "clip") {
         if (dirty) await save();
-        // com um quadro só, animar já o aprova
+        // with a single frame, animating already approves it
         const frames = images.filter((i) => i.target === "scene" && i.scene_id === sid && i.status === "done");
         if (!frames.some((i) => i.approved)) await api(`/api/create/images/${frames[0].id}/approve`, "POST", { approved: true });
         return post({ target: "clip", scene_id: sid });
@@ -453,7 +453,7 @@
         await refresh();
         const next = document.querySelector(`.scene[data-id="${made.scene_id}"]`);
         if (next) {
-          // sem aviso no topo (puxaria a tela para lá): o campo já pergunta o que acontece
+          // no notice at the top (it would pull the screen there): the field already asks what happens
           next.querySelector('[data-s="action"]').focus({ preventScroll: true });
           next.scrollIntoView({ behavior: "smooth", block: "start" });
         }

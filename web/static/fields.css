@@ -1,4 +1,4 @@
-/* VidFind — campos personalizados (ficha do vídeo, Admin e achados na Busca). */
+/* VidFind — custom fields (video card, Admin and matches in Search). */
 .fld-form { display: flex; flex-direction: column; gap: 10px; }
 .fld-row { display: flex; flex-direction: column; gap: 4px; }
 .fld-row label { font-size: 12px; font-weight: 600; }
@@ -13,6 +13,6 @@
 #field-hits li { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; }
 #field-hits a { font-weight: 600; text-decoration: underline; display: inline-block; min-height: 24px; overflow-wrap: anywhere; }
 #field-hits span { font-size: 12px; color: var(--color-neutral-400); overflow-wrap: anywhere; }
-.fld-new [hidden], .lib-field[hidden] { display: none; }   /* .field e .lib-field são flex e venceriam o atributo */
-/* com achado nos campos, "nada encontrado" (falas e cenas) seria contraditório */
+.fld-new [hidden], .lib-field[hidden] { display: none; }   /* .field and .lib-field are flex and would override the attribute */
+/* with matches in the fields, "nothing found" (speech and scenes) would be contradictory */
 #field-hits:not([hidden]) + #content .no-results { display: none; }

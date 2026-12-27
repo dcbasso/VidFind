@@ -1,9 +1,9 @@
-/* VidFind — Coleções: nomes para as pastas do acervo, lista de escolha e cadastro.
-   Depende de i18n.js. A pasta é o valor enviado à API; o nome é só o que aparece. */
+/* VidFind — Collections: names for the archive folders, selection list and registry.
+   Depends on i18n.js. The folder is the value sent to the API; the name is only what is shown. */
 (function () {
   const PREFIX = /^(raw|4k|1080p|720p|converted)$/i;
   let list = [];
-  let hidden = [];   // config.hidden_folder_segments: some do rótulo enquanto a coleção não for renomeada
+  let hidden = [];   // config.hidden_folder_segments: removed from the label while the collection has not been renamed
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -22,7 +22,7 @@
   function label(folder) {
     const k = key(folder);
     const c = list.find((x) => x.folder === k);
-    if (!k) return c ? c.name : t("coll.none");      // coleção padrão, renomeável
+    if (!k) return c ? c.name : t("coll.none");      // default collection, can be renamed
     if (c && c.name !== c.folder) return c.name;
     return k.split("/").filter((p) => !hidden.includes(p.toLowerCase())).join("/") || k;
   }
@@ -37,7 +37,7 @@
     return d;
   }
 
-  /* Preenche um <select>. opts: value, empty (chave do texto da opção vazia), extra (pasta ainda sem cadastro). */
+  /* Fills a <select>. opts: value, empty (text key of the empty option), extra (folder not yet registered). */
   function fill(select, opts = {}) {
     let value = opts.value ?? select.value;
     if (value === "__new__") value = "";
@@ -63,7 +63,7 @@
     };
   }
 
-  /* Cadastro (aba do Admin). flash(msg, erro) mostra o resultado. */
+  /* Registry (Admin tab). flash(msg, error) shows the result. */
   async function manager(el, flash) {
     await load();
     el.innerHTML = `
