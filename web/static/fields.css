@@ -1,0 +1,18 @@
+/* VidFind — campos personalizados (ficha do vídeo, Admin e achados na Busca). */
+.fld-form { display: flex; flex-direction: column; gap: 10px; }
+.fld-row { display: flex; flex-direction: column; gap: 4px; }
+.fld-row label { font-size: 12px; font-weight: 600; }
+.fld-row small { color: var(--color-neutral-400); font-size: 12px; }
+.fld-suggest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.fld-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.fld-new textarea { font: inherit; resize: vertical; }
+#field-hits { background: var(--color-surface); border-radius: var(--radius-md); padding: 14px 16px; }
+#field-hits[hidden] { display: none; }
+#field-hits h2 { font-size: 14px; margin: 0 0 8px; }
+#field-hits ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#field-hits li { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; }
+#field-hits a { font-weight: 600; text-decoration: underline; display: inline-block; min-height: 24px; overflow-wrap: anywhere; }
+#field-hits span { font-size: 12px; color: var(--color-neutral-400); overflow-wrap: anywhere; }
+.fld-new [hidden], .lib-field[hidden] { display: none; }   /* .field e .lib-field são flex e venceriam o atributo */
+/* com achado nos campos, "nada encontrado" (falas e cenas) seria contraditório */
+#field-hits:not([hidden]) + #content .no-results { display: none; }

@@ -115,7 +115,7 @@ http://localhost:8080
 |---|---|
 | **Subtitles** | Spoken words — indexed from Whisper transcription |
 | **Scenes** | Visual content — indexed from LLaVA frame descriptions |
-| **Videos** | Lists all indexed videos |
+| **Videos** | The library: every video with its technical data and filters |
 
 ---
 
@@ -125,7 +125,7 @@ http://localhost:8080
 |---|---|
 | Search by speech | "Subtitles" tab — type any word |
 | Search by scene | "Scenes" tab — describe what you see |
-| Filter by collection | Left sidebar |
+| Filter by collection | "Collection" selector |
 | Watch exact moment | "▶ Watch" button on result |
 | View full transcript | "≡ Subtitles" button on result |
 | Download subtitle (.srt) | "↓ SRT" button |
@@ -136,6 +136,52 @@ http://localhost:8080
 
 ---
 
+## New in the redesigned interface
+
+Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
+
+Upgrading from an earlier version: `docker compose build web indexer && docker compose up -d web indexer`.
+The database only gains tables and columns. After the upgrade the worker creates a web copy of every video the
+browser cannot open, which uses CPU and disk space.
+
+| Feature | What it does |
+|---|---|
+| Technical data | Container, video, **every** audio track and embedded subtitles of each file, read automatically (`GET /api/video/tech`) |
+| New layout | Side menu and top bar on every screen; themes Core, Data Hub, Lineage, Staging, Baseline (neutral gray), Validation (high contrast), Legacy and Dictionary, plus Automatic (follows the system); works on phones |
+| Library | Menus **All**, **Videos**, **Audio** and **Images** (each shows only the filters that apply): filter by collection, tag, resolution (4K, Full HD, HD, vertical), number of audio tracks, status, codec and language, e.g. *which videos have 2 audio tracks* |
+| Grid and technical table | Silent preview on hover; sortable table with resolution, codec, fps, bit rate, audio and size |
+| Shareable filters | The page address keeps the filter (`/?tab=videos&resolution=fhd&audio=2`, `?tab=audios`, `?tab=imagens`, `?tab=todos`) |
+| Library API | `GET /api/library`: filtering, sorting and pages on the server |
+| Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
+| Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
+| **Convert** | A menu of its own for **video, audio and images**: pick an item, choose ready-made or **custom** profiles, order them, then preview and download. Video: container, codecs, resolution, fps, quality or bitrate, several audio tracks, subtitles (embedded or burned in, with style). **Batch**: convert up to 50 items at once, also from the archive lists. Audio (also extracted from a video): format, trim, fade, loudness. Image: format, size, quality and metadata, including removing the GPS location. The original never changes. Audio taken from a video becomes an item of the archive, listed in the Audio menu and on the video |
+| **Audio page** | Same layout as the video page: large waveform and player on the left; transcript, details (source video, file facts, quality), files and comments on the right |
+| **Web copy** | Files the browser cannot open (MPEG-2, H.265, MKV, AC-3 sound…) get an H.264 MP4 automatically; the original is untouched |
+| **Choose what to watch** | A selector under the player switches between the original, its versions and conversions |
+| **Image page** | Same layout: large view on the left, details and files on the right, organise under Manage |
+| **Frame capture** | Pause a video and save that frame as PNG or JPG; it shows up in the Images menu, linked to the video and the moment |
+| **Frame rate** | Each video is marked **constant** or **variable** frame rate (with the range), filterable in the archive; the converter keeps it or fixes it |
+| Video page | Player with **captions**, timeline of speech, scenes and cuts (keyboard operable), transcript that follows playback, and a side panel with full technical data. A **Files** tab lists every version (4K, Full HD, HD…) to watch or download, plus subtitles, transcript, scene descriptions and audio export. Collection, thumbnail, tags and delete are under **Manage** |
+| Comments | Notes tied to a moment of the video, shown on the timeline, with replies, resolve and *Cut from here* |
+| Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |
+| Home | Videos to review, open comments and recently added videos on the first screen |
+| One search | A search box on every screen for speech and scenes, with results grouped by video and each moment playable |
+| Add files | Upload one or many videos, audio files and images at once, with options per type, progress, retry and cancel for each file; links and the network folder on the same screen (`/upload`) |
+| Administration | For administrators, grouped as Library, AI and System |
+| Queue | Its own menu; the admin chooses whether editors see the whole queue (on by default) or only their own submissions |
+| Creative area per user | Allowed or blocked for each editor in **Admin > Users** |
+| Images | Upload JPG, PNG, WebP or GIF: thumbnail, dimensions, camera data (date, camera, exposure, GPS), collection, tags, custom fields and rights, in their own **Images** menu |
+| Audio files | Upload WAV, FLAC, MP3, M4A, AAC, OGG or Opus: technical data, transcription, search, player and a *Type* filter |
+| Audio quality | Loudness (LUFS), true peak, silences, clipping, dead channel, inverted phase and waveform for every audio track, with a filter in the Library |
+| Audio tracks | Download any track as WAV, FLAC, MP3, M4A or Opus, save it as a new item, or add/replace a track in a video without touching the original |
+| Metadata and rights | Embedded ID3/BWF/iXML, role and language per track, author, ISRC, licence and expiry, with filters for expired licences |
+| Audio editing | Trim, fade in/out and loudness normalisation (-23/-16/-14 LUFS), as a download or a new item |
+| Who is speaking | Separates voices on the CPU and labels the transcript with the names you give |
+| Quick settings | Gear icon with theme, language and the assistant bubble |
+| Custom fields | The admin defines fields per collection (client, project, date…); they are searchable, filterable in the Library and known to the assistant. AI can suggest values, and a person checks them before saving |
+| Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |
+
+---
 ## Updating the web interface
 
 If `web/` code was changed, rebuild only the web container:

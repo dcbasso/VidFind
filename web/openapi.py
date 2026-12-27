@@ -84,6 +84,39 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Lista de vídeos com status do job mais recente"}},
                 }
             },
+            "/api/audio/item": {"get": {"summary": "Página de um áudio: origem e arquivos em cada formato (video_path)", "responses": {"200": {"description": "Dados do áudio"}}}},
+            "/api/video/frame": {"post": {"summary": "Guarda o quadro de um instante como imagem do acervo {video_path, time, format: png|jpg}", "responses": {"201": {"description": "Imagem criada"}}}},
+            "/api/video/web-copy": {"post": {"summary": "Pede a cópia para web (MP4 H.264) de um vídeo que o navegador não abre {video_path}", "responses": {"201": {"description": "id e job_id"}, "200": {"description": "Já existia"}}}},
+            "/api/video/frames": {"get": {"summary": "Quadros já capturados de um vídeo (video_path)", "responses": {"200": {"description": "Quadros"}}}},
+            "/api/image/info": {
+                "get": {
+                    "summary": "Ficha de uma imagem: dimensões, formato, dados da câmera e direitos (video_path)",
+                    "responses": {"200": {"description": "Dados da imagem"}},
+                }
+            },
+            "/api/library": {
+                "get": {
+                    "summary": "Acervo com ficha técnica: filtra, ordena e pagina no servidor",
+                    "parameters": [
+                        {"name": "q", "in": "query", "schema": {"type": "string"}, "description": "Parte do nome"},
+                        {"name": "folder", "in": "query", "schema": {"type": "string"}, "description": "Pasta da coleção; . = sem coleção"},
+                        {"name": "tag", "in": "query", "schema": {"type": "string"}, "description": "Nome da tag"},
+                        {"name": "resolution", "in": "query", "schema": {"type": "string"}, "description": "4k | fhd | hd | sd | vertical"},
+                        {"name": "audio", "in": "query", "schema": {"type": "string"}, "description": "Faixas de áudio: 0, 1 ou 2 (2 ou mais)"},
+                        {"name": "fpsmode", "in": "query", "schema": {"type": "string"}, "description": "Taxa de quadros: cfr (constante) | vfr (variável)"},
+                        {"name": "vcodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de vídeo (h264, hevc…)"},
+                        {"name": "acodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de áudio"},
+                        {"name": "alang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de faixa de áudio; und = não informado"},
+                        {"name": "slang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de legenda embutida"},
+                        {"name": "lang", "in": "query", "schema": {"type": "string"}, "description": "Idioma do conteúdo (legendas e cenas)"},
+                        {"name": "status", "in": "query", "schema": {"type": "string"}, "description": "ready | processing | failed"},
+                        {"name": "sort", "in": "query", "schema": {"type": "string"}, "description": "name | created | duration | size | resolution; com - inverte"},
+                        {"name": "page", "in": "query", "schema": {"type": "string"}, "description": "Página (1…)"},
+                        {"name": "per_page", "in": "query", "schema": {"type": "string"}, "description": "Até 200; padrão 48"},
+                    ],
+                    "responses": {"200": {"description": "{items, total, page, pages, per_page, facets, without_tech}"}},
+                }
+            },
             "/api/transcript": {
                 "get": {
                     "summary": "Retorna todos os segmentos de legenda de um vídeo",
@@ -111,6 +144,15 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
                     ],
                     "responses": {"200": {"description": "Resolução, codec, duração, fps, áudio"}},
+                }
+            },
+            "/api/video/tech": {
+                "get": {
+                    "summary": "Ficha técnica gravada: contêiner, vídeo, todas as faixas de áudio e legendas embutidas",
+                    "parameters": [
+                        {"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}},
+                    ],
+                    "responses": {"200": {"description": "status ok | pending | error"}, "404": {"description": "Vídeo fora do catálogo"}},
                 }
             },
             "/api/jobs": {
@@ -342,6 +384,38 @@ def build_openapi_spec(server_url: str = "") -> dict:
                            "responses": {"200": {"description": "Apagado"}, "409": {"description": "Job em execução"},
                                          "503": {"description": "Busca fora do ar; nada foi apagado"}}},
             },
+            "/api/home": {"get": {"summary": "Tela Início: vídeos para revisar, comentários abertos e adicionados há pouco",
+                                  "responses": {"200": {"description": "to_review, comments, recent e totais"}}}},
+            "/api/video/comments": {
+                "get": {"summary": "Comentários (com respostas), abertos e status de revisão de um vídeo",
+                        "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}],
+                        "responses": {"200": {"description": "comments, open, review"}}},
+                "post": {"summary": "Comentar: {video_path, body, time? (segundos), parent_id? (resposta)}",
+                         "responses": {"201": {"description": "Lista atualizada"}, "400": {"description": "Texto ou instante inválido"}}},
+            },
+            "/api/video/comments/{id}": {
+                "patch": {"summary": "Resolver ou reabrir: {resolved}", "responses": {"200": {"description": "Lista atualizada"}}},
+                "delete": {"summary": "Apagar comentário e respostas (autor ou admin)", "responses": {"200": {"description": "Lista atualizada"}, "403": {"description": "Não é o autor"}}},
+            },
+            "/api/video/review": {"put": {"summary": "Status de revisão: {video_path, status: review|changes|approved|''}",
+                                          "responses": {"200": {"description": "Lista atualizada"}}}},
+            "/api/fields": {
+                "get": {"summary": "Campos personalizados definidos", "responses": {"200": {"description": "Lista"}}},
+                "post": {"summary": "Criar campo (admin): {name, type: text|number|date|choice|boolean, options?, collection_id?}",
+                         "responses": {"201": {"description": "Criado"}, "409": {"description": "Nome repetido ou limite"}}},
+            },
+            "/api/fields/{id}": {
+                "patch": {"summary": "Renomear ou mudar opções (admin): {name?, options?}", "responses": {"200": {"description": "Campo"}}},
+                "delete": {"summary": "Apagar o campo e os valores (admin)", "responses": {"200": {"description": "Apagado"}}},
+            },
+            "/api/fields/search": {"get": {"summary": "Vídeos com o texto (q, mín. 2 letras; folder?) em algum campo", "responses": {"200": {"description": "Lista"}}}},
+            "/api/video/fields": {
+                "get": {"summary": "Campos do vídeo, com valores (video_path)", "responses": {"200": {"description": "Lista"}}},
+                "put": {"summary": "Gravar valores: {video_path, values: {id: valor}, from_ai?: [id]}; vazio apaga",
+                        "responses": {"200": {"description": "Lista"}, "400": {"description": "Valor não cabe no tipo"}}},
+            },
+            "/api/video/fields/suggest": {"post": {"summary": "IA sugere valores a partir da transcrição e das cenas; não grava: {video_path, model_id?}",
+                                                   "responses": {"200": {"description": "Sugestões"}, "422": {"description": "Sem conteúdo ou resposta ilegível"}}}},
             "/api/tags": {"get": {"summary": "Tags do acervo, com contagem", "responses": {"200": {"description": "Lista"}}}},
             "/api/tags/{id}": {"delete": {"summary": "Apagar uma tag de todos os vídeos (admin)", "responses": {"200": {"description": "Apagada"}}}},
             "/api/video/tags": {
@@ -352,6 +426,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
             },
             "/api/edits/suggest": {"post": {"summary": "IA propõe vários cortes (status proposed): {video_path, instruction, count?, max_seconds?, model_id?}",
                                              "responses": {"201": {"description": "Candidatos"}, "422": {"description": "Sem transcrição ou sem trecho válido"}}}},
+            "/api/convert/source": {"get": {"summary": "Conversor (vídeo, áudio ou imagem): o original (video_path), saídas possíveis, perfis prontos e, no vídeo, o que cada contêiner aceita", "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}], "responses": {"200": {"description": "Dados para montar o pedido"}}}},
+            "/api/convert/check": {"post": {"summary": "Valida um ajuste {video_path, preset | spec, tracks?} sem criar nada", "responses": {"200": {"description": "spec, tamanho estimado e avisos"}, "400": {"description": "Código do motivo"}}}},
+            "/api/convert": {"get": {"summary": "Conversões: do item (video_path) ou as da pessoa", "responses": {"200": {"description": "Lista com estado e progresso"}}}, "post": {"summary": "Converte {video_path, items:[{preset} | {spec, tracks?, name?}]}, na ordem; spec.kind = video|audio|image; no vídeo, spec.subs = none|embed|burn e sub_src; `batch` junta pedidos num lote (GET ?batch=)", "responses": {"201": {"description": "job_id e ids (imagem sai na hora, job_id nulo)"}, "422": {"description": "Imagem ilegível"}}}},
+            "/api/convert/plan": {"post": {"summary": "Lote: {video_paths (até 50), items} diz o que cada saída gera em cada arquivo e o que é pulado, sem criar nada", "responses": {"200": {"description": "Arquivos (com o motivo de cada salto) e totais por saída"}, "400": {"description": "Pedido inválido"}}}},
+            "/api/convert/extracted": {"get": {"summary": "Áudios tirados de vídeos, um item por vídeo, faixa e trecho, com os formatos dentro (video_path, q, sort)", "responses": {"200": {"description": "Itens"}}}},
+            "/api/convert/{id}/file": {"get": {"summary": "Arquivo convertido (download=1 para baixar)", "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}], "responses": {"200": {"description": "Arquivo, com byte-range"}}}},
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

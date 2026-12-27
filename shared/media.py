@@ -13,6 +13,35 @@ from pathlib import Path
 from shared.db import get_setting
 
 
+# Áudio entra no mesmo catálogo dos vídeos; o que o separa é a extensão. Só formatos que o navegador toca.
+AUDIO_EXTS = {".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus"}
+AUDIO_MIME = {".wav": "audio/wav", ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+              ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
+
+
+def is_audio(path: str | None) -> bool:
+    return Path(str(path or "")).suffix.lower() in AUDIO_EXTS
+
+
+# Imagem também é item do catálogo, sem etapas no worker. SVG fica de fora (pode levar script).
+IMAGE_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+IMAGE_EXTS = set(IMAGE_MIME)
+
+
+def is_image(path: str | None) -> bool:
+    return Path(str(path or "")).suffix.lower() in IMAGE_EXTS
+
+
+def free_name(folder: Path, filename: str) -> Path:
+    """Destino que não sobrescreve nada. A legenda é guardada pelo nome sem extensão, então um áudio
+    nem uma imagem podem ter o mesmo nome de outro item na pasta (vídeos entre si podem: a.mov e a.mp4)."""
+    dest = folder / filename
+    stem, suffix = dest.stem, dest.suffix
+    clash = dest.exists() or any(p.stem == stem and (is_audio(filename) or is_audio(p.name) or is_image(filename) or is_image(p.name))
+                                 for p in folder.iterdir() if p.is_file() and p.suffix != ".part")
+    return folder / f"{stem}_{uuid.uuid4().hex[:6]}{suffix}" if clash else dest
+
+
 def sanitize_rel_folder(folder: str) -> str:
     parts = [p.strip() for p in re.split(r"[\\/]+", (folder or "").strip()) if p.strip()]
     clean = []
@@ -33,7 +62,8 @@ def sanitize_filename(filename: str) -> str:
     return safe
 
 
-def probe_video(video_file: Path) -> dict | None:
+def run_ffprobe(video_file: Path) -> dict | None:
+    """JSON completo do ffprobe (formato e todas as faixas), ou None se o arquivo não puder ser lido."""
     try:
         proc = subprocess.run(
             [
@@ -44,13 +74,21 @@ def probe_video(video_file: Path) -> dict | None:
         )
         if proc.returncode != 0 or not proc.stdout.strip():
             return None
-        probe = json.loads(proc.stdout)
+        return json.loads(proc.stdout)
     except Exception:
+        return None
+
+
+def probe_video(video_file: Path) -> dict | None:
+    """Resumo com o primeiro vídeo e o primeiro áudio; a ficha completa está em shared/tech.py."""
+    probe = run_ffprobe(video_file)
+    if not probe:
         return None
 
     fmt = probe.get("format", {})
     streams = probe.get("streams", [])
-    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    video_stream = next((s for s in streams if s.get("codec_type") == "video"
+                         and not (s.get("disposition") or {}).get("attached_pic")), None)
     audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
 
     def _fps(stream):

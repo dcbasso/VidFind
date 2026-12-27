@@ -11,7 +11,20 @@ from __future__ import annotations
 from functools import wraps
 from flask import g, jsonify, redirect, request, session, url_for
 
-from shared.db import authenticate_api_key, get_user_by_id
+from shared.db import authenticate_api_key, get_setting, get_user_by_id
+
+
+def can_create(user: dict) -> bool:
+    """Área criativa: admin sempre; editor segue a escolha feita para ele ou o padrão."""
+    if user["role"] == "admin":
+        return True
+    own = (get_user_by_id(user["id"]) or {}).get("create_access")
+    return get_setting("create_editors", "0") == "1" if own is None else own
+
+
+def can_see_queue(user: dict) -> bool:
+    """Fila inteira; sem isso o editor vê só o que ele mesmo enviou."""
+    return user["role"] == "admin" or get_setting("queue_editors", "1") == "1"
 
 
 def load_current_user() -> dict | None:

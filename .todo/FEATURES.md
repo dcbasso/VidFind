@@ -288,8 +288,7 @@ escolhido e melhorar o resultado com IA.
 ### A decidir
 
 - [ ] "Melhorar com IA" é só o som, ou também a transcrição/texto (pontuação, resumo, capítulos)?
-- [ ] Áudio extraído pode virar item do acervo (como o "salvar corte como vídeo original")? Se virar,
-      evitar duplicar os resultados da busca, pois a fala é a mesma do vídeo
+- [x] Áudio extraído vira item do acervo, sem transcrição própria, para a busca não repetir cada trecho
 
 ### Entrega
 
@@ -587,3 +586,142 @@ Vários motores, a pessoa escolhe; o que o servidor não roda aparece desativado
 - [ ] Agendamento de processamento (ex.: só de madrugada)
 - [ ] Audit log (downloads, compartilhamentos)
 - [ ] Backup/restore do SQLite + índice Meilisearch
+
+---
+
+## 11. Ideias anotadas em 27/12/2026 (a priorizar)
+
+Só registro: nada aqui foi implementado nem medido. Viabilidade é uma avaliação inicial; modelos e licenças
+precisam ser conferidos antes (só modelos com licença que permite uso comercial).
+
+### 11.1 Reconhecimento de rostos e cadastro de pessoas e coisas
+
+Buscar nos vídeos por uma pessoa (ou um objeto) cadastrada.
+
+- [ ] A cada processamento, detectar rostos e guardar os encontrados num cadastro
+- [ ] Quadros analisados: a pessoa escolhe de **10% a 100%**, vendo a estimativa de tempo antes
+- [ ] Cadastro com as aparições: vídeo, segundos, quadro recortado e posição na imagem; a mesma pessoa em
+      vários momentos e vários vídeos
+- [ ] Rosto já cadastrado é reconhecido sozinho; desconhecido fica para vincular a um cadastro (novo ou existente)
+- [ ] A partir de um cadastro, **procurar rostos parecidos** já guardados e ligar vários vídeos e quadros de uma vez,
+      **sem reprocessar** (guardar o vetor de cada rosto detectado)
+- [ ] Juntar e separar cadastros; corrigir reconhecimento errado
+- [ ] Cadastro também de coisas (objetos, logotipos, locais)
+- [ ] Busca e assistente: "em quais vídeos aparece Fulano?", com o instante
+
+Viabilidade: possível localmente. Candidatos a conferir: YuNet + SFace (OpenCV). Os modelos prontos do
+InsightFace são, até onde sabemos, só para uso não comercial.
+
+**Privacidade (LGPD):** rosto é dado biométrico, considerado sensível. Nascer desligado, admin decide quem usa,
+apagar a pessoa apaga os vetores e recortes, nada sai do servidor, e documentar a base legal de quem instalar.
+
+### 11.2 Análise de expressões faciais
+
+- [ ] Marcar a expressão aparente (sorriso, surpresa, neutro…) por rosto e instante; buscar por ela
+- Viabilidade: possível, com erro considerável. Mostrar como "expressão aparente", não como emoção da pessoa.
+
+### 11.3 Upload de imagem com análise
+
+- [ ] Enviar imagem (e lotes) e processar: rostos (11.1), **lista de objetos** e **descrição**
+- [ ] Imagens entram no acervo e na busca (liga com o item "Imagens no acervo" da seção 8)
+- Viabilidade: a descrição aproveita o modelo de visão já usado nas cenas. Para objetos, conferir licença
+  (Ultralytics YOLO é AGPL; avaliar RT-DETR, YOLOX ou OWLv2).
+
+### 11.4 Onde foi tirada a foto ou filmado o vídeo
+
+- [ ] Ler o GPS dos metadados (EXIF na imagem, tags do contêiner no vídeo) e mostrar no mapa
+- [ ] Sem GPS: sugerir o local a partir do que aparece (placas, pontos conhecidos), marcado como palpite
+- [ ] Agrupar e filtrar por local; local cadastrado manualmente
+- Viabilidade: com GPS é confiável (muitos arquivos não têm, e redes sociais removem). Só pela imagem é pouco
+  confiável, salvo lugares muito conhecidos.
+
+### 11.5 Distância de objetos
+
+- [ ] Estimar profundidade: o que está perto ou longe; distância aproximada
+- Viabilidade: ordem relativa (perto/longe) é razoável; metros com uma câmera só é aproximado e pede calibração.
+
+### 11.6 Conversor completo (amplia a seção 9)
+
+Aprovado em 27/12/2026 a partir de protótipo clicável: menu próprio, passos Mídia → Saídas → Conversão, perfis prontos e
+personalizados, várias faixas de áudio.
+
+- [x] **Fase 1 — vídeo** (branch `redesign-dec-2026-converter`): tela, contêiner, codecs, resolução, fps, qualidade ou
+      bitrate, troca de contêiner sem recodificar, faixas de áudio com idioma e atraso, perfis pessoais, fila
+- [ ] Estimativa de tamanho por amostras (hoje é uma conta aproximada)
+- [ ] Upscaling com os motores de IA (hoje amplia com Lanczos)
+- [x] **Fase 2 — áudio** na mesma tela: formatos, corte, fade, volume, faixa; a exportação da aba Arquivos passou para
+      a fila (branch `redesign-dec-2026-converter-2-3`)
+- [x] **Fase 3 — imagens**: formato, tamanho máximo, qualidade, metadados e GPS (mesma branch)
+- [x] **Fase 4 — lote**: até 50 arquivos do mesmo tipo, pelo conversor ou pelo Acervo; o que não serve é pulado com o
+      motivo; acompanhamento e cancelamento do lote (branch `redesign-dec-2026-converter-4-5`)
+- [x] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original (mesma branch)
+- [x] Áudio tirado de vídeo vira item do acervo (um por faixa ou trecho), com página própria; a fala vem do vídeo
+- [x] Capturar um quadro do vídeo como imagem do acervo, ligada ao vídeo e ao instante
+- [x] Cópia para web automática para o que o navegador não abre, e seletor do que assistir no player
+- [x] Áudio e imagem no mesmo modelo de tela do vídeo
+- [ ] Escolher o formato (FLAC, MP3…) a ouvir na página do áudio; comentários em imagens
+- [ ] Admin desligar a cópia para web automática
+- [ ] Capturar vários quadros de uma vez (a cada N segundos) e usar o quadro capturado como miniatura
+- [x] Taxa de quadros constante/variável: medida, filtrada e mantida ou fixada na conversão
+- [ ] Taxa constante também nas outras conversões (versões geradas no envio e cortes)
+- [ ] Medir a taxa das conversões feitas antes desta mudança
+
+### 11.7 Edição de áudio (nível Audacity)
+
+- [ ] Começar pelo essencial: forma de onda, cortar, juntar, fade, volume, normalizar e reduzir ruído
+- [ ] Depois: várias faixas, efeitos
+- Extrair áudio dos vídeos **ainda não existe** (planejado em 5.2). Um editor completo é um projeto grande.
+
+### 11.8 Lotes
+
+- [ ] Enviar vários arquivos de uma vez (hoje o envio pela tela é um por vez; a pasta de rede já importa vários)
+- [ ] Processar em lote: selecionar no Acervo e converter, reprocessar, extrair áudio, mover ou marcar
+- [ ] Acompanhar o lote como um todo na Fila de processamento (hoje é na tela do lote, no conversor)
+
+### 11.9 Upload sem conversão
+
+- [ ] Deixar explícito na tela uma opção "Manter só o original". Hoje já acontece quando nenhum perfil de
+      conversão é marcado, mas não é óbvio; avisar quando o formato não toca no navegador
+
+### 11.10 Gestão de áudio (ficou de fora)
+
+**Anotado em 27/12/2026:** o redesenho não incluiu gestão de áudio. Áudio só aparece como parte do vídeo (faixas na
+ficha técnica, transcrição da fala e filtros do Acervo). A seção 5 já planejava upload, extração e melhoria; nada foi feito.
+
+O que se espera de um MAM, além da seção 5:
+
+- [ ] Áudio como item do acervo (WAV/BWF, FLAC, MP3, AAC), com coleção, tags, campos, comentários e revisão
+- [ ] Ficha técnica: codec, taxa de amostragem, profundidade de bits, canais e layout, bitrate, duração
+- [ ] Metadados embutidos: ID3, BWF e iXML (ler e preservar)
+- [ ] Papel e idioma de cada faixa: diálogo, música e efeitos, narração, audiodescrição
+- [ ] Player com forma de onda, comentários no instante e prévia leve
+- [ ] **Loudness**: LUFS integrado, true peak e faixa de loudness (EBU R128 / ATSC A/85), com normalização
+- [ ] Controle de qualidade automático: silêncio longo, clipping, canal mudo, fase invertida
+- [ ] Transcrição com identificação de quem fala
+- [ ] Extrair, substituir, adicionar e exportar faixas (liga com a seção 9.3)
+- [ ] Direitos e licenças de música e voz: autor, ISRC, licença, validade e onde foi usada
+
+#### Plano de entrega (aprovado em 27/12/2026)
+
+- [x] **Fase 1 — upload de áudio:** WAV, FLAC, MP3, M4A, AAC, OGG e Opus no mesmo catálogo dos vídeos; ficha técnica,
+      transcrição, busca, player e filtro "Tipo" no Acervo (branch `redesign-dec-2026-audio`)
+- [x] **Fase 2 — qualidade:** loudness (LUFS/true peak), forma de onda, silêncio, clipping, canal mudo, fase
+      (branch `redesign-dec-2026-audio-2`)
+- [x] **Fase 3 — faixas:** extrair áudio dos vídeos, converter, exportar, substituir e adicionar (branch
+      `redesign-dec-2026-audio-3`)
+- [x] **Fase 4 — metadados e direitos:** ID3/BWF/iXML, função de cada faixa, licenças (branch
+      `redesign-dec-2026-audio-4`)
+- [x] **Fase 5:** quem fala; cortar, fade e normalizar (branch `redesign-dec-2026-audio-5`)
+
+Ficou de fora: identificar fase/quem fala em faixas além da primeira, nomes de quem fala na busca e nas
+exportações de texto, preservar iXML nas conversões e edição em forma de onda (item 11.7).
+
+### 11.8 Eventos com várias faixas de gravação
+
+Ideia de 27/12/2026: um "evento" reúne as gravações de várias câmeras e gravadores do mesmo momento.
+
+- [ ] Cadastrar o evento e juntar nele vídeos e áudios do acervo
+- [ ] Sincronizar as faixas (pelo timecode ou pelo áudio), com ajuste manual
+- [ ] Assistir lado a lado e trocar de câmera no mesmo instante
+- [ ] Gerar um arquivo com várias faixas de vídeo (MKV) ou uma versão editada alternando câmeras
+

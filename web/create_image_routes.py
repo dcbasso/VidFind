@@ -18,6 +18,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request, send_file
 
+from shared.media import is_audio, is_image
 from shared import creation, ebook, imagegen, upscaling, video
 from shared.db import (
     add_create_image,
@@ -461,6 +462,10 @@ def images_from_video(group: str, iid: int):
     source = get_video_by_path(str(b.get("video_path") or ""))
     if not source:
         return _err("video_not_found", 404)
+    if is_audio(source.get("raw_path")):
+        return _err("audio_not_supported")
+    if is_image(source.get("raw_path")):
+        return _err("image_not_supported")
     src = next((p for p in (source.get("raw_path"), source.get("play_path")) if p and os.path.isfile(p)), None)
     if not src:
         return _err("video_not_found", 404)

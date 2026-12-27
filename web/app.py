@@ -31,6 +31,8 @@ from flask import (
     url_for,
 )
 
+from shared import audio_quality, derived, images
+from shared.media import AUDIO_EXTS, AUDIO_MIME, IMAGE_EXTS, IMAGE_MIME, free_name, is_image
 from shared.db import (
     SUPPORTED_LANGUAGES,
     LANG_LABELS,
@@ -61,6 +63,7 @@ from shared.db import (
     get_latest_job_for_video_path,
     control_job,
     create_upload,
+    delete_upload,
     get_upload,
     mark_upload_chunk,
     complete_upload_record,
@@ -73,7 +76,8 @@ from shared.media import (
     sanitize_filename as _sanitize_filename,
     sanitize_rel_folder as _sanitize_rel_folder,
 )
-from auth import load_current_user, login_required, scope_required, admin_required
+from shared.media import is_audio
+from auth import admin_required, can_create, can_see_queue, load_current_user, login_required, scope_required
 from openapi import build_openapi_spec
 from ai_routes import bp as ai_bp
 from ask_routes import bp as ask_bp
@@ -91,8 +95,15 @@ from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
+from image_routes import bp as image_bp
+from audio_routes import bp as audio_bp
+from convert_routes import bp as convert_bp
 from upscale_routes import bp as upscaling_bp
-from shared import tags
+from comment_routes import bp as comments_bp
+from field_routes import bp as fields_bp
+from shared import tech
+from shared import library
+from shared import review
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -107,6 +118,7 @@ INDEX_NAME   = "videos"
 SCENES_INDEX = "video_scenes"
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
+MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS | IMAGE_EXTS     # o que se pode enviar e importar
 DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB
 
 HEADERS = {
@@ -131,9 +143,14 @@ app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
 app.register_blueprint(video_bp)
+app.register_blueprint(audio_bp)
+app.register_blueprint(image_bp)
 app.register_blueprint(upscaling_bp)
+app.register_blueprint(comments_bp)
+app.register_blueprint(fields_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
+app.register_blueprint(convert_bp)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -203,6 +220,17 @@ def _build_srt(segments):
     return "\n\n".join(parts)
 
 
+def _build_vtt(segments):
+    parts = ["WEBVTT"]
+    for seg in segments:
+        start = _to_srt_time(seg.get("start", 0)).replace(",", ".")
+        end = _to_srt_time(seg.get("end", 0)).replace(",", ".")
+        # "<", "&" e linha em branco têm significado no VTT: o texto falado não pode virar marcação
+        text = " ".join(str(seg.get("text", "")).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        parts.append(f"{start} --> {end}\n{text}")
+    return "\n\n".join(parts) + "\n"
+
+
 def _stream_file(filepath, mime):
     """Stream file with byte-range support for video seeking."""
     file_size = filepath.stat().st_size
@@ -261,7 +289,7 @@ def app_config():
         with open(config_path) as f:
             cfg = json.load(f)
     except Exception:
-        cfg = {"logo_url": None, "title": "VidFind", "theme": "nocturne"}
+        cfg = {"logo_url": None, "title": "VidFind", "theme": "grafite"}
     cfg["languages"] = [{"id": l, "label": LANG_LABELS[l]} for l in SUPPORTED_LANGUAGES]
     return jsonify(cfg)
 
@@ -320,7 +348,9 @@ def auth_logout():
 @app.route("/api/auth/me")
 @login_required
 def auth_me():
-    return jsonify({"user": load_current_user()})
+    me = load_current_user()
+    # o menu usa para mostrar só o que a pessoa pode abrir
+    return jsonify({"user": {**me, "access": {"queue": can_see_queue(me), "create": can_create(me)}}})
 
 
 @app.route("/api/openapi.json")
@@ -350,6 +380,7 @@ def upload_page():
 
 
 @app.route("/admin")
+@app.route("/queue")
 @login_required
 def admin_page():
     return render_template("admin.html")
@@ -383,6 +414,8 @@ def users_update(user_id: int):
     me = load_current_user()
     if user_id == me["id"] and data.get("active") is False:
         return jsonify({"error": "cannot_deactivate_self"}), 400
+    if data.get("create_access", None) not in (True, False, None):
+        return jsonify({"error": "create_access_invalid"}), 400
     try:
         user = update_user(
             user_id,
@@ -390,6 +423,7 @@ def users_update(user_id: int):
             role=data.get("role"),
             active=data.get("active"),
             password=data.get("password") or None,
+            create_access=data.get("create_access", "keep"),
         )
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -458,6 +492,8 @@ def settings_endpoint():
         if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
             return jsonify({"error": "gpu_unavailable"}), 409
         set_setting("conversion_device", data["conversion_device"])
+    if "queue_editors" in data:
+        set_setting("queue_editors", "1" if data["queue_editors"] in (True, "1") else "0")
     if "conversion_force_cpu" in data:
         set_setting("conversion_force_cpu", "1" if data["conversion_force_cpu"] in (True, "1") else "0")
     if "default_timebox_interval" in data:
@@ -740,7 +776,7 @@ def system_info():
         if base.exists():
             total = 0
             for p in base.rglob("*"):
-                if p.is_file() and p.suffix.lower() in VIDEO_EXTS:
+                if p.is_file() and p.suffix.lower() in MEDIA_EXTS:
                     try:
                         total += p.stat().st_size
                     except Exception:
@@ -759,68 +795,77 @@ def system_info():
     })
 
 
+def _catalog_listing() -> list[dict]:
+    return library.listing(MEILI_URL, HEADERS, (INDEX_NAME, SCENES_INDEX))
+
+
 @app.route("/api/videos")
 @login_required
 def videos():
     """List all unique videos merging SQLite catalog (including processing ones) + Meilisearch."""
-    seen = {}
+    return jsonify(sorted(_catalog_listing(), key=lambda x: (x.get("folder") or "", x.get("video_name") or "")))
 
-    # 1. Start with SQLite catalog so newly uploaded/processing videos appear immediately
-    tagged = tags.by_video()
-    for v in list_catalog_videos():
-        vp = v["play_path"]
-        seen[vp] = {
-            "video_id":      v["id"],
-            "video_path":    vp,
-            "raw_path":      v["raw_path"],
-            "video_name":    v["name"],
-            "folder":        v["folder"],
-            "primary_lang":  v["primary_lang"],
-            "segment_count": 0,
-            "tags":          tagged.get(v["id"], []),
-            "job_id":        v.get("latest_job_id"),
-            "job_status":    v.get("job_status"),
-            "job_progress":  v.get("job_progress"),
-            "job_step":      v.get("job_current_step"),
-        }
 
-    # 2. Merge Meilisearch segment counts (and legacy videos not yet in SQLite)
-    try:
-        r = requests.post(
-            f"{MEILI_URL}/indexes/{INDEX_NAME}/search",
-            headers=HEADERS,
-            json={
-                "q": "",
-                "limit": 10000,
-                "attributesToRetrieve": ["video_path", "video_name", "folder"],
-            },
-            timeout=30,
-        )
-        for h in r.json().get("hits", []):
-            vp = h.get("video_path")
-            if not vp:
-                continue
-            if vp not in seen:
-                seen[vp] = {
-                    "video_id":      None,
-                    "video_path":    vp,
-                    "raw_path":      None,
-                    "video_name":    h.get("video_name"),
-                    "folder":        h.get("folder"),
-                    "primary_lang":  "pt-BR",
-                    "segment_count": 0,
-                    "tags":          [],
-                    "job_id":        None,
-                    "job_status":    "completed",
-                    "job_progress":  100.0,
-                    "job_step":      None,
-                }
-            seen[vp]["segment_count"] += 1
-    except Exception:
-        pass
-
-    result = sorted(seen.values(), key=lambda x: (x.get("folder") or "", x.get("video_name") or ""))
+@app.route("/api/library")
+@login_required
+def video_library():
+    """Acervo com ficha técnica: filtros, ordenação e páginas feitos no servidor (shared/library.py)."""
+    result = library.query(library.attach_tech(_catalog_listing()), request.args)
+    for item in result["items"]:
+        raw = item.pop("raw_path", None)
+        if raw and (is_audio(raw) or is_image(raw)):
+            _card_extras(item, raw)
     return jsonify(result)
+
+
+CARD_BARS = 60
+
+
+def _card_extras(item: dict, raw: str) -> None:
+    """Para o cartão: de qual vídeo o item saiu e, no áudio, os formatos e a forma de onda."""
+    row = get_video_by_path(item["video_path"])
+    if not row:
+        return
+    origin = derived.info(row["id"])
+    source = row.get("source_video_id") and get_video_by_id(row["source_video_id"])
+    if source:
+        item["source"] = {"video_name": source["name"], "video_path": source["play_path"],
+                          "time": origin["start_s"] if origin else None}
+    if not is_audio(raw):
+        return
+    formats = [Path(raw).suffix.lstrip(".").lower()]
+    formats += [r["spec"]["fmt"] for r in derived.conversions_of(row["id"]) if r.get("output_path")]
+    item["formats"] = list(dict.fromkeys(formats))
+    tracks = audio_quality.get(row["id"])["tracks"]
+    peaks = tracks[0]["peaks"] if tracks else []
+    bars = min(CARD_BARS, len(peaks))
+    item["peaks"] = [max(peaks[i * len(peaks) // bars:(i + 1) * len(peaks) // bars]) for i in range(bars)]
+
+
+HOME_LIMIT = 8
+
+
+@app.route("/api/home")
+@login_required
+def home():
+    """Tela Início: o que revisar, comentários abertos e o que chegou há pouco."""
+    videos = library.attach_tech(_catalog_listing())
+
+    def card(v: dict) -> dict:
+        info = v.get("tech") or {}
+        return {"video_path": v["video_path"], "video_name": v.get("video_name"), "folder": v.get("folder"),
+                "created_at": v.get("created_at"), "duration": info.get("duration"), "status": v["status"],
+                "review": v.get("review"), "open_comments": v.get("open_comments", 0)}
+
+    # "ajustar" antes de "em revisão"; dentro de cada grupo, o mais novo primeiro
+    newest = sorted(videos, key=lambda v: v.get("created_at") or "", reverse=True)
+    pending = sorted((v for v in newest if v.get("review") in ("changes", "review")), key=lambda v: v["review"] != "changes")
+    comments, open_total = review.open_comments(HOME_LIMIT)
+    return jsonify({
+        "to_review": [card(v) for v in pending[:HOME_LIMIT]], "to_review_total": len(pending),
+        "comments": comments, "comments_total": open_total,
+        "recent": [card(v) for v in newest if v.get("created_at")][:HOME_LIMIT],
+    })
 
 
 @app.route("/api/video/languages")
@@ -869,6 +914,27 @@ def video_languages():
     })
 
 
+def _source_segments(video_path: str, lang: str | None) -> list[dict] | None:
+    """Falas do vídeo de onde o áudio foi tirado, com os tempos contados do início do trecho.
+    None = o item não é um áudio extraído."""
+    video = get_video_by_path(video_path)
+    item = video and derived.info(video["id"])
+    source = item and item["kind"] == "audio" and video.get("source_video_id") \
+        and get_video_by_id(video["source_video_id"])
+    if not source:
+        return None
+    start, end = item["start_s"] or 0, item["end_s"]
+    out = []
+    for seg in _fetch_segments(source["play_path"], lang=lang):
+        a, b = float(seg.get("start") or 0), float(seg.get("end") or 0)
+        if b <= start or (end is not None and a >= end):
+            continue
+        at = max(0.0, a - start)
+        out.append({**seg, "start": at, "end": max(at, (min(b, end) if end is not None else b) - start),
+                    "timestamp": f"{int(at) // 3600:02d}:{int(at) % 3600 // 60:02d}:{int(at) % 60:02d}"})
+    return out
+
+
 @app.route("/api/transcript")
 @login_required
 def transcript():
@@ -877,7 +943,13 @@ def transcript():
     if not video_path:
         return jsonify({"error": "video_path required"}), 400
     segments = _fetch_segments(video_path, lang=lang)
+    inherited = None
+    if not segments:
+        inherited = _source_segments(video_path, lang)
+        segments = inherited if inherited is not None else segments
     out = {"segments": segments, "total": len(segments)}
+    if inherited is not None:
+        out["from_source"] = True
     if not segments:
         out["no_audio"] = _video_without_audio(video_path)
     return jsonify(out)
@@ -906,6 +978,9 @@ def subtitle():
     segments = _fetch_segments(video_path, lang=lang)
     if not segments:
         abort(404)
+
+    if request.args.get("format") == "vtt":            # faixa de legenda do player
+        return Response(_build_vtt(segments), mimetype="text/vtt; charset=utf-8")
 
     video_name = Path(video_path).stem
     suffix = f".{lang}" if lang else ""
@@ -967,7 +1042,8 @@ def video():
         abort(404)
 
     ext  = video_file.suffix.lower()
-    mime = "video/mp4" if ext == ".mp4" else "video/quicktime" if ext == ".mov" else "application/octet-stream"
+    mime = AUDIO_MIME.get(ext) or IMAGE_MIME.get(ext) or ("video/mp4" if ext == ".mp4" else "video/quicktime" if ext == ".mov"
+                                   else "application/octet-stream")
 
     as_dl = request.args.get("download") == "1"
     if as_dl:
@@ -1175,8 +1251,8 @@ def upload_init():
     data = request.get_json(silent=True) or {}
     filename = _sanitize_filename(data.get("filename", ""))
     ext = Path(filename).suffix.lower()
-    if ext not in VIDEO_EXTS:
-        return jsonify({"error": "unsupported_format", "allowed": sorted(VIDEO_EXTS)}), 400
+    if ext not in MEDIA_EXTS:
+        return jsonify({"error": "unsupported_format", "allowed": sorted(MEDIA_EXTS)}), 400
     total_size = int(data.get("total_size") or 0)
     if total_size <= 0:
         return jsonify({"error": "invalid_size"}), 400
@@ -1214,6 +1290,21 @@ def upload_status(upload_id: str):
     if not rec:
         abort(404)
     return jsonify({"upload": rec})
+
+
+@app.route("/api/uploads/<upload_id>", methods=["DELETE"])
+@scope_required("write")
+def upload_cancel(upload_id: str):
+    """Envio interrompido pela pessoa: apaga o arquivo parcial (só dela; admin pode qualquer um)."""
+    me = load_current_user()
+    rec = get_upload(upload_id)
+    if not rec or (rec["user_id"] != me["id"] and me.get("role") != "admin"):
+        abort(404)
+    if rec["status"] != "uploading":
+        return jsonify({"error": "already_completed"}), 409
+    Path(rec["temp_path"]).unlink(missing_ok=True)
+    delete_upload(upload_id)
+    return jsonify({"ok": True})
 
 
 @app.route("/api/uploads/<upload_id>/chunk", methods=["PATCH", "PUT"])
@@ -1280,13 +1371,18 @@ def upload_complete(upload_id: str):
         dest_dir = dest_dir / rec["target_folder"]
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    dest_file = dest_dir / rec["filename"]
-    if dest_file.exists():
-        dest_file = dest_dir / f"{dest_file.stem}_{uuid.uuid4().hex[:6]}{dest_file.suffix}"
+    dest_file = free_name(dest_dir, rec["filename"])
 
     shutil.move(rec["temp_path"], str(dest_file))
 
-    probe = _probe_video(dest_file)
+    still = None
+    if is_image(dest_file.name):
+        try:
+            still = images.probe(dest_file)
+        except images.ImageError as e:
+            dest_file.unlink(missing_ok=True)
+            return jsonify({"error": str(e)}), 400
+    probe = tech.describe(still) if still else _probe_video(dest_file)
     vinfo = (probe.get("video") or {}) if probe else {}
     height = vinfo.get("height")
 
@@ -1304,6 +1400,8 @@ def upload_complete(upload_id: str):
         primary_lang=get_setting("default_language", "pt-BR"),
         created_by=me["id"],
     )
+    if still:
+        images.register(video["id"], dest_file, still)
     complete_upload_record(upload_id, str(dest_file), probe)
 
     return jsonify({
@@ -1330,7 +1428,7 @@ def inbox_list():
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for fname in sorted(filenames):
             p = Path(dirpath) / fname
-            if p.suffix.lower() not in VIDEO_EXTS:
+            if p.suffix.lower() not in MEDIA_EXTS:
                 continue
             try:
                 st = p.stat()
@@ -1395,12 +1493,11 @@ def inbox_import():
             if sub_parent:
                 dest_dir = dest_dir / sub_parent
             dest_dir.mkdir(parents=True, exist_ok=True)
-            dest_file = dest_dir / _sanitize_filename(src.name)
-            if dest_file.exists():
-                dest_file = dest_dir / f"{dest_file.stem}_{uuid.uuid4().hex[:6]}{dest_file.suffix}"
+            still = images.probe(src) if is_image(src.name) else None     # inválida fica na entrada
+            dest_file = free_name(dest_dir, _sanitize_filename(src.name))
             shutil.move(str(src), str(dest_file))
 
-            probe = _probe_video(dest_file)
+            probe = tech.describe(still) if still else _probe_video(dest_file)
             vinfo = (probe.get("video") or {}) if probe else {}
             height = vinfo.get("height")
             final_res = _ensure_proxy_resolution(req_resolutions, height) if conversions is None else []
@@ -1419,6 +1516,8 @@ def inbox_import():
                 primary_lang=primary_lang,
                 created_by=me["id"],
             )
+            if still:
+                images.register(video["id"], dest_file, still)
             options = {
                 "primary_lang": primary_lang,
                 "extra_langs": extra_langs,
@@ -1453,7 +1552,10 @@ def jobs_collection():
                 "started_at", "finished_at", "prompt_tokens", "completion_tokens")
         creations = [{**{k: c[k] for k in keys}, "status": "completed" if c["status"] == "done" else c["status"]}
                      for c in list_create_activity(load_current_user()["id"], limit=min(limit, 30))]
-        return jsonify({"jobs": list_jobs(status=status, limit=limit),
+        me = load_current_user()
+        everything = can_see_queue(me)
+        return jsonify({"jobs": list_jobs(status=status, limit=limit, created_by=None if everything else me["id"]),
+                        "tech": tech.progress() if everything else None, "own_only": not everything,
                         "creations": [c for c in creations if not status or c["status"] == status]})
 
     me = load_current_user()
@@ -1510,7 +1612,8 @@ def jobs_collection():
 @login_required
 def job_detail(job_id: int):
     job = get_job_detail(job_id)
-    if not job:
+    me = load_current_user()
+    if not job or (not can_see_queue(me) and job.get("created_by") != me["id"]):
         abort(404)
     return jsonify({"job": job})
 
@@ -1529,7 +1632,8 @@ def _control_job_endpoint(job_id: int, action: str):
     job = get_job_detail(job_id)
     if not job:
         abort(404)
-    if me["role"] != "admin" and job.get("created_by") not in (None, me["id"]):
+    mine = (None, me["id"]) if can_see_queue(me) else (me["id"],)
+    if me["role"] != "admin" and job.get("created_by") not in mine:
         return jsonify({"error": "forbidden"}), 403
     data = request.get_json(silent=True) or {}
     updated = control_job(job_id, action, priority=data.get("priority"))

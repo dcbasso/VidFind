@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
+    "queue_editors": "1",          # editores veem a fila toda (0 = só os próprios envios)
     "conversion_device": "auto",
     "conversion_force_cpu": "0",
     "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
@@ -171,6 +172,100 @@ CREATE TABLE IF NOT EXISTS videos (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     source_video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL     -- de qual vídeo este nasceu
+);
+
+-- ficha técnica (shared/tech.py): campos de filtro em colunas, o resto no JSON do ffprobe
+CREATE TABLE IF NOT EXISTS video_tech (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime REAL,
+    probed_at TEXT NOT NULL,
+    error TEXT,
+    container TEXT,
+    duration REAL,
+    bit_rate INTEGER,
+    video_codec TEXT,
+    width INTEGER,                 -- já com a rotação aplicada
+    height INTEGER,
+    fps REAL,
+    video_bit_rate INTEGER,
+    pix_fmt TEXT,
+    resolution TEXT,               -- 4k | fhd | hd | sd
+    orientation TEXT,              -- horizontal | vertical | square
+    audio_tracks INTEGER,
+    subtitle_tracks INTEGER,
+    probe_json TEXT,
+    fps_mode TEXT,                 -- cfr | vfr | '' (não se aplica) | NULL (falta medir)
+    fps_min REAL,
+    fps_max REAL,
+    fps_irregular INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS video_audio_tracks (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,     -- 1 = primeira faixa de áudio
+    codec TEXT,
+    channels INTEGER,
+    channel_layout TEXT,
+    sample_rate INTEGER,
+    bit_rate INTEGER,
+    language TEXT,
+    title TEXT,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (video_id, position)
+);
+
+-- qualidade de cada faixa de áudio (shared/audio_quality.py)
+CREATE TABLE IF NOT EXISTS audio_quality (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime REAL,
+    analyzed_at TEXT NOT NULL,
+    error TEXT,
+    lufs REAL,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    issues_json TEXT NOT NULL DEFAULT '[]',
+    peaks_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (video_id, position)
+);
+
+-- metadados preenchidos por pessoas (shared/audio_meta.py): função das faixas, direitos e onde o áudio foi usado
+CREATE TABLE IF NOT EXISTS audio_track_info (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (video_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS media_rights (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    author TEXT NOT NULL DEFAULT '',
+    holder TEXT NOT NULL DEFAULT '',
+    isrc TEXT NOT NULL DEFAULT '',
+    license TEXT NOT NULL DEFAULT '',
+    valid_until TEXT NOT NULL DEFAULT '',
+    usage_notes TEXT NOT NULL DEFAULT '',
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audio_uses (
+    audio_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    PRIMARY KEY (audio_id, video_id)
+);
+
+-- quem fala em cada trecho (shared/speakers.py)
+CREATE TABLE IF NOT EXISTS speakers (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    turns_json TEXT NOT NULL,
+    names_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS jobs (
@@ -459,6 +554,52 @@ CREATE TABLE IF NOT EXISTS video_files (
 );
 CREATE INDEX IF NOT EXISTS idx_video_files_video ON video_files(video_id);
 
+-- conversor (shared/convert.py): perfis da pessoa e arquivos pedidos, ligados ao item original
+CREATE TABLE IF NOT EXISTS convert_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    job_id INTEGER,
+    name TEXT NOT NULL,                                        -- nome do perfil; vazio = predefinido ou avulso
+    preset TEXT,                                               -- chave em shared/convert.py: PRESETS
+    spec_json TEXT NOT NULL,
+    tracks_json TEXT NOT NULL,
+    playable INTEGER NOT NULL DEFAULT 0,
+    estimate_bytes INTEGER,
+    output_path TEXT,
+    size_bytes INTEGER,
+    device TEXT,
+    created_at TEXT NOT NULL,
+    batch TEXT NOT NULL DEFAULT ''                             -- conversões pedidas juntas, para vários arquivos
+);
+CREATE INDEX IF NOT EXISTS idx_conversions_video ON conversions(video_id);
+CREATE INDEX IF NOT EXISTS idx_conversions_user ON conversions(user_id, id);
+
+-- item do acervo tirado de um vídeo (o áudio de uma faixa ou um quadro); o vídeo é videos.source_video_id
+CREATE TABLE IF NOT EXISTS derived_items (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                                        -- 'audio' | 'frame'
+    track INTEGER,
+    start_s REAL NOT NULL DEFAULT 0,                           -- áudio: início do trecho; quadro: o instante
+    end_s REAL                                                 -- NULL = até o fim
+);
+
+-- cópia para web (shared/webcopy.py): conversion_id NULL = o navegador já abre o original
+CREATE TABLE IF NOT EXISTS web_copies (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    conversion_id INTEGER,
+    checked_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS collections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     folder TEXT NOT NULL UNIQUE,
@@ -482,6 +623,47 @@ CREATE TABLE IF NOT EXISTS video_tags (
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     PRIMARY KEY (video_id, tag_id)
+);
+
+-- comentários no instante do vídeo e status de revisão (shared/review.py)
+CREATE TABLE IF NOT EXISTS video_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    parent_id INTEGER REFERENCES video_comments(id) ON DELETE CASCADE,   -- resposta (um nível só)
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    time REAL,                     -- instante em segundos; NULL = sobre o vídeo todo
+    body TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_comments_video ON video_comments(video_id);
+
+CREATE TABLE IF NOT EXISTS video_reviews (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('review','changes','approved')),
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
+
+--- campos personalizados definidos pelo admin e preenchidos por vídeo (shared/fields.py)
+CREATE TABLE IF NOT EXISTS custom_fields (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    collection_id INTEGER REFERENCES collections(id) ON DELETE CASCADE,   -- NULL = todas as coleções
+    name TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('text','number','date','choice','boolean')),
+    options_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_field_values (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    field_id INTEGER NOT NULL REFERENCES custom_fields(id) ON DELETE CASCADE,
+    value TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','ai')),   -- 'ai' = sugestão aceita por uma pessoa
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (video_id, field_id)
 );
 """
 
@@ -527,6 +709,14 @@ def init_db(db_path: str | None = None) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
         if "script_files" not in cols:        # bancos criados antes do passo 8
             conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
+        if "batch" not in {r["name"] for r in conn.execute("PRAGMA table_info(conversions)").fetchall()}:
+            conn.execute("ALTER TABLE conversions ADD COLUMN batch TEXT NOT NULL DEFAULT ''")
+        if "info_json" not in {r["name"] for r in conn.execute("PRAGMA table_info(conversions)").fetchall()}:
+            conn.execute("ALTER TABLE conversions ADD COLUMN info_json TEXT")
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(video_tech)").fetchall()}
+        for name, kind in (("fps_mode", "TEXT"), ("fps_min", "REAL"), ("fps_max", "REAL"), ("fps_irregular", "INTEGER")):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE video_tech ADD COLUMN {name} {kind}")
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(video_files)").fetchall()}
         for name, kind in (("device", "TEXT"), ("seconds", "REAL")):
             if name not in cols:
@@ -552,6 +742,9 @@ def init_db(db_path: str | None = None) -> None:
             for column in columns:
                 if column.split()[0] not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+        # Área criativa por pessoa: NULL segue o padrão (setting `create_editors`)
+        if "create_access" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}:
+            conn.execute("ALTER TABLE users ADD COLUMN create_access INTEGER")
         now = utc_now()
         for key, val in DEFAULT_SETTINGS.items():
             conn.execute(
@@ -682,6 +875,7 @@ def update_user(
     role: str | None = None,
     active: bool | None = None,
     password: str | None = None,
+    create_access: bool | str | None = "keep",     # True/False liga ou bloqueia, None volta ao padrão
     db_path: str | None = None,
 ) -> dict | None:
     fields, params = [], []
@@ -696,6 +890,9 @@ def update_user(
     if active is not None:
         fields.append("active = ?")
         params.append(1 if active else 0)
+    if create_access != "keep":
+        fields.append("create_access = ?")
+        params.append(None if create_access is None else int(bool(create_access)))
     if password:
         fields.append("password_hash = ?")
         params.append(hash_password(password))
@@ -718,6 +915,7 @@ def _user_dict(row: sqlite3.Row) -> dict:
         "role": row["role"],
         "active": bool(row["active"]),
         "created_at": row["created_at"],
+        "create_access": None if row["create_access"] is None else bool(row["create_access"]),
     }
 
 
@@ -766,7 +964,7 @@ def authenticate_api_key(raw_key: str, db_path: str | None = None) -> dict | Non
         row = conn.execute(
             """
             SELECT k.id AS key_id, k.scopes, k.expires_at, k.revoked_at,
-                   u.id, u.email, u.name, u.role, u.active, u.created_at
+                   u.id, u.email, u.name, u.role, u.active, u.created_at, u.create_access
             FROM api_keys k
             JOIN users u ON u.id = k.user_id
             WHERE k.key_hash = ?
@@ -1167,7 +1365,21 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
-USER_PREF_KEYS = ("debug",)     # preferências aceitas (valores "0"/"1")
+USER_PREF_KEYS = ("debug", "assistant")     # ligado/desligado (valores "0"/"1")
+# escolhas de lista fechada; os temas são os de THEMES em web/static/shell.js e os idiomas os do i18n.js
+USER_PREF_CHOICES = {
+    "theme": ("auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"),
+    "lang": ("pt", "en", "es"),
+    # ordenação escolhida em cada menu do Acervo (mesma lista de SORTS em library.js)
+    **{f"sort_{section}": ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size",
+                           "-resolution", "resolution") for section in ("todos", "videos", "audios", "imagens")},
+}
+
+
+def valid_user_pref(key: str, value) -> bool:
+    if key in USER_PREF_KEYS:
+        return isinstance(value, bool)
+    return value in USER_PREF_CHOICES.get(key, ())
 
 
 def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
@@ -1175,20 +1387,21 @@ def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
     try:
         rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
         saved = {r["key"]: r["value"] for r in rows}
-        return {"debug": saved.get("debug") == "1"}
+        return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0",
+                **{k: saved.get(k) for k in USER_PREF_CHOICES}}      # None = a pessoa nunca escolheu
     finally:
         conn.close()
 
 
-def set_user_pref(user_id: int, key: str, value: bool, db_path: str | None = None) -> None:
-    if key not in USER_PREF_KEYS:
+def set_user_pref(user_id: int, key: str, value: bool | str, db_path: str | None = None) -> None:
+    if not valid_user_pref(key, value):
         raise ValueError("invalid pref")
     conn = get_db(db_path)
     try:
         conn.execute(
             "INSERT INTO user_prefs (user_id, key, value) VALUES (?, ?, ?) "
             "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
-            (user_id, key, "1" if value else "0"),
+            (user_id, key, value if key in USER_PREF_CHOICES else "1" if value else "0"),
         )
     finally:
         conn.close()
@@ -1425,7 +1638,8 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
             FROM videos v
             LEFT JOIN jobs j ON j.id = (
                 SELECT j2.id FROM jobs j2 WHERE j2.video_id = v.id
-                  AND NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j2.id AND s.step_type LIKE 'edit:%')
+                  AND NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j2.id
+                                  AND (s.step_type LIKE 'edit:%' OR s.step_type LIKE 'conv:%' OR s.step_type = 'speakers'))
                 ORDER BY j2.id DESC LIMIT 1
             )
             ORDER BY v.folder ASC, v.name ASC
@@ -1443,6 +1657,11 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
     steps: list[tuple[str, str]] = []
     if options.get("edit_plan_id"):   # job de edição aprovado: uma única etapa, nada de reindexar
         return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
+    if options.get("speakers"):       # sob demanda: só separar as vozes, nada de reindexar
+        return [("speakers", "Identificando quem fala")]
+    if options.get("conversion_ids"):   # conversor: uma etapa por saída, na ordem pedida, sem reindexar
+        return [(f"conv:{int(i)}", f"Convertendo ({name})") for i, name in
+                zip(options["conversion_ids"], options.get("conversion_names") or options["conversion_ids"])]
     primary_lang = options.get("primary_lang", "pt-BR")
     extra_langs = [
         l for l in options.get("extra_langs", [])
@@ -1487,6 +1706,13 @@ def create_job(
     db_path: str | None = None,
 ) -> dict:
     now = utc_now()
+    from shared.media import is_audio, is_image      # aqui: media importa este módulo
+    video = get_video_by_id(video_id, db_path=db_path)
+    if video and is_audio(video["raw_path"]) and not options.get("edit_plan_id"):
+        options = {**options, "generate_scenes": False, "resolutions": [], "conversions": []}
+    if video and is_image(video["raw_path"]):          # imagem não tem o que processar
+        options = {**options, "generate_subtitles": False, "generate_scenes": False, "resolutions": [],
+                   "conversions": [], "extra_langs": []}
     steps = build_steps_for_options(options)
     initial_status = "queued" if steps else "completed"
     initial_progress = 0.0 if steps else 100.0
@@ -1575,12 +1801,16 @@ def list_jobs(
     *,
     status: str | None = None,
     video_id: int | None = None,
+    created_by: int | None = None,
     limit: int = 100,
     db_path: str | None = None,
 ) -> list[dict]:
     conn = get_db(db_path)
     try:
         clauses, params = [], []
+        if created_by is not None:
+            clauses.append("j.created_by = ?")
+            params.append(created_by)
         if status:
             clauses.append("j.status = ?")
             params.append(status)
@@ -1646,7 +1876,8 @@ def get_latest_job_for_video_path(video_path: str, db_path: str | None = None) -
     try:
         row = conn.execute(
             "SELECT id FROM jobs j WHERE video_id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND s.step_type LIKE 'edit:%') ORDER BY id DESC LIMIT 1",
+            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND (s.step_type LIKE 'edit:%' OR s.step_type LIKE 'conv:%' OR s.step_type = 'speakers')) "
+            "ORDER BY id DESC LIMIT 1",
             (video["id"],),
         ).fetchone()
     finally:
@@ -1989,6 +2220,14 @@ def get_upload(upload_id: str, db_path: str | None = None) -> dict | None:
         d["received_chunks"] = json.loads(d.pop("received_chunks_json") or "[]")
         d["probe"] = json.loads(d.pop("probe_json")) if d.get("probe_json") else None
         return d
+    finally:
+        conn.close()
+
+
+def delete_upload(upload_id: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("DELETE FROM uploads WHERE id = ?", (upload_id,))
     finally:
         conn.close()
 
@@ -2384,7 +2623,8 @@ def get_video_lineage(video_id: int, db_path: str | None = None) -> dict:
     try:
         cols = "SELECT c.name AS name, c.play_path AS video_path FROM videos c "
         source = conn.execute(cols + "JOIN videos v ON v.source_video_id = c.id WHERE v.id = ?", (video_id,)).fetchone()
-        derived = conn.execute(cols + "WHERE c.source_video_id = ? ORDER BY c.id", (video_id,)).fetchall()
+        derived = conn.execute(cols + "WHERE c.source_video_id = ? AND c.id NOT IN (SELECT video_id FROM derived_items) "
+                               "ORDER BY c.id", (video_id,)).fetchall()
         return {"source": dict(source) if source else None, "derived": [dict(r) for r in derived]}
     finally:
         conn.close()
@@ -2414,7 +2654,8 @@ def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
                           AND s.step_type NOT LIKE 'convert:%' AND s.step_type NOT LIKE 'transcode:%') AS indexed
                 FROM jobs j WHERE j.id IN (
                     SELECT MAX(id) FROM jobs WHERE video_id IN ({marks})
-                      AND json_extract(options_json, '$.edit_plan_id') IS NULL GROUP BY video_id)""", ids).fetchall()}
+                      AND json_extract(options_json, '$.edit_plan_id') IS NULL
+                      AND json_extract(options_json, '$.conversion_ids') IS NULL GROUP BY video_id)""", ids).fetchall()}
         for v in d["videos"]:
             v["job"] = jobs.get(v["id"])
             if v["job"]:
@@ -3054,5 +3295,137 @@ def requeue_running_images(db_path: str | None = None) -> int:
     conn = get_db(db_path)
     try:
         return conn.execute("UPDATE create_images SET status = 'queued' WHERE status = 'running'").rowcount
+    finally:
+        conn.close()
+
+
+# ── Conversor ────────────────────────────────────────────────────────────────
+
+def _conversion_dict(row) -> dict:
+    d = dict(row)
+    d["spec"], d["tracks"] = json.loads(d.pop("spec_json")), json.loads(d.pop("tracks_json"))
+    d["info"] = json.loads(d.pop("info_json", None) or "null")
+    return d
+
+
+_CONVERSIONS = (
+    "SELECT c.*, v.name AS video_name, v.play_path, j.status AS job_status, s.status AS step_status, "
+    "s.progress_pct, s.error_message, s.started_at, s.finished_at FROM conversions c "
+    "JOIN videos v ON v.id = c.video_id LEFT JOIN jobs j ON j.id = c.job_id "
+    "LEFT JOIN job_steps s ON s.job_id = c.job_id AND s.step_type = 'conv:' || c.id "
+)
+
+
+def create_conversion(video_id: int, user_id: int, name: str, preset: str | None, spec: dict, tracks: list,
+                      playable: bool, estimate_bytes: int, batch: str = "", db_path: str | None = None) -> int:
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "INSERT INTO conversions (video_id, user_id, name, preset, spec_json, tracks_json, playable, estimate_bytes, "
+            "created_at, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (video_id, user_id, name, preset, json.dumps(spec), json.dumps(tracks), int(playable), estimate_bytes,
+             utc_now(), batch)).lastrowid
+    finally:
+        conn.close()
+
+
+def set_conversion_job(ids: list[int], job_id: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.executemany("UPDATE conversions SET job_id = ? WHERE id = ?", [(job_id, i) for i in ids])
+    finally:
+        conn.close()
+
+
+def set_conversion_output(cid: int, path: str, size: int, device: str, db_path: str | None = None,
+                          info: dict | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE conversions SET output_path = ?, size_bytes = ?, device = ?, info_json = ? WHERE id = ?",
+                     (path, size, device, json.dumps(info) if info else None, cid))
+    finally:
+        conn.close()
+
+
+def get_conversion(cid: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(_CONVERSIONS + "WHERE c.id = ?", (cid,)).fetchone()
+        return _conversion_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_conversions(video_id: int | None = None, user_id: int | None = None, limit: int = 100, batch: str = "",
+                     db_path: str | None = None) -> list[dict]:
+    """Do item (de todos, o acervo é compartilhado) ou da pessoa."""
+    where, arg = ("c.video_id = ?", video_id) if video_id is not None else ("c.user_id = ?", user_id)
+    args = [arg]
+    if batch:
+        where, args = where + " AND c.batch = ?", args + [batch]
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(f"{_CONVERSIONS}WHERE {where} ORDER BY c.id DESC LIMIT ?", (*args, limit)).fetchall()
+        return [_conversion_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def list_audio_conversions(video_id: int | None = None, db_path: str | None = None) -> list[dict]:
+    where, args = "json_extract(c.spec_json, '$.kind') = 'audio' AND c.output_path IS NOT NULL", []
+    if video_id is not None:
+        where, args = where + " AND c.video_id = ?", [video_id]
+    conn = get_db(db_path)
+    try:
+        sql = _CONVERSIONS.replace("v.play_path, ", "v.play_path, v.raw_path, ")
+        return [_conversion_dict(r) for r in conn.execute(f"{sql}WHERE {where} ORDER BY c.id DESC", args)]
+    finally:
+        conn.close()
+
+
+def delete_conversion(cid: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("DELETE FROM conversions WHERE id = ?", (cid,))
+    finally:
+        conn.close()
+
+
+def _convert_profile(row) -> dict:
+    return {"id": row["id"], "name": row["name"], "spec": json.loads(row["spec_json"])}
+
+
+def list_convert_profiles(owner_id: int, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        return [_convert_profile(r) for r in conn.execute(
+            "SELECT * FROM convert_profiles WHERE owner_id = ? ORDER BY name COLLATE NOCASE, id", (owner_id,))]
+    finally:
+        conn.close()
+
+
+def save_convert_profile(owner_id: int, name: str, spec: dict, profile_id: int | None = None,
+                         db_path: str | None = None) -> dict | None:
+    """Cria, ou altera o da própria pessoa. None = perfil alheio ou inexistente."""
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        if profile_id is None:
+            profile_id = conn.execute(
+                "INSERT INTO convert_profiles (owner_id, name, spec_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (owner_id, name, json.dumps(spec), now, now)).lastrowid
+        elif not conn.execute("UPDATE convert_profiles SET name = ?, spec_json = ?, updated_at = ? "
+                              "WHERE id = ? AND owner_id = ?", (name, json.dumps(spec), now, profile_id, owner_id)).rowcount:
+            return None
+        return _convert_profile(conn.execute("SELECT * FROM convert_profiles WHERE id = ?", (profile_id,)).fetchone())
+    finally:
+        conn.close()
+
+
+def delete_convert_profile(profile_id: int, owner_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return bool(conn.execute("DELETE FROM convert_profiles WHERE id = ? AND owner_id = ?",
+                                 (profile_id, owner_id)).rowcount)
     finally:
         conn.close()

@@ -1,0 +1,20 @@
+/* VidFind — página de uma imagem: o modelo da página do vídeo (static/video.css). Só tokens de theme.css. */
+html, body { height: 100%; overflow: hidden; font-size: 15px; line-height: 1.55; }
+.vp-grid[hidden] { display: none; }
+.img-view { margin: 0; text-align: center; background: black; }
+.img-view a { display: block; }
+.img-view img { max-width: 100%; max-height: 70vh; vertical-align: middle; }
+.vp-side .rt-field .input, #manage-dialog .input { width: 100%; }
+#tag-form .input { width: auto; flex: 1; }
+#fields-box:empty { display: none; }
+#manage-dialog .tag-row { margin: 8px 0; }
+#del-dialog { max-width: min(480px, 92vw); background: var(--color-surface); color: inherit;
+  border: 1px solid var(--color-divider); border-radius: 6px; padding: 20px 24px; margin: auto; }
+#del-dialog::backdrop { background: color-mix(in srgb, black 60%, transparent); }
+#del-dialog h2 { overflow-wrap: anywhere; font-size: 15px; }
+#del-dialog p { margin: 10px 0; font-size: 13px; }
+.del-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.cut-note { font-size: 0.78rem; color: var(--color-neutral-500); }
+.vp a:not(.action-btn) { color: var(--color-accent); }
+.cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dlg-danger { margin-top: 14px; }

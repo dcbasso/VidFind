@@ -1,0 +1,49 @@
+/* Início e resultados da busca agrupados por vídeo. Só tokens de theme.css. */
+#home { display: flex; flex-direction: column; gap: 20px; }
+#home[hidden] { display: none; }
+.home-head { display: flex; justify-content: flex-end; }
+.home-section { margin-bottom: 28px; }
+.home-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.home-title h2 { font-size: 16px; font-weight: 600; }
+.home-title a { font-size: 13px; color: var(--color-accent); text-decoration: underline; }
+.home-links { display: flex; gap: 12px; }
+.home-count { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 12px; text-align: center;
+  background: color-mix(in srgb, var(--color-text) 14%, transparent); }
+.home-empty { font-size: 13px; color: var(--color-neutral-400); }
+.home-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.home-card { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 10px; text-decoration: none; color: var(--color-text);
+  background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.home-card:hover, .home-comment:hover { border-color: var(--color-accent); }
+.home-card b { font-size: 14px; overflow-wrap: anywhere; }
+.home-thumb { display: block; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius-sm); overflow: hidden; }
+.home-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.home-facts { font-size: 12px; color: var(--color-neutral-400); }
+.home-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; }
+.home-badges:not(:has(*)) { display: none; }
+.home-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.home-comment { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 10px 12px; text-decoration: none; color: var(--color-text);
+  background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.home-comment span { display: block; min-width: 0; }
+.home-time { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--color-neutral-300); }
+.home-body { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* busca agrupada */
+.vgroup { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+.vgroup-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 14px 16px; }
+.vgroup-thumb { flex: none; width: 128px; }
+.vgroup-title { flex: 1 1 200px; min-width: 0; }
+.vgroup-title h2 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.vgroup-title h2 a { color: var(--color-text); text-decoration: none; }
+.vgroup-title h2 a:hover { text-decoration: underline; }
+.vgroup-title p { font-size: 12px; color: var(--color-neutral-400); }
+.vgroup .ractions { display: flex; flex-wrap: wrap; gap: 8px; }
+.moments { list-style: none; }
+.moments[hidden] { display: none; }
+.moment { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-top: 1px solid var(--color-divider); }
+.moment-time { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 13px;
+  font-variant-numeric: tabular-nums; color: var(--color-text); background: none; border: 1px solid var(--color-divider); border-radius: var(--radius-sm); }
+.moment-time svg { width: 12px; height: 12px; }
+.moment-time:hover { border-color: var(--color-accent); }
+.moment-text { flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.moment-actions { display: flex; gap: 4px; margin-left: auto; }
+.vgroup-more { align-self: flex-start; margin: 4px 10px 8px; }
