@@ -1,10 +1,10 @@
-# Overlay NVIDIA — adiciona GPU ao Whisper, ao Ollama e à conversão de vídeo (indexer).
+# NVIDIA overlay — gives the GPU to Whisper, Ollama and video conversion (indexer).
 #
-# Requisitos no host: driver NVIDIA + NVIDIA Container Toolkit (ver docs/GPU.md).
-# Ativação (no .env):  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
-# Ou manualmente:      docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Host requirements: NVIDIA driver + NVIDIA Container Toolkit (see docs/GPU.md).
+# Enabling (in .env):  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+# Or by hand:          docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
 #
-# Escolha os modelos conforme a VRAM com um preset de presets/ (nvidia-8gb, -12gb, -16gb, -24gb).
+# Choose the models according to the VRAM with a preset from presets/ (nvidia-8gb, -12gb, -16gb, -24gb).
 
 x-gpu: &gpu
   deploy:
@@ -22,7 +22,7 @@ services:
     environment:
       ASR_MODEL: "${ASR_MODEL:-medium}"
       ASR_ENGINE: faster_whisper
-      # float16 usa ~metade da VRAM de float32 com a mesma qualidade; int8 economiza ainda mais
+      # float16 uses ~half the VRAM of float32 at the same quality; int8 saves even more
       ASR_QUANTIZATION: "${ASR_QUANTIZATION:-float16}"
 
   ollama:
@@ -41,7 +41,7 @@ services:
   imagegen:
     <<: *gpu
 
-  # Só para codificar vídeo (NVENC). O admin liga em Configurações Globais; sem isso, a conversão usa a CPU.
+  # Only for video encoding (NVENC). The admin enables it in Global settings; without it, conversion uses the CPU.
   indexer:
     environment:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility

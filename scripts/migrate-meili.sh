@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Migra o índice do Meilisearch v1.7 para a versão do docker-compose.yml (v1.15)
-# sem reprocessar vídeos: gera um dump na versão antiga e importa na nova.
+# Migrates the Meilisearch v1.7 index to the version in docker-compose.yml (v1.15)
+# without reprocessing videos: creates a dump on the old version and imports it into the new one.
 #
-# Uso (com o container ANTIGO ainda rodando, antes de "docker compose up"):
+# Usage (with the OLD container still running, before "docker compose up"):
 #   ./scripts/migrate-meili.sh
 #
-# O banco antigo é preservado em /meili_data/data.ms.v1.7-bak (volume meili_data).
+# The old database is kept in /meili_data/data.ms.v1.7-bak (meili_data volume).
 set -euo pipefail
 
 CONTAINER=ad-search-meili
@@ -17,47 +17,47 @@ AUTH=(-H "Authorization: Bearer ${KEY}")
 
 image=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)
 if [[ -z "$image" ]]; then
-  echo "❌ Container $CONTAINER não encontrado. Instalação nova? Basta 'docker compose up -d'." >&2; exit 1
+  echo "❌ Container $CONTAINER not found. New installation? Just run 'docker compose up -d'." >&2; exit 1
 fi
 if [[ "$image" == "$NEW_IMAGE" ]]; then
-  echo "✅ $CONTAINER já está em $NEW_IMAGE — nada a migrar."; exit 0
+  echo "✅ $CONTAINER is already on $NEW_IMAGE — nothing to migrate."; exit 0
 fi
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/meili_data"}}{{.Name}}{{end}}{{end}}' "$CONTAINER")
-echo "→ Origem: $image | Destino: $NEW_IMAGE | Volume: $volume"
+echo "→ Source: $image | Target: $NEW_IMAGE | Volume: $volume"
 
-echo "→ Gerando dump na versão antiga..."
+echo "→ Creating a dump on the old version..."
 task=$(curl -fsS -X POST "${AUTH[@]}" "$URL/dumps" | grep -oE '"taskUid":[0-9]+' | cut -d: -f2)
 while :; do
   info=$(curl -fsS "${AUTH[@]}" "$URL/tasks/$task")
   status=$(grep -oE '"status":"[a-z]+"' <<<"$info" | cut -d'"' -f4)
   [[ "$status" == "succeeded" ]] && break
-  [[ "$status" == "failed" ]] && { echo "❌ Dump falhou: $info" >&2; exit 1; }
+  [[ "$status" == "failed" ]] && { echo "❌ Dump failed: $info" >&2; exit 1; }
   sleep 2
 done
 dump=$(grep -oE '"dumpUid":"[^"]+"' <<<"$info" | cut -d'"' -f4)
 echo "  dump: $dump.dump"
 
-echo "→ Parando serviços..."
+echo "→ Stopping services..."
 docker compose stop indexer web meilisearch
 docker compose rm -f meilisearch
 
-echo "→ Preservando banco antigo..."
+echo "→ Preserving the old database..."
 docker run --rm -v "$volume":/meili_data alpine \
   sh -c 'rm -rf /meili_data/data.ms.v1.7-bak && mv /meili_data/data.ms /meili_data/data.ms.v1.7-bak'
 
-echo "→ Importando dump em $NEW_IMAGE (pode demorar)..."
+echo "→ Importing the dump into $NEW_IMAGE (may take a while)..."
 docker run -d --name vidfind-meili-import -p 7799:7700 -v "$volume":/meili_data \
   -e MEILI_MASTER_KEY="$KEY" -e MEILI_ENV=production \
   "$NEW_IMAGE" meilisearch --import-dump "/meili_data/dumps/$dump.dump" >/dev/null
 until curl -fsS http://localhost:7799/health >/dev/null 2>&1; do
   if [[ "$(docker inspect -f '{{.State.Running}}' vidfind-meili-import)" != "true" ]]; then
     docker logs vidfind-meili-import | tail -20; docker rm vidfind-meili-import >/dev/null
-    echo "❌ Importação falhou. Banco antigo em data.ms.v1.7-bak (renomeie de volta para data.ms)." >&2; exit 1
+    echo "❌ Import failed. Old database in data.ms.v1.7-bak (rename it back to data.ms)." >&2; exit 1
   fi
   sleep 3
 done
 docker stop vidfind-meili-import >/dev/null && docker rm vidfind-meili-import >/dev/null
 
-echo "→ Subindo serviços..."
+echo "→ Starting services..."
 docker compose up -d --build meilisearch web indexer
-echo "✅ Migração concluída. O indexer configura o embedder e o Meilisearch vetoriza o acervo em background."
+echo "✅ Migration complete. The indexer configures the embedder and Meilisearch vectorizes the archive in the background."

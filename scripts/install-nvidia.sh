@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Prepara um servidor Debian 12/13 ou Ubuntu 22.04+ (amd64) para o VidFind usar a
-# GPU NVIDIA: driver, bibliotecas de vídeo (NVENC/NVDEC) e NVIDIA Container Toolkit.
-# Rode no servidor (ou na VM) que tem a placa e o Docker, não no host Proxmox.
+# Prepares a Debian 12/13 or Ubuntu 22.04+ (amd64) server so VidFind can use the
+# NVIDIA GPU: driver, video libraries (NVENC/NVDEC) and NVIDIA Container Toolkit.
+# Run it on the server (or VM) that has the card and Docker, not on the Proxmox host.
 #
-#   scripts/install-nvidia.sh --check        só mostra o que falta; não muda nada
-#   sudo scripts/install-nvidia.sh           instala o que falta, perguntando antes
-#   sudo scripts/install-nvidia.sh -y        idem, sem perguntar
+#   scripts/install-nvidia.sh --check        only shows what is missing; changes nothing
+#   sudo scripts/install-nvidia.sh           installs what is missing, asking first
+#   sudo scripts/install-nvidia.sh -y        same, without asking
 #
-# Regras: não troca um driver que já funciona; antes de instalar as bibliotecas,
-# simula e para se o apt quiser atualizar ou remover algo; não instala o Docker.
-# Ver docs/GPU.md.
+# Rules: does not replace a driver that already works; before installing the libraries,
+# it simulates and stops if apt wants to upgrade or remove something; does not install Docker.
+# See docs/GPU.md.
 set -euo pipefail
 export LC_ALL=C
 
 CHECK=0; YES=0
-APT_DIR="${APT_DIR:-/etc/apt}"   # alterado só nos testes
+APT_DIR="${APT_DIR:-/etc/apt}"   # changed only in tests
 TOOLKIT_URL="https://nvidia.github.io/libnvidia-container"
 CDI_SPEC="${CDI_SPEC:-/var/run/cdi/nvidia.yaml}"
 TOOLKIT_KEY="/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg"
@@ -27,7 +27,7 @@ warn() { echo "⚠️  $*"; }
 confirm() {
   [ "$YES" = 1 ] && return 0
   local ans=""
-  read -r -p "$1 [s/N] " ans || true
+  read -r -p "$1 [y/N] " ans || true
   [[ "$ans" =~ ^[sSyY]$ ]]
 }
 
@@ -41,7 +41,7 @@ has_lib() { [[ "$(ldconfig -p)" == *"$1"* ]]; }
 
 candidate() { apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ && $2 != "(none)" {print $2}'; }
 
-# Pacote de vídeo que acompanha o driver instalado, a partir do dono da libcuda:
+# Video package that goes with the installed driver, taken from the owner of libcuda:
 #   Ubuntu: libnvidia-compute-620-server → libnvidia-encode-620-server
 #   Debian: libcuda1                     → libnvidia-encode1
 encode_package() {
@@ -54,8 +54,8 @@ encode_package() {
   fi
 }
 
-# Os pacotes NVIDIA do Debian ficam em contrib/non-free. Acrescenta às linhas
-# "main" existentes (formatos .list e .sources), com backup ao lado.
+# Debian's NVIDIA packages live in contrib/non-free. Adds them to the existing
+# "main" lines (.list and .sources formats), with a backup alongside.
 enable_debian_components() {
   local f new
   for f in "$APT_DIR/sources.list" "$APT_DIR"/sources.list.d/*.list "$APT_DIR"/sources.list.d/*.sources; do
@@ -76,18 +76,18 @@ enable_debian_components() {
     [ "$new" = "$(cat "$f")" ] && continue
     cp -p "$f" "$f.vidfind.bak"
     printf '%s\n' "$new" > "$f"
-    info "Componentes contrib/non-free ativados em $f (backup: $f.vidfind.bak)"
+    info "contrib/non-free components enabled in $f (backup: $f.vidfind.bak)"
   done
 }
 
 install_driver() {
   if [ -n "$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'nvidia-kernel-*' 'nvidia-headless-*' 'nvidia-driver*' 'linux-modules-nvidia-*' 2>/dev/null | grep '^ii' || true)" ]; then
-    die "Há um driver NVIDIA instalado, mas o nvidia-smi não funciona. Se acabou de instalar, reinicie. Senão, veja: dmesg | grep -i nvidia"
+    die "An NVIDIA driver is installed, but nvidia-smi does not work. If you just installed it, reboot. Otherwise see: dmesg | grep -i nvidia"
   fi
   if command -v mokutil >/dev/null && mokutil --sb-state 2>/dev/null | grep -qi 'secureboot enabled'; then
-    warn "Secure Boot ligado: o módulo do driver pode ser recusado. Desligue na BIOS/UEFI ou assine o módulo."
+    warn "Secure Boot is on: the driver module may be rejected. Turn it off in the BIOS/UEFI or sign the module."
   fi
-  confirm "Instalar o driver NVIDIA? Será preciso reiniciar o servidor depois." || die "Cancelado."
+  confirm "Install the NVIDIA driver? The server will need a reboot afterwards." || die "Canceled."
 
   if [ "$ID" = ubuntu ]; then
     apt-get update
@@ -96,17 +96,17 @@ install_driver() {
     local branch
     branch="$(dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 'libnvidia-compute-*' 2>/dev/null \
       | sed -nE 's/^ii +libnvidia-compute-([0-9]+(-server)?)$/\1/p' | sort -V | tail -n1)"
-    [ -n "$branch" ] || die "O ubuntu-drivers não instalou nenhum driver. Veja: ubuntu-drivers list --gpgpu"
+    [ -n "$branch" ] || die "ubuntu-drivers did not install any driver. See: ubuntu-drivers list --gpgpu"
     apt-get install -y "nvidia-utils-$branch" "libnvidia-encode-$branch"
   else
     enable_debian_components
     apt-get update
-    [ -n "$(candidate nvidia-kernel-dkms)" ] || die "nvidia-kernel-dkms não encontrado. Ative contrib, non-free e non-free-firmware no apt."
+    [ -n "$(candidate nvidia-kernel-dkms)" ] || die "nvidia-kernel-dkms not found. Enable contrib, non-free and non-free-firmware in apt."
     apt-get install -y "linux-headers-$(uname -r)"
-    # Sem interface gráfica: só módulo do kernel, CUDA, nvidia-smi e vídeo.
+    # No graphical interface: only the kernel module, CUDA, nvidia-smi and video.
     apt-get install -y nvidia-kernel-dkms nvidia-smi libcuda1 libnvidia-encode1 libnvcuvid1 nvidia-persistenced
   fi
-  ok "Driver instalado. Reinicie o servidor e rode este script de novo para concluir."
+  ok "Driver installed. Reboot the server and run this script again to finish."
   exit 0
 }
 
@@ -114,25 +114,25 @@ install_encode() {
   local pkg="$1" driver="$2" cand sim
   apt-get update
   cand="$(candidate "$pkg")"
-  [ -n "$cand" ] || die "Pacote $pkg não encontrado no apt."
+  [ -n "$cand" ] || die "Package $pkg not found in apt."
   case "$cand" in
     "$driver"-*) ;;
-    *) die "$pkg está na versão $cand, mas o driver é $driver. Atualize o driver, reinicie e rode de novo." ;;
+    *) die "$pkg is at version $cand, but the driver is $driver. Update the driver, reboot and run again." ;;
   esac
   sim="$(apt-get install -s "$pkg=$cand")"
   grep -E '^(Inst|Remv)' <<<"$sim" || true
   if grep -qE '^Remv|^Inst [^ ]+ \[' <<<"$sim"; then
-    die "O apt quer atualizar ou remover pacotes já instalados. Nada foi alterado."
+    die "apt wants to upgrade or remove installed packages. Nothing was changed."
   fi
-  confirm "Instalar os pacotes acima?" || die "Cancelado."
+  confirm "Install the packages above?" || die "Canceled."
   apt-get install -y "$pkg=$cand"
   ldconfig
-  has_lib libnvidia-encode.so.1 || die "$pkg instalado, mas a biblioteca libnvidia-encode não apareceu."
-  ok "Conversão de vídeo na GPU: $pkg $cand"
+  has_lib libnvidia-encode.so.1 || die "$pkg installed, but the libnvidia-encode library did not show up."
+  ok "Video conversion on the GPU: $pkg $cand"
 }
 
-# O Docker monta nos containers só as bibliotecas desta lista, gerada quando o servidor liga.
-# Uma biblioteca instalada depois fica de fora até a lista ser refeita.
+# Docker mounts into containers only the libraries in this list, generated when the server boots.
+# A library installed later stays out until the list is rebuilt.
 cdi_stale() { [ -f "$CDI_SPEC" ] && ! grep -q 'libnvidia-encode' "$CDI_SPEC"; }
 
 refresh_cdi() {
@@ -141,14 +141,14 @@ refresh_cdi() {
   else
     nvidia-ctk cdi generate --output="$CDI_SPEC"
   fi
-  ! cdi_stale || die "A lista $CDI_SPEC foi refeita, mas continua sem a biblioteca libnvidia-encode."
-  ok "Lista de bibliotecas da GPU para o Docker atualizada"
+  ! cdi_stale || die "The list $CDI_SPEC was rebuilt, but still lacks the libnvidia-encode library."
+  ok "GPU library list for Docker updated"
 }
 
 docker_has_nvidia() { [[ "$(docker info --format '{{json .Runtimes}}' 2>/dev/null)" == *'"nvidia"'* ]]; }
 
 install_toolkit() {
-  confirm "Instalar/configurar o NVIDIA Container Toolkit? O Docker será reiniciado, e os containers também." || die "Cancelado."
+  confirm "Install/configure the NVIDIA Container Toolkit? Docker will restart, and so will the containers." || die "Canceled."
   if ! command -v nvidia-ctk >/dev/null; then
     apt-get update
     apt-get install -y ca-certificates curl gnupg
@@ -162,8 +162,8 @@ install_toolkit() {
   fi
   nvidia-ctk runtime configure --runtime=docker
   systemctl restart docker
-  docker_has_nvidia || die "O Docker reiniciou, mas não reconheceu o runtime nvidia. Veja: docker info"
-  ok "Docker com acesso à GPU"
+  docker_has_nvidia || die "Docker restarted, but did not recognize the nvidia runtime. See: docker info"
+  ok "Docker has access to the GPU"
 }
 
 main() {
@@ -171,77 +171,77 @@ main() {
     case "$1" in
       --check) CHECK=1 ;;
       -y|--yes) YES=1 ;;
-      -h|--help) echo "uso: install-nvidia.sh [--check] [-y]"; exit 0 ;;
-      *) die "Opção desconhecida: $1 (use --check, -y ou --help)" ;;
+      -h|--help) echo "usage: install-nvidia.sh [--check] [-y]"; exit 0 ;;
+      *) die "Unknown option: $1 (use --check, -y or --help)" ;;
     esac
     shift
   done
 
   # shellcheck disable=SC1091
   . /etc/os-release
-  case "$ID" in debian|ubuntu) ;; *) die "Sistema não suportado: ${PRETTY_NAME:-$ID}. Só Debian e Ubuntu." ;; esac
-  [ "$(dpkg --print-architecture)" = amd64 ] || die "Só amd64 é suportado."
-  [ "$CHECK" = 1 ] || [ "$(id -u)" = 0 ] || die "Rode com sudo, ou use --check para só consultar."
-  info "Sistema: $PRETTY_NAME"
+  case "$ID" in debian|ubuntu) ;; *) die "Unsupported system: ${PRETTY_NAME:-$ID}. Debian and Ubuntu only." ;; esac
+  [ "$(dpkg --print-architecture)" = amd64 ] || die "Only amd64 is supported."
+  [ "$CHECK" = 1 ] || [ "$(id -u)" = 0 ] || die "Run with sudo, or use --check to only inspect."
+  info "System: $PRETTY_NAME"
 
-  # 0x10de = NVIDIA; classe 0x03 = vídeo
+  # 0x10de = NVIDIA; class 0x03 = display
   local d found=0 missing=0 driver pkg
   for d in /sys/bus/pci/devices/*; do
     [ -r "$d/vendor" ] && [ "$(cat "$d/vendor")" = 0x10de ] && [[ "$(cat "$d/class")" == 0x03* ]] && found=1
   done
-  [ "$found" = 1 ] || die "Nenhuma placa NVIDIA encontrada. Em VM, confira o repasse da placa (PCI passthrough)."
+  [ "$found" = 1 ] || die "No NVIDIA card found. In a VM, check the card passthrough (PCI passthrough)."
 
   # 1. Driver
   driver="$(driver_version)"
   if [ -n "$driver" ]; then
     ok "Driver $driver ($(nvidia-smi --query-gpu=name --format=csv,noheader | head -n1))"
   elif [ "$CHECK" = 1 ]; then
-    warn "Driver: ausente ou sem funcionar"; missing=1
+    warn "Driver: missing or not working"; missing=1
   else
     install_driver
   fi
 
-  # 2. Bibliotecas de vídeo
+  # 2. Video libraries
   if has_lib libnvidia-encode.so.1; then
-    ok "Biblioteca de conversão de vídeo (NVENC)"
+    ok "Video conversion library (NVENC)"
   elif [ -n "$driver" ]; then
     pkg="$(encode_package)"
     if [ "$CHECK" = 1 ]; then
-      warn "Biblioteca de conversão de vídeo: falta ${pkg:-libnvidia-encode}"; missing=1
+      warn "Video conversion library: ${pkg:-libnvidia-encode} is missing"; missing=1
     elif [ -n "$pkg" ]; then
       install_encode "$pkg" "$driver"
     else
-      die "O driver não veio do apt. Reinstale-o pelo mesmo método, incluindo a biblioteca libnvidia-encode."
+      die "The driver did not come from apt. Reinstall it the same way, including the libnvidia-encode library."
     fi
   fi
 
   # 3. Docker + NVIDIA Container Toolkit
   if ! command -v docker >/dev/null; then
-    warn "Docker não instalado. Siga https://docs.docker.com/engine/install/$ID/ e rode este script de novo."; missing=1
+    warn "Docker is not installed. Follow https://docs.docker.com/engine/install/$ID/ and run this script again."; missing=1
   elif ! docker info >/dev/null 2>&1; then
-    warn "Sem acesso ao Docker: serviço parado ou usuário sem permissão."; missing=1
+    warn "No access to Docker: service stopped or user without permission."; missing=1
   elif docker_has_nvidia; then
-    ok "Docker com acesso à GPU"
+    ok "Docker has access to the GPU"
   elif [ "$CHECK" = 1 ]; then
-    warn "NVIDIA Container Toolkit: falta instalar ou configurar no Docker"; missing=1
+    warn "NVIDIA Container Toolkit: needs to be installed or configured in Docker"; missing=1
   else
     install_toolkit
   fi
 
-  # 4. Lista de bibliotecas que o Docker repassa aos containers
+  # 4. List of libraries Docker passes to containers
   if has_lib libnvidia-encode.so.1 && cdi_stale; then
     if [ "$CHECK" = 1 ]; then
-      warn "Lista de bibliotecas da GPU para o Docker: desatualizada (sem NVENC)"; missing=1
+      warn "GPU library list for Docker: outdated (no NVENC)"; missing=1
     else
       refresh_cdi
     fi
   fi
 
   if [ "$missing" = 1 ]; then
-    [ "$CHECK" = 1 ] && info "Para instalar: sudo scripts/install-nvidia.sh"
+    [ "$CHECK" = 1 ] && info "To install: sudo scripts/install-nvidia.sh"
     exit 1
   fi
-  ok "Servidor pronto. Na pasta do VidFind, com docker-compose.gpu.yml ativo no COMPOSE_FILE:"
+  ok "Server ready. In the VidFind folder, with docker-compose.gpu.yml active in COMPOSE_FILE:"
   echo "   docker compose up -d --force-recreate indexer"
 }
 

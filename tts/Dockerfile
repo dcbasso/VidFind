@@ -1,5 +1,5 @@
-# Narração da aba Criar: Kokoro-82M (Apache 2.0) na CPU, só na rede interna.
-# O kokoro-onnx (MIT) usa o espeak-ng (GPL-3) para a pronúncia, instalado pelo pip nesta imagem.
+# Narration of the Create tab: Kokoro-82M (Apache 2.0) on CPU, internal network only.
+# kokoro-onnx (MIT) uses espeak-ng (GPL-3) for pronunciation, installed by pip into this image.
 FROM python:3.12-slim
 
 WORKDIR /app

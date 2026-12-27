@@ -1,14 +1,14 @@
-# Geração de imagens para a aba Criar: ComfyUI só como motor (API na rede interna, sem porta publicada).
+# Image generation for the Create tab: ComfyUI only as the engine (API on the internal network, no published port).
 FROM python:3.12-slim
 
 WORKDIR /opt/comfyui
 
-# Versões fixadas: ComfyUI e o leitor de GGUF mudam os nós entre releases.
+# Pinned versions: ComfyUI and the GGUF reader change nodes between releases.
 ARG COMFYUI_REF=v0.50.0
 ARG GGUF_REF=6ea2651e7df66d7585f6ffee804b20e92fb38b8a
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu130
 
-# o PyTorch compila kernels na hora de gerar: sem compilador C toda geração falha
+# PyTorch compiles kernels at generation time: without a C compiler every generation fails
 RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 
