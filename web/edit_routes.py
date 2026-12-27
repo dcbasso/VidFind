@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Edição por plano: o modelo propõe (JSON), o servidor valida, a PESSOA aprova, o worker executa.
+"""Plan-based editing: the model proposes (JSON), the server validates, the PERSON approves, the worker runs.
 
-O modelo nunca enfileira nada. Aprovar exige sessão de navegador (não API key), para que um agente
-externo não possa aprovar o próprio plano. Planos e arquivos são só do dono (alheio = 404).
+The model never queues anything. Approving requires a browser session (not an API key), so that an external
+agent cannot approve its own plan. Plans and files belong to the owner only (someone else's = 404).
 """
 
 import json
@@ -59,17 +59,17 @@ def _view(p: dict) -> dict:
     p = dict(p)
     p.pop("user_id", None)
     p["reason"] = json.loads(p["proposal_json"]).get("reason", "") if p.get("proposal_json") else ""
-    for k in ("prompt_json", "proposal_json"):     # grande demais para listas; o prompt sai só no detalhe
+    for k in ("prompt_json", "proposal_json"):     # too large for lists; the prompt only comes out in the detail
         p.pop(k, None)
     p["output_ready"] = bool(p.get("output_path")) and p.get("job_status") == "completed"
-    p.pop("output_path", None)           # caminho interno do servidor não sai pela API
+    p.pop("output_path", None)           # internal server path does not go out through the API
     p["estimated_duration"] = edits.estimate_duration(p["plan"], p.get("video_duration") or 0)
     return p
 
 
 def _plan_with_model(provider, model_name, messages, duration, chat=None):
-    """Pede o plano; uma única segunda tentativa devolvendo o motivo da recusa. Levanta EditError.
-    Devolve (plano, {"messages", "response"}) exatamente como foram trocados."""
+    """Asks for the plan; a single second attempt returning the reason for the refusal. Raises EditError.
+    Returns (plan, {"messages", "response"}) exactly as they were exchanged."""
     error = ""
     for attempt in range(2):
         resp = (chat or ai.chat)(provider, model_name, messages, temperature=0.1)
@@ -101,8 +101,8 @@ def _transcript_of(video: dict) -> list:
 
 
 def _cut_ops(d: dict, video: dict) -> tuple[list, str | None]:
-    """Operações marcadas pela pessoa. Sem início e fim, com ampliação, vale o vídeo inteiro.
-    Devolve (ops, motivo da recusa)."""
+    """Operations marked by the person. Without start and end, with upscaling, the whole video applies.
+    Returns (ops, reason for refusal)."""
     up = d.get("upscale")
     ops = []
     if not (up and d.get("start") is None and d.get("end") is None):
@@ -133,7 +133,7 @@ def _cut_ops(d: dict, video: dict) -> tuple[list, str | None]:
 @bp.post("/api/edits/manual")
 @scope_required("write")
 def edits_manual():
-    """Corte marcado pela pessoa no player. O clique é a aprovação, por isso exige sessão de navegador."""
+    """Cut marked by the person in the player. The click is the approval, hence it requires a browser session."""
     if request.headers.get("Authorization"):
         return jsonify({"error": "approval_requires_session"}), 403
     me = load_current_user()
@@ -215,7 +215,7 @@ def edits_plan():
 
 
 def _ask_cuts(provider, model_name, messages, duration, segs, max_seconds, chat=None):
-    """Uma chamada por bloco, com uma segunda tentativa. Devolve (candidatos, {"messages", "response"})."""
+    """One call per block, with a second attempt. Returns (candidates, {"messages", "response"})."""
     error = ""
     for _ in range(2):
         text = ai.message_text((chat or ai.chat)(provider, model_name, messages, temperature=0.2))
@@ -231,7 +231,7 @@ def _ask_cuts(provider, model_name, messages, duration, segs, max_seconds, chat=
 @bp.post("/api/edits/suggest")
 @scope_required("write")
 def edits_suggest():
-    """O modelo propõe vários cortes; nada é gerado até a pessoa aprovar cada um."""
+    """The model proposes several cuts; nothing is generated until the person approves each one."""
     me = load_current_user()
     d = _body()
     instruction = str(d.get("instruction") or "").strip()[:MAX_INSTRUCTION]
@@ -269,7 +269,7 @@ def edits_suggest():
         msgs = cut_suggest.messages(instruction, video["name"], duration, block, per_block, max_seconds)
         try:
             found, prompt = _ask_cuts(provider, full["model"], msgs, duration, segs, max_seconds, chat)
-        except edits.EditError as e:       # um bloco ruim não derruba os outros
+        except edits.EditError as e:       # a bad block does not bring the others down
             rejected = str(e)
             continue
         except Exception:
@@ -283,7 +283,7 @@ def edits_suggest():
         return jsonify({"error": "plan_rejected", "reason": rejected or "no_cuts"}), 422
     batch = uuid.uuid4().hex
     saved = []
-    for c in reversed(chosen):       # a lista mostra o mais novo primeiro: assim sai na ordem do vídeo
+    for c in reversed(chosen):       # the list shows the newest first: this way it comes out in video order
         prompt = c.pop("prompt")
         plan = edits.validate_plan({"summary": c["reason"], "ops": [
             {"op": "cut", "segments": [{"start": c["start"], "end": c["end"]}]}]}, duration)
@@ -328,7 +328,7 @@ def edits_approve(pid: int):
         return jsonify({"error": "not_found"}), 404
     d = _body()
     if cur["batch_id"] and cur["status"] == "proposed" and d:
-        # candidato de sugestão: a pessoa pode ajustar o trecho e escolher o formato antes de gerar
+        # suggestion candidate: the person can adjust the excerpt and choose the format before generating
         ops, reason = _cut_ops({**d, "start": d.get("start", 0)}, get_video_by_id(cur["video_id"]))
         if reason:
             return jsonify({"error": "plan_rejected", "reason": reason}), 422
@@ -345,7 +345,7 @@ def edits_approve(pid: int):
 
 
 def _safe_output(path: str | None) -> Path | None:
-    """Só arquivos dentro de VIDEOS_PATH/.edits."""
+    """Only files inside VIDEOS_PATH/.edits."""
     if not path:
         return None
     root = (Path(VIDEOS_PATH) / ".edits").resolve()
@@ -367,7 +367,7 @@ def _free_file(folder: str, name: str) -> Path:
 @bp.post("/api/edits/<int:pid>/promote")
 @scope_required("write")
 def edits_promote(pid: int):
-    """O corte vira um vídeo original do acervo: o arquivo vai para RAW/<coleção> e é indexado."""
+    """The cut becomes an original video of the archive: the file goes to RAW/<collection> and is indexed."""
     me = load_current_user()
     p = get_edit_plan(pid, me["id"])
     if not p:

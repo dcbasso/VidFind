@@ -1,6 +1,6 @@
-"""Compara modelos de visão nos mesmos frames (ver docs/GPU.md). Roda dentro do container indexer:
-  docker cp scripts/vision-bench.py ad-search-indexer:/tmp/ && docker exec ad-search-indexer python /tmp/vision-bench.py <modelo> /tmp/out.jsonl
-Ajuste FRAMES para vídeos do seu acervo."""
+"""Compares vision models on the same frames (see docs/GPU.md). Runs inside the indexer container:
+  docker cp scripts/vision-bench.py ad-search-indexer:/tmp/ && docker exec ad-search-indexer python /tmp/vision-bench.py <model> /tmp/out.jsonl
+Adjust FRAMES to videos of your archive."""
 import base64, json, subprocess, sys, time, requests
 OLL = "http://ollama:11434"
 FRAMES = [("/videos/720p/C9978_169_4k_720p.mp4", s) for s in (10, 30, 60, 90)] + \
@@ -12,7 +12,7 @@ P_STRICT = ("Descreva em português do Brasil apenas o que é claramente visíve
             "se algo for incerto, omita. Seja conciso (1-2 frases).")
 VARIANTS = [("atual", P_CUR, None), ("restrito_t0.1", P_STRICT, 0.1)]
 model, out = sys.argv[1], sys.argv[2]
-# Opcional: 3o argumento "caminho:seg,caminho:seg" substitui FRAMES; BENCH_ONLY_STRICT=1 roda so o prompt de producao
+# Optional: 3rd argument "path:sec,path:sec" replaces FRAMES; BENCH_ONLY_STRICT=1 runs only the production prompt
 if len(sys.argv) > 3:
     FRAMES = [(f.rsplit(":", 1)[0], int(f.rsplit(":", 1)[1])) for f in sys.argv[3].split(",")]
 import os

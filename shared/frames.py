@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Um quadro do vídeo como arquivo de imagem, do jeito que ele aparece na tela."""
+"""A video frame as an image file, the way it appears on screen."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import subprocess
 
 FORMATS = {"png": [], "jpg": ["-q:v", "2"]}
 TIMEOUT = 600
-# desentrelaça só o que é entrelaçado e corrige pixel não quadrado (DVD)
+# deinterlaces only what is interlaced and fixes non-square pixels (DVD)
 FILTERS = "yadif=deint=interlaced,scale='trunc(iw*sar/2)*2':ih,setsar=1"
 
 
@@ -26,5 +26,5 @@ def grab(src: str, dst: str, seconds: float, fmt: str) -> None:
         subprocess.run(cmd, check=True, capture_output=True, timeout=TIMEOUT)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         raise FrameError("frame_failed", 422) from None
-    if not os.path.isfile(dst) or not os.path.getsize(dst):     # instante depois do fim: nada sai
+    if not os.path.isfile(dst) or not os.path.getsize(dst):     # instant after the end: nothing comes out
         raise FrameError("time_invalid")

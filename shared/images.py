@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Imagens do acervo: validação, ficha técnica, metadados da foto (EXIF) e miniatura.
+"""Archive images: validation, technical data, photo metadata (EXIF) and thumbnail.
 
-Só o `web` usa este módulo (precisa do Pillow, importado dentro das funções). A ficha é gravada na hora do envio,
-na mesma tabela dos vídeos, então o worker não precisa abrir imagens."""
+Only `web` uses this module (it needs Pillow, imported inside the functions). The technical data is written at upload time,
+in the same table as the videos, so the worker does not need to open images."""
 
 from __future__ import annotations
 
@@ -13,37 +13,37 @@ from pathlib import Path
 
 from shared import tech
 
-# extensão -> formato que o conteúdo precisa ter. SVG fica de fora: pode levar script.
+# extension -> format the content must have. SVG is left out: it may carry script.
 _FORMATS = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".gif": "GIF"}
 _CODEC = {"JPEG": "mjpeg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}
 _ORIENTATION = 0x0112
 
 
 class ImageError(ValueError):
-    """Código de erro da API."""
+    """API error code."""
 
 
 def _open(path: Path):
     from PIL import Image
     try:
-        # MPO (foto de celular com duas imagens) sai do próprio leitor de JPEG: pedir "MPO" aqui quebra PNG e WebP
+        # MPO (phone photo with two images) comes out of the JPEG reader itself: asking for "MPO" here breaks PNG and WebP
         img = Image.open(path, formats=sorted(set(_FORMATS.values())))
     except Exception as e:
         raise ImageError("image_invalid") from e
     if (img.format or "").replace("MPO", "JPEG") != _FORMATS.get(Path(path).suffix.lower()):
         img.close()
-        raise ImageError("image_invalid")          # conteúdo que não bate com a extensão
+        raise ImageError("image_invalid")          # content that does not match the extension
     return img
 
 
 def _size(img) -> tuple[int, int]:
-    """Largura e altura como a foto aparece (celular grava deitado e marca a rotação)."""
+    """Width and height as the photo appears (phones record sideways and flag the rotation)."""
     w, h = img.size
     return (h, w) if img.getexif().get(_ORIENTATION) in (5, 6, 7, 8) else (w, h)
 
 
 def probe(path: Path) -> dict:
-    """Valida o arquivo e devolve o mesmo formato do ffprobe, para gravar a ficha técnica."""
+    """Validates the file and returns the same format as ffprobe, to write the technical data."""
     with _open(path) as img:
         try:
             img.verify()
@@ -84,7 +84,7 @@ def _text(value) -> str:
 
 
 def info(path: Path) -> dict:
-    """Dimensões, modo de cor e o que a câmera gravou. Campo ausente ou ilegível fica de fora."""
+    """Dimensions, color mode and what the camera recorded. A missing or unreadable field is left out."""
     with _open(path) as img:
         width, height = _size(img)
         out = {"format": _FORMATS[Path(path).suffix.lower()], "width": width, "height": height, "mode": img.mode,
@@ -123,10 +123,10 @@ def thumbnail(src: str, dst: Path, width: int) -> bool:
     os.close(fd)
     try:
         with _open(Path(src)) as img:
-            img.draft("RGB", (width, width))           # JPEG grande: decodifica já reduzido
+            img.draft("RGB", (width, width))           # large JPEG: decode already reduced
             shot = ImageOps.exif_transpose(img)
             shot.thumbnail((width, width))
-            if shot.mode != "RGB":                     # transparência vira fundo branco
+            if shot.mode != "RGB":                     # transparency becomes a white background
                 flat = Image.new("RGB", shot.size, "white")
                 rgba = shot.convert("RGBA")
                 flat.paste(rgba, mask=rgba.getchannel("A"))
@@ -140,10 +140,10 @@ def thumbnail(src: str, dst: Path, width: int) -> bool:
         Path(tmp).unlink(missing_ok=True)
 
 
-_TIFF_TAGS = (0x010E, 0x010F, 0x0110, 0x0131, 0x0132, 0x013B, 0x8298)    # descrição, câmera, data, autor, direitos
+_TIFF_TAGS = (0x010E, 0x010F, 0x0110, 0x0131, 0x0132, 0x013B, 0x8298)    # description, camera, date, author, rights
 _SAVE = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "tiff": "TIFF", "avif": "AVIF"}
 _QUALITY = {"high": 92, "balanced": 82, "economy": 65}
-_AVIF_QUALITY = {"high": 80, "balanced": 65, "economy": 50}     # a escala do AVIF é outra
+_AVIF_QUALITY = {"high": 80, "balanced": 65, "economy": 50}     # the AVIF scale is different
 
 
 def output_formats() -> list[str]:
@@ -152,7 +152,7 @@ def output_formats() -> list[str]:
 
 
 def source_info(path: Path) -> dict:
-    """O que o conversor precisa saber da imagem original."""
+    """What the converter needs to know about the original image."""
     data = info(path)
     return {"kind": "image", "ext": Path(path).suffix.lower().lstrip("."), "width": data["width"],
             "height": data["height"], "size": data["size"], "animated": data["animated"],
@@ -160,10 +160,10 @@ def source_info(path: Path) -> dict:
 
 
 def convert(src: str, dst: str, spec: dict) -> None:
-    """Grava `dst` no formato e tamanho de `spec` (já validado). Animação sai só com o primeiro quadro.
+    """Writes `dst` in the format and size of `spec` (already validated). Animation comes out with the first frame only.
 
-    Metadados só vão para o arquivo novo quando pedidos: a imagem é refeita a partir dos pixels, então
-    XMP e comentários (onde também pode haver localização) nunca passam."""
+    Metadata only goes into the new file when requested: the image is rebuilt from the pixels, so
+    XMP and comments (where there may also be location) never get through."""
     from PIL import Image, ImageOps
     with _open(Path(src)) as img:
         shot = ImageOps.exif_transpose(img)
@@ -171,12 +171,12 @@ def convert(src: str, dst: str, spec: dict) -> None:
         exif = shot.getexif()
         kept = None
         if spec["meta"] != "none" and len(exif) and spec["fmt"] == "tiff":
-            # o TIFF do Pillow não grava os blocos da câmera nem o de GPS: vão só os dados básicos
+            # Pillow's TIFF does not write the camera or GPS blocks: only the basic data goes
             flat = Image.Exif()
             flat.update({tag: exif[tag] for tag in _TIFF_TAGS if tag in exif})
             kept = flat.tobytes() if len(flat) else None
         elif spec["meta"] != "none" and len(exif):
-            exif.get_ifd(0x8769)                        # carrega a ficha da câmera antes de regravar
+            exif.get_ifd(0x8769)                        # loads the camera record before saving again
             if spec["meta"] == "nogps":
                 exif.pop(0x8825, None)
             elif 0x8825 in exif:
@@ -186,7 +186,7 @@ def convert(src: str, dst: str, spec: dict) -> None:
         fmt = spec["fmt"]
         alpha = shot.mode in ("RGBA", "LA", "PA") or "transparency" in shot.info
         if shot.mode == "CMYK":
-            icc = None                                   # o perfil de cor CMYK não serve ao RGB
+            icc = None                                   # the CMYK color profile does not suit RGB
         if alpha and fmt != "jpg":
             shot = shot.convert("RGBA")
         elif alpha:

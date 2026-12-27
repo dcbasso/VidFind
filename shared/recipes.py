@@ -1,13 +1,13 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Receitas: pedidos de edição reutilizáveis (objetivo, regras, início/fim, formato, estrutura, exemplos).
+"""Recipes: reusable edit requests (goal, rules, start/end, format, structure, examples).
 
-Aqui só há texto e validação. Executar uma receita (plano → aprovação → fila) é o passo 7.
+There is only text and validation here. Executing a recipe (plan → approval → queue) is step 7.
 """
 
 from __future__ import annotations
 
-# Ordem = ordem de exibição e do Markdown. (chave, título no Markdown)
+# Order = display and Markdown order. (key, title in the Markdown)
 FIELDS = (
     ("goal", "Objetivo"),
     ("rules", "Regras"),
@@ -28,7 +28,7 @@ class RecipeError(ValueError):
 
 
 def clean_content(raw) -> dict:
-    """Mantém só os campos conhecidos, como texto aparado; descarta vazios e recusa tamanhos absurdos."""
+    """Keeps only the known fields, as trimmed text; discards empty ones and refuses absurd sizes."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -65,7 +65,7 @@ def clean_description(desc) -> str:
 
 
 def to_markdown(recipe: dict) -> str:
-    """Formato de troca para agentes/MCP e para copiar e colar."""
+    """Exchange format for agents/MCP and for copy and paste."""
     lines = [f"# {recipe['name']}", ""]
     if recipe.get("description"):
         lines += [recipe["description"], ""]
@@ -77,5 +77,5 @@ def to_markdown(recipe: dict) -> str:
 
 
 def to_prompt(recipe: dict) -> str:
-    """Texto que o passo 7 injeta no planejador. Mesmo conteúdo do Markdown, sem o título do arquivo."""
+    """Text that step 7 injects into the planner. Same content as the Markdown, without the file title."""
     return to_markdown(recipe).split("\n", 2)[-1].strip()

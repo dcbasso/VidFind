@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Ficha técnica dos vídeos: contêiner, vídeo, todas as faixas de áudio e legendas embutidas.
+"""Video technical data: container, video, all audio tracks and embedded subtitles.
 
-O worker chama `scan()` em segundo plano: lê o arquivo original de todo vídeo sem ficha ou cujo arquivo
-mudou (upload, pasta de rede, download, corte promovido e o acervo antigo). Não altera arquivos.
-Os campos que viram filtro ficam em colunas; o resto sai do JSON do ffprobe (`probe_json`)."""
+The worker calls `scan()` in the background: it reads the original file of every video without technical data or whose file
+changed (upload, network folder, download, promoted cut and the old archive). It does not change files.
+The fields that become filters are stored in columns; the rest comes from the ffprobe JSON (`probe_json`)."""
 
 from __future__ import annotations
 
@@ -42,34 +42,34 @@ def _fps(stream: dict) -> float | None:
 
 
 def _rate(stream: dict) -> str | None:
-    """Taxa nominal como fração ("30000/1001"), para o ffmpeg repetir sem arredondar."""
+    """Nominal rate as a fraction ("30000/1001"), so ffmpeg repeats it without rounding."""
     def value(text):
         num, _, den = str(text or "").partition("/")
         n, d = _float(num), _float(den or 1)
         return n / d if n and d else None
     real, mean = stream.get("r_frame_rate"), stream.get("avg_frame_rate")
     r, a = value(real), value(mean)
-    if r and (not a or abs(r - a) / a < 0.02):       # em vídeo entrelaçado o r pode ser o dobro
+    if r and (not a or abs(r - a) / a < 0.02):       # in interlaced video r may be double
         return real
     return mean if a else None
 
 
 def classify_timing(stamps: list[float]) -> dict:
-    """Taxa fixa ou variável, pelos instantes dos quadros. `irregular` = intervalos fora do padrão."""
+    """Constant or variable rate, from the frame instants. `irregular` = intervals off the pattern."""
     ordered = sorted(stamps)
     steps = [b - a for a, b in zip(ordered, ordered[1:]) if b - a > 0]
     if not steps:
         return {}
     typical = statistics.median(steps)
-    slack = max(0.0015, typical * 0.1)               # MKV guarda o tempo em milissegundos
+    slack = max(0.0015, typical * 0.1)               # MKV stores time in milliseconds
     odd = sum(1 for d in steps if abs(d - typical) > slack)
-    mean = len(steps) / sum(steps)       # a média não sofre com o arredondamento de cada intervalo
+    mean = len(steps) / sum(steps)       # the average does not suffer from the rounding of each interval
     low, high = (1 / max(steps), 1 / min(steps)) if odd else (mean, mean)
     return {"mode": "vfr" if odd else "cfr", "fps_min": round(low, 2), "fps_max": round(high, 2), "irregular": odd}
 
 
 def frame_timing(path: str) -> dict:
-    """Lê os pacotes do vídeo (sem decodificar). {} quando não dá para medir."""
+    """Reads the video packets (without decoding). {} when it cannot be measured."""
     cmd = ["ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries", "packet=pts_time,dts_time",
            "-of", "csv=p=0", str(path)]
     pts, dts = [], []
@@ -81,7 +81,7 @@ def frame_timing(path: str) -> dict:
         parts = line.split(",")
         pts.append(_float(parts[0]))
         dts.append(_float(parts[1]) if len(parts) > 1 else None)
-    # DVD e TV deixam pacotes sem pts: pular criaria um buraco que não existe
+    # DVD and TV leave packets without pts: skipping would create a gap that does not exist
     stamps = pts if None not in pts else dts
     return classify_timing([x for x in stamps if x is not None])
 
@@ -94,7 +94,7 @@ def _rotation(stream: dict) -> int:
 
 
 def resolution_class(width: int | None, height: int | None) -> str | None:
-    """4k, fhd, hd ou sd, pelo lado maior ou menor (vale para vídeo em pé)."""
+    """4k, fhd, hd or sd, by the longer or shorter side (works for upright video)."""
     if not width or not height:
         return None
     long, short = max(width, height), min(width, height)
@@ -117,7 +117,7 @@ def _track(stream: dict) -> dict:
 
 
 def describe(probe: dict) -> dict:
-    """JSON do ffprobe no formato da API (sem o caminho do arquivo)."""
+    """ffprobe JSON in the API format (without the file path)."""
     fmt = probe.get("format") or {}
     streams = probe.get("streams") or []
     stream = next((s for s in streams if s.get("codec_type") == "video"
@@ -125,7 +125,7 @@ def describe(probe: dict) -> dict:
     video = None
     if stream:
         width, height, rotation = stream.get("width"), stream.get("height"), _rotation(stream)
-        if rotation in (90, 270):              # celular grava deitado e marca a rotação
+        if rotation in (90, 270):              # phones record sideways and flag the rotation
             width, height = height, width
         num, _, den = str(stream.get("sample_aspect_ratio") or "").partition(":")
         aspect = _float(num) / _float(den) if _float(num) and _float(den) else 1
@@ -163,7 +163,7 @@ def describe(probe: dict) -> dict:
 
 
 def _source(raw_path: str, play_path: str) -> tuple[str, int | None, float | None]:
-    """Arquivo que a ficha descreve (o original; a versão do player se ele sumiu), com tamanho e data."""
+    """File the technical data describes (the original; the player version if it is gone), with size and date."""
     for path in (raw_path, play_path):
         try:
             st = Path(path).stat()
@@ -185,7 +185,7 @@ def pending(db_path: str | None = None) -> list[tuple[int, str, int | None, floa
     todo = []
     for r in rows:
         source = _source(r["raw_path"], r["play_path"])
-        # fichas antigas ainda sem a taxa de quadros medida (só de vídeo) entram de novo
+        # old records still without the measured frame rate (video only) go in again
         unmeasured = r["has"] is not None and r["fps_mode"] is None and not r["error"] \
             and not is_audio(r["raw_path"]) and not is_image(r["raw_path"])
         if r["has"] is None or unmeasured or source != (r["path"], r["file_size"], r["file_mtime"]):
@@ -206,7 +206,7 @@ def save(video_id: int, path: str, size: int | None, mtime: float | None, probe:
         "orientation": video.get("orientation"), "audio_tracks": None if error else len(info["audio"]),
         "subtitle_tracks": None if error else len(info["subtitles"]),
         "probe_json": json.dumps(probe) if probe else None,
-        # "" = medido e não se aplica; NULL = falta o worker medir
+        # "" = measured and does not apply; NULL = the worker still has to measure
         "fps_mode": None if timing is None else timing.get("mode", ""),
         "fps_min": (timing or {}).get("fps_min"), "fps_max": (timing or {}).get("fps_max"),
         "fps_irregular": (timing or {}).get("irregular"),
@@ -233,7 +233,7 @@ def save(video_id: int, path: str, size: int | None, mtime: float | None, probe:
 
 
 def scan(db_path: str | None = None) -> int:
-    """Grava a ficha de tudo o que está pendente. Retomável: o que já foi gravado não é relido."""
+    """Writes the technical data of everything pending. Resumable: what has been written is not read again."""
     done = 0
     for video_id, path, size, mtime in pending(db_path):
         probe = run_ffprobe(Path(path)) if size is not None else None
@@ -241,10 +241,10 @@ def scan(db_path: str | None = None) -> int:
         try:
             moving = probe and not is_audio(path) and not is_image(path) and describe(probe)["video"]
             save(video_id, path, size, mtime, probe, error, db_path, frame_timing(path) if moving else {})
-        except sqlite3.IntegrityError:      # o vídeo foi apagado durante a leitura
+        except sqlite3.IntegrityError:      # the video was deleted during the reading
             continue
         if error:
-            print(f"⚠️ Ficha técnica: vídeo {video_id} com erro ({error}): {path}", flush=True)
+            print(f"⚠️ Technical data: video {video_id} with error ({error}): {path}", flush=True)
         done += 1
     return done
 
@@ -271,7 +271,7 @@ def get(video_id: int, db_path: str | None = None) -> dict:
 
 
 def progress(db_path: str | None = None) -> dict:
-    """Para o painel de Tarefas."""
+    """For the Jobs panel."""
     conn = get_db(db_path)
     try:
         row = conn.execute(

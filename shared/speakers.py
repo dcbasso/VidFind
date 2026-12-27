@@ -1,11 +1,11 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Quem fala: separa a fala por pessoa (diarização) e guarda os nomes dados a cada uma.
+"""Who speaks: separates the speech by person (diarization) and keeps the names given to each one.
 
-Roda no worker, só na CPU, com sherpa-onnx (Apache 2.0) e o modelo de voz CAM++ da 3D-Speaker (Apache 2.0),
-baixado no primeiro uso. Cada linha da transcrição vira uma "impressão de voz" e as parecidas são agrupadas
-(uma linha com duas pessoas fica com uma só). Não reconhece ninguém pelo nome: diz que o trecho é da
-"Pessoa 1", e quem dá o nome é a pessoa usuária."""
+Runs in the worker, CPU only, with sherpa-onnx (Apache 2.0) and the 3D-Speaker CAM++ voice model (Apache 2.0),
+downloaded on first use. Each transcript line becomes a "voiceprint" and the similar ones are grouped
+(a line with two people ends up with only one). It does not recognize anyone by name: it says the excerpt is from
+"Person 1", and the one who gives the name is the user."""
 
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ EMBEDDING = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-re
 MAX_SECONDS = 3 * 3600
 MAX_SPEAKERS = 20
 MAX_NAME = 60
-SAME_VOICE = 0.62          # semelhança média (cosseno) a partir da qual dois grupos são a mesma pessoa
-SOLID_LINE = 1.5           # linhas mais curtas não formam pessoa: vão para a voz mais parecida
+SAME_VOICE = 0.62          # average similarity (cosine) from which two groups are the same person
+SOLID_LINE = 1.5           # shorter lines do not form a person: they go to the most similar voice
 MIN_LINE = 0.4
-MIN_SHARE = 0.05           # voz com menos que isso da fala é resto: junta-se à principal mais parecida
+MIN_SHARE = 0.05           # a voice with less than this share of the speech is leftover: it joins the most similar main one
 MAX_CLUSTERED = 3000
 
 
@@ -51,7 +51,7 @@ def ensure_model() -> str:
 
 
 def cluster(vectors, count: int = 0, threshold: float = SAME_VOICE) -> list[int]:
-    """Agrupamento aglomerativo por semelhança média. `count` força a quantidade de pessoas."""
+    """Agglomerative clustering by average similarity. `count` forces the number of people."""
     import numpy as np
 
     n = len(vectors)
@@ -75,7 +75,7 @@ def cluster(vectors, count: int = 0, threshold: float = SAME_VOICE) -> list[int]
 
 
 def assign(vectors, durations: list[float], count: int = 0) -> list[int]:
-    """Uma pessoa por linha: agrupa as linhas longas e encaixa as curtas no grupo mais parecido."""
+    """One person per line: groups the long lines and fits the short ones into the most similar group."""
     import numpy as np
 
     solid = [i for i, d in enumerate(durations) if d >= SOLID_LINE] or list(range(len(durations)))
@@ -84,7 +84,7 @@ def assign(vectors, durations: list[float], count: int = 0) -> list[int]:
     found = cluster(vectors[solid])
     total = {k: sum(durations[i] for i, g in zip(solid, found) if g == k) for k in set(found)}
     ranked = sorted(total, key=total.get, reverse=True)
-    if count and len(ranked) < count:          # pediram mais pessoas do que o limiar achou: divide até chegar
+    if count and len(ranked) < count:          # more people were asked for than the threshold found: split until reaching it
         found = cluster(vectors[solid], count)
         ranked = sorted(set(found))
     elif count:
@@ -100,7 +100,7 @@ def assign(vectors, durations: list[float], count: int = 0) -> list[int]:
 
 
 def diarize(wav: str, lines: list[tuple[float, float]], count: int = 0, progress=None) -> list[dict]:
-    """`wav` mono 16 kHz PCM 16 bits; `lines` = (início, fim) de cada linha da transcrição."""
+    """`wav` mono 16 kHz PCM 16 bits; `lines` = (start, end) of each transcript line."""
     import numpy as np
     import sherpa_onnx
 
@@ -128,14 +128,14 @@ def diarize(wav: str, lines: list[tuple[float, float]], count: int = 0, progress
 
 
 def relabel(turns: list[dict]) -> list[dict]:
-    """Numera as pessoas pela ordem em que começam a falar: 1, 2, 3…"""
+    """Numbers the people in the order they start speaking: 1, 2, 3…"""
     order: dict = {}
     return [{**t, "speaker": order.setdefault(t["speaker"], len(order) + 1)} for t in turns]
 
 
 def save(video_id: int, turns: list[dict], db_path: str | None = None) -> None:
     conn = get_db(db_path)
-    try:                          # rodar de novo renumera: os nomes antigos não valem mais
+    try:                          # running again renumbers: the old names no longer apply
         conn.execute("INSERT OR REPLACE INTO speakers (video_id, turns_json, names_json, created_at) "
                      "VALUES (?, ?, '{}', ?)", (video_id, json.dumps(turns), utc_now()))
     finally:

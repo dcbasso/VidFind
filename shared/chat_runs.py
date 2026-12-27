@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Respostas do assistente em andamento.
+"""Assistant answers in progress.
 
-A geração roda numa thread própria, não na conexão: quem muda de tela reata o mesmo fluxo de eventos
-(GET /api/ai/conversations/<id>/stream) e a resposta é gravada mesmo que ninguém esteja ouvindo.
-Fica em memória porque o `web` é um processo só; reiniciar o contêiner perde o que estava a meio."""
+Generation runs in its own thread, not on the connection: whoever changes screens reattaches the same event stream
+(GET /api/ai/conversations/<id>/stream) and the answer is saved even if nobody is listening.
+It stays in memory because `web` is a single process; restarting the container loses what was halfway."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import logging
 import threading
 import time
 
-KEEP_SECONDS = 600          # quanto tempo o fluxo de uma resposta pronta ainda pode ser relido
+KEEP_SECONDS = 600          # how long the stream of a finished answer can still be re-read
 PING_SECONDS = 15
 _runs: dict[int, "_Run"] = {}
 _lock = threading.Lock()
@@ -40,7 +40,7 @@ def is_running(conv_id: int) -> bool:
 
 
 def start(conv_id: int, events) -> bool:
-    """Consome o gerador de eventos SSE numa thread. False se a conversa já está respondendo."""
+    """Consumes the SSE event generator in a thread. False if the conversation is already answering."""
     with _lock:
         now = time.monotonic()
         for key in [k for k, r in _runs.items() if r.done_at and now - r.done_at > KEEP_SECONDS]:
@@ -64,7 +64,7 @@ def start(conv_id: int, events) -> bool:
 
 
 def follow(conv_id: int):
-    """Os eventos desde o começo e depois os novos, até acabar. None se não há o que seguir."""
+    """The events since the beginning and then the new ones, until it ends. None if there is nothing to follow."""
     run = _runs.get(conv_id)
     if not run:
         return None
@@ -81,7 +81,7 @@ def follow(conv_id: int):
             if done and sent >= len(run.chunks):
                 return
             if not new:
-                yield ": ping\n\n"          # mantém a conexão viva enquanto o modelo pensa
+                yield ": ping\n\n"          # keeps the connection alive while the model thinks
 
     return stream()
 

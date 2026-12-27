@@ -1,4 +1,4 @@
-"""Comentários no instante do vídeo e status de revisão. Só para quem tem login."""
+"""Comments at a video instant and review status. Only for logged-in people."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _query(sql: str, args: tuple = (), db_path: str | None = None) -> list[dict]
 
 
 def thread(video_id: int, user: dict, db_path: str | None = None) -> dict:
-    """Comentários (com respostas) na ordem do vídeo, os gerais no fim, e o status de revisão."""
+    """Comments (with replies) in video order, general ones at the end, and the review status."""
     rows = _query("SELECT c.id, c.parent_id, c.user_id, c.time, c.body, c.resolved_at, c.created_at, "
                   "u.name AS author, r.name AS resolved_by FROM video_comments c "
                   "LEFT JOIN users u ON u.id = c.user_id LEFT JOIN users r ON r.id = c.resolved_by "
@@ -60,7 +60,7 @@ def add(video_id: int, user_id: int, body, time=None, parent_id=None, db_path: s
         parent = _comment(parent_id, db_path)
         if parent["video_id"] != video_id:
             raise ReviewError("not_found", 404)
-        parent_id, time = parent["parent_id"] or parent["id"], None     # resposta de resposta vai para a conversa
+        parent_id, time = parent["parent_id"] or parent["id"], None     # a reply to a reply goes into the thread
     if time is not None:
         if isinstance(time, bool) or not isinstance(time, (int, float)) or not math.isfinite(time) or time < 0:
             raise ReviewError("invalid_time")
@@ -69,7 +69,7 @@ def add(video_id: int, user_id: int, body, time=None, parent_id=None, db_path: s
 
 
 def resolve(comment_id: int, user_id: int, resolved: bool, db_path: str | None = None) -> int:
-    """Marca a conversa como resolvida (ou reabre). Devolve o vídeo."""
+    """Marks the thread as resolved (or reopens it). Returns the video."""
     row = _comment(comment_id, db_path)
     if row["parent_id"] is not None:
         raise ReviewError("not_a_thread")
@@ -79,7 +79,7 @@ def resolve(comment_id: int, user_id: int, resolved: bool, db_path: str | None =
 
 
 def delete(comment_id: int, user: dict, db_path: str | None = None) -> int:
-    """Apaga o comentário (e as respostas dele). Só quem escreveu ou o admin."""
+    """Deletes the comment (and its replies). Only the author or the admin."""
     row = _comment(comment_id, db_path)
     if row["user_id"] != user["id"] and user.get("role") != "admin":
         raise ReviewError("forbidden", 403)
@@ -99,7 +99,7 @@ def set_status(video_id: int, status: str, user_id: int, db_path: str | None = N
 
 
 def by_video(db_path: str | None = None) -> tuple[dict[int, str], dict[int, int]]:
-    """Para o Acervo: video_id → status e video_id → comentários abertos."""
+    """For the Library: video_id → status and video_id → open comments."""
     statuses = {r["video_id"]: r["status"] for r in _query("SELECT video_id, status FROM video_reviews", db_path=db_path)}
     opened = {r["video_id"]: r["n"] for r in _query(
         "SELECT video_id, COUNT(*) AS n FROM video_comments WHERE parent_id IS NULL AND resolved_at IS NULL "
@@ -108,7 +108,7 @@ def by_video(db_path: str | None = None) -> tuple[dict[int, str], dict[int, int]
 
 
 def open_comments(limit: int, db_path: str | None = None) -> tuple[list[dict], int]:
-    """Comentários abertos de todo o acervo, os mais novos primeiro, e quantos são ao todo."""
+    """Open comments of the whole archive, newest first, and how many there are in total."""
     where = "c.parent_id IS NULL AND c.resolved_at IS NULL"
     rows = _query("SELECT c.id, c.time, c.body, c.created_at, u.name AS author, v.name AS video_name, "
                   "v.play_path AS video_path, (SELECT COUNT(*) FROM video_comments r WHERE r.parent_id = c.id) AS replies "

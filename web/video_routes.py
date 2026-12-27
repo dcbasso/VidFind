@@ -1,4 +1,4 @@
-"""Vídeos: ficha técnica (leitura), miniaturas e mudança de coleção (escopo write)."""
+"""Videos: technical data (read), thumbnails and collection change (write scope)."""
 
 import os
 import time
@@ -30,7 +30,7 @@ def _missing():
 
 def _meili(method: str, path: str, **kw):
     r = requests.request(method, f"{MEILI_URL}{path}", headers={"Authorization": f"Bearer {MEILI_KEY}"}, timeout=15, **kw)
-    if r.status_code != 404:            # índice ainda não criado
+    if r.status_code != 404:            # index not created yet
         r.raise_for_status()
     return r.status_code, (r.json() if r.content else {})
 
@@ -107,7 +107,7 @@ def thumbnail():
 @bp.post("/api/video/thumbnail")
 @scope_required("write")
 def thumbnail_set():
-    """Imagem enviada (`file`) ou o quadro do vídeo no tempo `time` (segundos)."""
+    """Uploaded image (`file`) or the video frame at time `time` (seconds)."""
     upload = request.files.get("file")
     data = request.form if upload else (request.get_json(silent=True) or {})
     video = _video(data.get("video_path"))

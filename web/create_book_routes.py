@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Ebook (fase 3): sumário e capítulos escritos por IA, liberação de formatos e exportação.
+"""Ebook (phase 3): outline and chapters written by AI, enabling of formats and export.
 
-Quem pode: quem usa a área Criar e, se for editor, só com `ebook_editors` ligado pelo admin.
-Escrever exige editar o projeto; exportar exige vê-lo.
+Who can: whoever uses the Create area and, if an editor, only with `ebook_editors` turned on by the admin.
+Writing requires editing the project; exporting requires seeing it.
 """
 
 import io
@@ -84,7 +84,7 @@ def _project(iid: int, write: bool):
         return None, (jsonify({"error": "not_found"}), 404)
     if write and item["access"] not in ("owner", "edit"):
         return None, (jsonify({"error": "forbidden"}), 403)
-    # projetos gravados antes do ebook não têm `book`
+    # projects saved before the ebook have no `book`
     item["data"] = creation.clean_project_data({}, item["data"])
     return item, None
 
@@ -97,7 +97,7 @@ def _number(body: dict, key: str, default: int, low: int, high: int) -> int:
 
 
 def _ask(kind: str, model: dict, messages: list[dict], parse):
-    """Chama o modelo com uma segunda tentativa. Devolve (resultado, None) ou (None, erro)."""
+    """Calls the model with a second attempt. Returns (result, None) or (None, error)."""
     me = load_current_user()
     full = get_ai_model(model["id"])
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
@@ -124,7 +124,7 @@ def _ask(kind: str, model: dict, messages: list[dict], parse):
 
 
 def _save(project: dict, book: dict, note: str):
-    """Grava só se ninguém mexeu no projeto enquanto o modelo escrevia."""
+    """Saves only if nobody touched the project while the model was writing."""
     me = load_current_user()
     now = get_create_item(project["id"], me["id"], "project")
     if not now:
@@ -184,14 +184,14 @@ def write_chapter(iid: int, cid: str):
         return err
     text, summary = result
     chapters = list(book["chapters"])
-    # o resumo do que de fato foi escrito alimenta os capítulos seguintes
+    # the summary of what was actually written feeds the following chapters
     chapters[index] = {**chapters[index], "text": text, "summary": summary or chapters[index]["summary"],
                        "approved": False}
     return _save(project, {**book, "chapters": chapters}, f"capítulo {index + 1} escrito por IA")
 
 
 def _assemble(project: dict) -> dict:
-    """Livro pronto para exportar: só entram ilustrações aprovadas."""
+    """Book ready to export: only approved illustrations go in."""
     d = project["data"]
     approved = {i["scene_id"]: i for i in list_create_images(project["id"])
                 if i["target"] == "scene" and i["approved"] and i["status"] == "done"}
@@ -233,7 +233,7 @@ def export(iid: int, fmt: str):
 @bp.post(PROJECT + "/audiobook")
 @book_required("write")
 def audiobook(iid: int):
-    """Enfileira a narração do livro: {format?: m4b|mp3, voice?}."""
+    """Queues the narration of the book: {format?: m4b|mp3, voice?}."""
     if "audiobook" not in settings()["formats"]:
         return jsonify({"error": "format_disabled"}), 403
     project, err = _project(iid, True)

@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Criação (fase 1): elementos, projetos e roteiro em cenas.
+"""Creation (phase 1): elements, projects and script in scenes.
 
-O admin sempre usa; editores quando o admin libera: por pessoa (`users.create_access`) ou, sem escolha, pelo
-padrão (setting `create_editors`).
-Item alheio não compartilhado responde 404.
+The admin always uses it; editors when the admin allows: per person (`users.create_access`) or, without a choice, by the
+default (setting `create_editors`).
+Someone else's item that is not shared answers 404.
 """
 
 from functools import wraps
@@ -81,7 +81,7 @@ def _view(item: dict) -> dict:
 @bp.get("/create")
 @login_required
 def create_page():
-    """A Área criativa abre dentro da tela principal (menu sempre à vista); `embed=1` é o quadro dela."""
+    """The Creative area opens inside the main screen (menu always visible); `embed=1` is its frame."""
     if request.args.get("embed") != "1":
         return redirect("/?tab=criar")
     return render_template("create.html")
@@ -124,14 +124,14 @@ def create_people():
 def items_list(group: str):
     me = load_current_user()
     items = list_create_items(me["id"], TYPES[group])
-    if group == "projects":     # `?kind=images`: projetos de imagens; sem isso, os de vídeo/ebook
+    if group == "projects":     # `?kind=images`: image projects; without it, the video/ebook ones
         wanted = creation.GALLERY if request.args.get("kind") == creation.GALLERY else ""
         items = [i for i in items if i["kind"] == wanted]
     return jsonify({group: [_view(i) for i in items]})
 
 
 def _check_elements(user_id: int, new_ids: list[int], old_ids: list[int]) -> None:
-    """Só se anexa elemento que a pessoa enxerga; os que já estavam continuam."""
+    """Only an element the person can see gets attached; those already there stay."""
     for eid in new_ids:
         if eid not in old_ids and not get_create_item(eid, user_id, "element"):
             raise creation.CreationError("element_not_found")
@@ -171,7 +171,7 @@ def element_used_in(iid: int):
 
 
 def _editable(group: str, iid: int):
-    """(item, None) ou (None, resposta de erro)."""
+    """(item, None) or (None, error response)."""
     item = get_create_item(iid, load_current_user()["id"], TYPES[group])
     if not item:
         return None, _not_found()
@@ -188,7 +188,7 @@ def items_update(group: str, iid: int):
     if err:
         return err
     b = _body()
-    # duas abas/pessoas: quem manda `version` não sobrescreve uma edição que não viu
+    # two tabs/people: whoever sends `version` does not overwrite an edit they did not see
     if "version" in b and b["version"] != cur["version"]:
         return jsonify({"error": "version_conflict", "version": cur["version"]}), 409
     name = creation.clean_name(b["name"]) if "name" in b else None
@@ -217,7 +217,7 @@ def items_delete(group: str, iid: int):
         if used:
             return jsonify({"error": "element_in_use", "projects": used}), 409
     delete_create_item(iid, me["id"])
-    from create_image_routes import drop_files   # import tardio: evita ciclo
+    from create_image_routes import drop_files   # late import: avoids a cycle
     drop_files(iid)
     return jsonify({"ok": True})
 
@@ -273,7 +273,7 @@ def items_shares_set(group: str, iid: int):
     return jsonify({"shares": s}) if s is not None else _not_found()
 
 
-# ── Roteiro ──────────────────────────────────────────────────────────────────
+# ── Script ───────────────────────────────────────────────────────────────────
 
 def _model(me: dict, model_id):
     allowed = list_ai_models_for_role(me["role"])
@@ -283,7 +283,7 @@ def _model(me: dict, model_id):
 
 
 def _ask_scenes(me: dict, model: dict, messages: list[dict], elements: list[dict]):
-    """Chama o modelo com uma segunda tentativa. Devolve (cenas, None) ou (None, resposta de erro)."""
+    """Calls the model with a second attempt. Returns (scenes, None) or (None, error response)."""
     full = get_ai_model(model["id"])
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
     meter = ai_metrics.Meter("script", me["id"], model["id"], full["model"],
@@ -309,7 +309,7 @@ def _ask_scenes(me: dict, model: dict, messages: list[dict], elements: list[dict
 
 
 def _script_context(iid: int):
-    """(projeto, modelo, elementos, None) ou (..., resposta de erro)."""
+    """(project, model, elements, None) or (..., error response)."""
     me = load_current_user()
     project, err = _editable("projects", iid)
     if err:
@@ -323,7 +323,7 @@ def _script_context(iid: int):
 
 
 def _save_scenes(project: dict, scenes: list[dict], note: str):
-    """Grava só se ninguém mexeu no projeto enquanto o modelo escrevia."""
+    """Saves only if nobody touched the project while the model was writing."""
     me = load_current_user()
     now = get_create_item(project["id"], me["id"], "project")
     if not now:
@@ -369,6 +369,6 @@ def project_scene_rewrite(iid: int, sid: str):
     new, err = _ask_scenes(load_current_user(), model, messages, elements)
     if err:
         return err
-    # a cena refeita mantém o id e volta a precisar de aprovação
+    # the redone scene keeps the id and needs approval again
     new_scene = {**new[0], "id": sid, "approved": False}
     return _save_scenes(project, [new_scene if s["id"] == sid else s for s in scenes], f"cena {sid} refeita por IA")

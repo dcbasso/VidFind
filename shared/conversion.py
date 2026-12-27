@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Perfis de conversão: validação contra listas fechadas e comando ffmpeg. Comum ao web, downloader e indexer.
+"""Conversion profiles: validation against closed lists and ffmpeg command. Common to web, downloader and indexer.
 
-O usuário escolhe valores, nunca parâmetros do ffmpeg. O job guarda uma cópia da configuração (`conversions`),
-então editar ou apagar o perfil não muda o que já está na fila.
+The user chooses values, never ffmpeg parameters. The job keeps a copy of the settings (`conversions`),
+so editing or deleting the profile does not change what is already queued.
 """
 
 from __future__ import annotations
@@ -15,26 +15,26 @@ import subprocess
 import unicodedata
 
 CODECS = ("h264", "h265")
-HEIGHTS = (0, 2160, 1440, 1080, 720, 480)      # 0 = a do original
+HEIGHTS = (0, 2160, 1440, 1080, 720, 480)      # 0 = the original's
 SPEEDS = ("fast", "medium", "slow")
-FPS = (0, 30, 60)                              # 0 = o do original
+FPS = (0, 30, 60)                              # 0 = the original's
 AUDIO_KBPS = (96, 128, 192, 256, 320)
 CRF_RANGE = (16, 34)
 QUALITIES = {"h264": {"high": 19, "balanced": 22, "economy": 26}, "h265": {"high": 22, "balanced": 26, "economy": 30}}
 MAX_PROFILES_PER_USER = 30
 MAX_PER_VIDEO = 10
-# Política do ambiente para perfis "Automático": auto = GPU no H.265 e CPU no H.264 (medido: no H.264 a GPU quase não
-# ganha tempo e gera arquivos maiores); nvidia = GPU sempre que possível; cpu = arquivos menores.
+# Environment policy for "Automatic" profiles: auto = GPU for H.265 and CPU for H.264 (measured: for H.264 the GPU barely
+# gains time and produces larger files); nvidia = GPU whenever possible; cpu = smaller files.
 DEVICES = ("auto", "nvidia", "cpu")
 PROFILE_DEVICES = ("auto", "cpu", "gpu")
-# NVENC: a escala de qualidade (cq) não equivale ao CRF e os presets têm outros nomes.
+# NVENC: the quality scale (cq) is not equivalent to CRF and the presets have other names.
 NVENC = {"h264": "h264_nvenc", "h265": "hevc_nvenc"}
-NVENC_CQ_OFFSET = {"h264": 4, "h265": 4}     # medido por SSIM numa RTX 3060 (docs/GPU.md)
+NVENC_CQ_OFFSET = {"h264": 4, "h265": 4}     # measured by SSIM on an RTX 3060 (docs/GPU.md)
 NVENC_PRESET = {"fast": "p3", "medium": "p5", "slow": "p7"}
 CODEC_LABEL = {"h264": "H.264", "h265": "H.265"}
 
 DEFAULT_SPEC = {"codec": "h264", "height": 720, "quality": "balanced", "crf": None, "speed": "medium", "fps": 0, "audio_kbps": 128, "device": "auto"}
-# `token`: mantém a pasta e o nome que o VidFind sempre usou (720p/…_720p.mp4). Só perfis do sistema têm.
+# `token`: keeps the folder and name VidFind has always used (720p/…_720p.mp4). Only system profiles have it.
 SYSTEM_PROFILES = {
     "web-720p": ("Web 720p", {**DEFAULT_SPEC, "token": "720p"}),
     "web-1080p": ("Web 1080p", {**DEFAULT_SPEC, "height": 1080, "token": "1080p"}),
@@ -44,7 +44,7 @@ SYSTEM_PROFILES = {
 
 
 class ConversionError(ValueError):
-    """Entrada inválida; a mensagem é o código de erro da API."""
+    """Invalid input; the message is the API error code."""
 
 
 def clean_name(raw) -> str:
@@ -63,7 +63,7 @@ def clean_spec(raw) -> dict:
         v = raw.get(key, DEFAULT_SPEC[key])
         if isinstance(v, bool) or v not in allowed:
             raise ConversionError(f"{key}_invalid")
-        out[key] = allowed[allowed.index(v)]    # 720.0 vira 720
+        out[key] = allowed[allowed.index(v)]    # 720.0 becomes 720
     crf = raw.get("crf")
     if crf is not None and (type(crf) is not int or not CRF_RANGE[0] <= crf <= CRF_RANGE[1]):
         raise ConversionError("crf_invalid")
@@ -72,13 +72,13 @@ def clean_spec(raw) -> dict:
 
 
 def snapshot(profiles: list[dict]) -> list[dict]:
-    """Cópia que vai no job. H.264 primeiro, do menor para o maior: o vídeo fica disponível no player mais cedo."""
+    """Copy that goes into the job. H.264 first, from smallest to largest: the video becomes available in the player sooner."""
     items = [{"profile_id": p["id"], "name": p["name"], "spec": p["spec"]} for p in profiles]
     return sorted(items, key=lambda c: (c["spec"]["codec"] != "h264", c["spec"]["height"] or 99999))
 
 
 def effective(spec: dict, src_height: int | None, src_fps: float | None) -> dict:
-    """O que será gerado de fato: nunca aumenta a altura nem o FPS do original. `height` 0 = sem redimensionar."""
+    """What will actually be generated: never increases the original's height or FPS. `height` 0 = no resizing."""
     h = min(spec["height"], src_height) if spec["height"] and src_height else spec["height"]
     fps = spec["fps"] if spec["fps"] and (not src_fps or src_fps > spec["fps"] + 0.5) else 0
     crf = spec["crf"] if spec["crf"] is not None else QUALITIES[spec["codec"]][spec["quality"]]
@@ -87,7 +87,7 @@ def effective(spec: dict, src_height: int | None, src_fps: float | None) -> dict
 
 
 def resolve_device(pref: str, policy: str, force_cpu: bool, codec: str, gpu_codecs) -> tuple[str, str | None]:
-    """Onde a conversão roda de fato ("cpu" ou "nvidia") e, se não for o que o perfil pediu, o motivo."""
+    """Where the conversion actually runs ("cpu" or "nvidia") and, if it is not what the profile asked for, the reason."""
     if force_cpu:
         return "cpu", "forced_cpu" if pref == "gpu" else None
     wants_gpu = pref == "gpu" or (pref == "auto" and (policy == "nvidia" or (policy == "auto" and codec == "h265")))
@@ -100,14 +100,14 @@ def resolve_device(pref: str, policy: str, force_cpu: bool, codec: str, gpu_code
 
 def output_name(stem: str, video_id: int, name: str, eff: dict, pref: str = "auto") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()).strip("-")
-    # "auto" fica fora do resumo: os nomes dos arquivos já gerados não mudam
+    # "auto" stays out of the summary: the names of already generated files do not change
     key = eff if pref == "auto" else {**eff, "device": pref}
     digest = hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:6]
     return f"{stem}_{(slug or 'perfil')[:40]}_v{video_id}-{digest}.mp4"
 
 
 def video_args(eff: dict, device: str = "cpu") -> list[str]:
-    """Codificador de vídeo (CPU ou NVENC), comum às conversões e aos cortes."""
+    """Video encoder (CPU or NVENC), common to conversions and cuts."""
     if device == "nvidia":
         video = ["-c:v", NVENC[eff["codec"]], "-preset", NVENC_PRESET[eff["speed"]], "-rc", "vbr", "-b:v", "0",
                  "-cq", str(eff["crf"] + NVENC_CQ_OFFSET[eff["codec"]])]
@@ -116,13 +116,13 @@ def video_args(eff: dict, device: str = "cpu") -> list[str]:
         if eff["codec"] == "h265":
             video += ["-x265-params", "log-level=error"]
     if eff["codec"] == "h265":
-        video += ["-tag:v", "hvc1"]      # exigido pela Apple
+        video += ["-tag:v", "hvc1"]      # required by Apple
     return video
 
 
 def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[str]:
-    # -2 e trunc: os codificadores exigem dimensões pares
-    deint = "bwdif=mode=send_frame:deint=interlaced,"      # só quadros marcados como entrelaçados (DVD, TV)
+    # -2 and trunc: the encoders require even dimensions
+    deint = "bwdif=mode=send_frame:deint=interlaced,"      # only frames marked as interlaced (DVD, TV)
     vf = f"scale=-2:'trunc(min({eff['height']},ih)/2)*2'" if eff["height"] else "scale='trunc(iw/2)*2':'trunc(ih/2)*2'"
     if eff["fps"]:
         vf += f",fps={eff['fps']}"
@@ -132,12 +132,12 @@ def build_command(src: str, dst: str, eff: dict, device: str = "cpu") -> list[st
 
 
 def web_safe(path: str, codec: str | None) -> bool:
-    """O arquivo toca em qualquer navegador atual? `codec` é o do ffprobe (nome curto ou longo)."""
+    """Does the file play in any current browser? `codec` is the ffprobe one (short or long name)."""
     return path.lower().endswith((".mp4", ".mov")) and bool(re.search(r"h\.?264|\bavc", (codec or "").lower()))
 
 
 def test_nvidia() -> dict:
-    """Codifica alguns quadros de verdade: só ter a placa não basta (driver, biblioteca e container precisam ajudar)."""
+    """Actually encodes a few frames: just having the card is not enough (driver, library and container must help)."""
     codecs, reason = [], ""
     for codec, encoder in NVENC.items():
         try:

@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Skills de conteúdo no formato aberto Agent Skills (`SKILL.md`).
+"""Content skills in the open Agent Skills format (`SKILL.md`).
 
-Fase 1: só skills de **instruções** (sem scripts). O texto da skill vira o prompt de sistema; a
-ferramenta é a transcrição do vídeo. Skills com scripts são importadas mas não podem ser ativadas
-até existir sandbox (passo 8).
+Phase 1: only **instruction** skills (no scripts). The skill text becomes the system prompt; the
+tool is the video transcript. Skills with scripts are imported but cannot be activated
+until a sandbox exists (step 8).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ MAX_BODY_IN_PROMPT = 8000
 MAX_TRANSCRIPT_CHARS = 24000
 SCRIPT_EXTS = {".py", ".sh", ".bash", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat"}
 
-# Seções típicas de skills de mercado que são setup da plataforma de origem, não instruções de saída.
+# Typical sections of market skills that are setup of the source platform, not output instructions.
 _DROP_HEADING = re.compile(
     r"setup|prerequisit|install|dependenc|requirement|troubleshoot|pitfall|verification|"
     r"when to use|helper script|environment|configuration|api key", re.I)
@@ -38,7 +38,7 @@ class SkillError(ValueError):
 # ── Parse ────────────────────────────────────────────────────────────────────
 
 def parse_skill_md(text: str) -> dict:
-    """Extrai `name`, `description`, `license` e o corpo de um SKILL.md."""
+    """Extracts `name`, `description`, `license` and the body of a SKILL.md."""
     text = text.replace("\r\n", "\n").lstrip("\ufeff")
     m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
     if not m:
@@ -54,7 +54,7 @@ def parse_skill_md(text: str) -> dict:
 
 
 def _parse_frontmatter(block: str) -> dict:
-    """YAML mínimo: `chave: valor`, aspas e blocos `>` / `|`. Chaves aninhadas são ignoradas."""
+    """Minimal YAML: `key: value`, quotes and `>` / `|` blocks. Nested keys are ignored."""
     out: dict[str, str] = {}
     lines = block.split("\n")
     i = 0
@@ -81,19 +81,19 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9-]+", "-", name.strip().lower()).strip("-")[:64]
 
 
-# ── Adaptação ────────────────────────────────────────────────────────────────
+# ── Adaptation ───────────────────────────────────────────────────────────────
 
 def suggest_trim(body: str) -> str:
-    """Proposta de versão enxuta: remove seções de setup/pré-requisitos da plataforma de origem.
+    """Proposal of a lean version: removes setup/prerequisite sections of the source platform.
 
-    Medido com `youtube-content` + qwen2.5:7b: a versão enxuta cortou o tempo pela metade e
-    eliminou o preâmbulo "Claro!". É só uma sugestão: o admin revisa antes de ativar.
+    Measured with `youtube-content` + qwen2.5:7b: the lean version cut the time in half and
+    eliminated the "Claro!" preamble. It is only a suggestion: the admin reviews before activating.
     """
     parts, cur, fenced = [], [], False
     for line in body.split("\n"):
         if line.lstrip().startswith("```"):
             fenced = not fenced
-        if not fenced and re.match(r"#{1,3} ", line) and cur:   # `# x` dentro de ``` é comentário, não título
+        if not fenced and re.match(r"#{1,3} ", line) and cur:   # `# x` inside ``` is a comment, not a heading
             parts.append("\n".join(cur)); cur = []
         cur.append(line)
     parts.append("\n".join(cur))
@@ -102,10 +102,10 @@ def suggest_trim(body: str) -> str:
     return out or body
 
 
-# ── Importação ───────────────────────────────────────────────────────────────
+# ── Import ───────────────────────────────────────────────────────────────────
 
 def _collect_scripts(zf, infos, root: str) -> dict:
-    """Texto dos scripts que o sandbox sabe rodar (.py/.sh), com limites. O resto fica só listado."""
+    """Text of the scripts the sandbox can run (.py/.sh), with limits. The rest is only listed."""
     from shared import sandbox
     out, total = {}, 0
     for i in infos:
@@ -124,7 +124,7 @@ def _collect_scripts(zf, infos, root: str) -> dict:
 
 
 def read_zip(data: bytes) -> dict:
-    """Lê um .zip de skill em memória (nada é extraído em disco)."""
+    """Reads a skill .zip in memory (nothing is extracted to disk)."""
     if len(data) > MAX_ZIP_BYTES:
         raise SkillError("zip grande demais")
     try:
@@ -167,7 +167,7 @@ def _check_public_host(host: str) -> None:
 
 
 def fetch_url(url: str) -> dict:
-    """Baixa um SKILL.md por HTTPS (aceita link `blob` do GitHub). Só hosts públicos."""
+    """Downloads a SKILL.md over HTTPS (accepts a GitHub `blob` link). Public hosts only."""
     url = _raw_url(url.strip())
     u = urlparse(url)
     if u.scheme != "https" or not u.hostname:
@@ -186,7 +186,7 @@ def fetch_url(url: str) -> dict:
     return parsed
 
 
-# ── Execução ─────────────────────────────────────────────────────────────────
+# ── Execution ────────────────────────────────────────────────────────────────
 
 RUN_RULES = """
 
@@ -206,11 +206,11 @@ def _clock(seconds: float, with_hours: bool) -> str:
 
 
 def format_transcript(segments: list[dict]) -> tuple[str, bool]:
-    """Falas como `[mm:ss] texto` (`hh:mm:ss` só se o vídeo passar de 1 h); corta em
-    MAX_TRANSCRIPT_CHARS. Devolve (texto, cortado).
+    """Speech as `[mm:ss] text` (`hh:mm:ss` only if the video is over 1 h); cuts at
+    MAX_TRANSCRIPT_CHARS. Returns (text, was_cut).
 
-    O formato bate com o que a skill pede na saída: com `00:01:27` em vídeos curtos o modelo
-    local confundia as casas e inventava marcas como `03:00:00`.
+    The format matches what the skill asks for in the output: with `00:01:27` on short videos the local
+    model mixed up the places and invented marks such as `03:00:00`.
     """
     with_hours = max((float(s.get("start") or 0) for s in segments), default=0) >= 3600
     lines, total = [], 0

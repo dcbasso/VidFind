@@ -1,8 +1,8 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Miniaturas: uma automática (quadro do vídeo) e, se a pessoa quiser, uma própria por cima.
+"""Thumbnails: an automatic one (video frame) and, if the person wants, their own on top.
 
-Ficam ao lado do banco (volume `db_data`), por id do vídeo; o original não é tocado.
+They live next to the database (`db_data` volume), by video id; the original is not touched.
 """
 
 from __future__ import annotations
@@ -18,13 +18,13 @@ from shared.media import is_image
 
 WIDTH = 480
 MAX_UPLOAD = 8 * 1024 * 1024
-# o demuxer é escolhido pelos primeiros bytes: nunca deixar o ffmpeg adivinhar o formato de um arquivo enviado
+# the demuxer is chosen by the first bytes: never let ffmpeg guess the format of an uploaded file
 _FORMATS = ((b"\xff\xd8\xff", "jpeg_pipe"), (b"\x89PNG\r\n\x1a\n", "png_pipe"), (b"RIFF", "webp_pipe"))
-_slots = threading.Semaphore(2)      # uma grade pede dezenas de miniaturas de uma vez
+_slots = threading.Semaphore(2)      # a grid asks for dozens of thumbnails at once
 
 
 class ThumbError(ValueError):
-    """Código de erro da API."""
+    """API error code."""
 
 
 def folder() -> Path:
@@ -43,7 +43,7 @@ def _render(input_args: list[str], dst: Path, pick: bool) -> bool:
     dst.parent.mkdir(parents=True, exist_ok=True)
     vf = f"scale=w=trunc(iw*sar/2)*2:h=ih,scale={WIDTH}:-2,setsar=1"
     if pick:
-        vf = "thumbnail=50," + vf       # o quadro mais representativo do trecho, não um preto de transição
+        vf = "thumbnail=50," + vf       # the most representative frame of the excerpt, not a transition black
     fd, tmp = tempfile.mkstemp(suffix=".jpg", dir=dst.parent)
     os.close(fd)
     try:
@@ -64,7 +64,7 @@ def _source(video: dict) -> str | None:
 
 
 def get(video: dict) -> Path | None:
-    """A própria, se houver; senão a automática, gerada na primeira vez que alguém pede."""
+    """Their own, if there is one; otherwise the automatic one, generated the first time someone asks."""
     own, auto = custom_path(video["id"]), auto_path(video["id"])
     if own.is_file():
         return own
@@ -84,7 +84,7 @@ def get(video: dict) -> Path | None:
 
 
 def from_frame(video: dict, seconds: float) -> None:
-    """Usa o quadro que a pessoa escolheu no player."""
+    """Uses the frame the person chose in the player."""
     src = _source(video)
     if not src or not 0 <= seconds <= float(video.get("duration") or 0) + 1:
         raise ThumbError("time_invalid")
@@ -108,6 +108,6 @@ def reset(video_id: int) -> None:
 
 
 def remove(video_id: int) -> None:
-    """Vídeo apagado: vão as duas."""
+    """Video deleted: both go."""
     for p in (custom_path(video_id), auto_path(video_id)):
         p.unlink(missing_ok=True)

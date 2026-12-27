@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
 """
-Autenticação e controle de acesso (RBAC) do VidFind.
-Suporta sessão via cookie (browser) e Bearer API Key (agentes de IA / automações).
-Perfis: 'admin' e 'editor'.
+VidFind authentication and access control (RBAC).
+Supports cookie sessions (browser) and Bearer API Key (AI agents / automations).
+Roles: 'admin' and 'editor'.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from shared.db import authenticate_api_key, get_setting, get_user_by_id
 
 
 def can_create(user: dict) -> bool:
-    """Área criativa: admin sempre; editor segue a escolha feita para ele ou o padrão."""
+    """Creative area: admin always; editor follows the choice made for them or the default."""
     if user["role"] == "admin":
         return True
     own = (get_user_by_id(user["id"]) or {}).get("create_access")
@@ -23,7 +23,7 @@ def can_create(user: dict) -> bool:
 
 
 def can_see_queue(user: dict) -> bool:
-    """Fila inteira; sem isso o editor vê só o que ele mesmo enviou."""
+    """Whole queue; without this the editor only sees what they uploaded."""
     return user["role"] == "admin" or get_setting("queue_editors", "1") == "1"
 
 

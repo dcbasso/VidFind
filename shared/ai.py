@@ -1,11 +1,11 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Camada de provedores de IA (LLM de chat) sobre o LiteLLM.
+"""AI provider layer (chat LLM) on top of LiteLLM.
 
-Hoje só provedores *locais* (Ollama e endpoints OpenAI-compatíveis: LM Studio,
-vLLM, llama.cpp). O campo `kind` (local/remote) já existe no banco; provedores
-remotos (Claude/OpenAI/Gemini) entram depois, junto com o armazenamento seguro
-de chaves. O LiteLLM é importado sob demanda para não pesar no boot do `web`.
+Today only *local* providers (Ollama and OpenAI-compatible endpoints: LM Studio,
+vLLM, llama.cpp). The `kind` field (local/remote) already exists in the database; remote
+providers (Claude/OpenAI/Gemini) come later, together with secure key
+storage. LiteLLM is imported on demand so it does not weigh on the `web` boot.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ DISCOVER_TIMEOUT = 8
 DEFAULT_CHAT_TIMEOUT = 600
 
 
-# Parâmetros ajustáveis pelo admin (tabela `settings`); sem valor salvo valem estes padrões.
-PARAM_SPECS = {   # chave: (padrão, mínimo, máximo, tipo)
+# Parameters adjustable by the admin (`settings` table); without a saved value these defaults apply.
+PARAM_SPECS = {   # key: (default, minimum, maximum, type)
     "ai_num_ctx": (8192, 2048, 131072, int),
     "ai_temperature_ask": (0.2, 0.0, 1.0, float),
     "ai_temperature_skill": (0.3, 0.0, 1.0, float),
@@ -28,7 +28,7 @@ PARAM_SPECS = {   # chave: (padrão, mínimo, máximo, tipo)
 
 
 def ai_params() -> dict:
-    """Parâmetros efetivos: configuração do admin > variável de ambiente (num_ctx) > padrão."""
+    """Effective parameters: admin setting > environment variable (num_ctx) > default."""
     out = {k: v[0] for k, v in PARAM_SPECS.items()}
     try:
         out["ai_num_ctx"] = int(os.environ.get("OLLAMA_NUM_CTX", out["ai_num_ctx"]))
@@ -49,7 +49,7 @@ def ai_params() -> dict:
 
 
 def litellm_model_name(api_type: str, model: str) -> str:
-    """Nome do modelo no formato do LiteLLM."""
+    """Model name in LiteLLM format."""
     if api_type == "ollama":
         return f"ollama_chat/{model}"
     if api_type == "openai_compat":
@@ -59,7 +59,7 @@ def litellm_model_name(api_type: str, model: str) -> str:
 
 def completion_kwargs(provider: dict, model: str, messages: list[dict],
                       stream: bool = False, **extra) -> dict:
-    """Argumentos para `litellm.completion` (separado para ser testável)."""
+    """Arguments for `litellm.completion` (separate so it can be tested)."""
     kw = {
         "model": litellm_model_name(provider["api_type"], model),
         "messages": messages,
@@ -68,19 +68,19 @@ def completion_kwargs(provider: dict, model: str, messages: list[dict],
         "timeout": DEFAULT_CHAT_TIMEOUT,
     }
     if stream:
-        kw["stream_options"] = {"include_usage": True}   # último chunk traz os tokens (p/ medir tokens/s)
+        kw["stream_options"] = {"include_usage": True}   # the last chunk carries the tokens (to measure tokens/s)
     if provider["api_type"] == "ollama":
-        # O Ollama corta o prompt em 4k tokens por padrão, em silêncio: transcrições e trechos somem.
+        # Ollama cuts the prompt at 4k tokens by default, silently: transcripts and excerpts disappear.
         kw["num_ctx"] = ai_params()["ai_num_ctx"]
     if provider["api_type"] == "openai_compat":
-        kw["api_key"] = "not-needed"   # endpoints locais ignoram a chave, mas o cliente exige uma
+        kw["api_key"] = "not-needed"   # local endpoints ignore the key, but the client requires one
     kw.update(extra)
     return kw
 
 
 def chat(provider: dict, model: str, messages: list[dict], stream: bool = False, **extra):
-    """Chama o modelo. `stream=True` devolve o iterador de chunks do LiteLLM."""
-    import litellm  # import tardio: pesado
+    """Calls the model. `stream=True` returns the LiteLLM chunk iterator."""
+    import litellm  # late import: heavy
     return litellm.completion(**completion_kwargs(provider, model, messages, stream, **extra))
 
 
@@ -89,7 +89,7 @@ def message_text(response) -> str:
 
 
 def discover_models(provider: dict) -> list[str]:
-    """Lista os modelos que o servidor do provedor oferece (para o admin escolher)."""
+    """Lists the models the provider's server offers (for the admin to choose)."""
     base = provider["base_url"].rstrip("/")
     if provider["api_type"] == "ollama":
         r = requests.get(f"{base}/api/tags", timeout=DISCOVER_TIMEOUT)

@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Conversor: a pessoa escolhe contêiner, codecs, tamanho e faixas. Comum ao web e ao worker.
+"""Converter: the person chooses container, codecs, size and tracks. Common to web and the worker.
 
-Tudo vem de listas fechadas; nada do que o usuário manda vira parâmetro livre do ffmpeg.
-O original nunca muda: cada conversão gera um arquivo novo em `VIDEOS_PATH/.converted/<id do item>/`."""
+Everything comes from closed lists; nothing the user sends becomes a free ffmpeg parameter.
+The original never changes: each conversion generates a new file in `VIDEOS_PATH/.converted/<item id>/`."""
 
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ from shared import audio_edit, conversion, tech
 from shared.media import run_ffprobe
 
 CONTAINERS = ("mp4", "mkv", "mov", "webm")
-# codecs que cada contêiner aceita quando há recodificação ("orig" = copiar sem recodificar, testado à parte)
+# codecs each container accepts when re-encoding ("orig" = copy without re-encoding, tested separately)
 VIDEO_CODECS = {"mp4": ("h264", "h265", "av1"), "mkv": ("h264", "h265", "av1", "vp9", "prores"),
                 "mov": ("h264", "h265", "prores"), "webm": ("vp9", "av1")}
 AUDIO_CODECS = {"mp4": ("aac", "mp3", "opus"), "mkv": ("aac", "mp3", "opus", "flac", "pcm"),
                 "mov": ("aac", "pcm"), "webm": ("opus",)}
-# o que dá para copiar do original para cada contêiner (None = qualquer um)
+# what can be copied from the original into each container (None = any)
 COPY_VIDEO = {"mp4": ("h264", "hevc", "av1", "mpeg4", "mpeg2video"), "mkv": None,
               "mov": ("h264", "hevc", "prores", "mpeg4", "mpeg2video"), "webm": ("vp8", "vp9", "av1")}
 COPY_AUDIO = {"mp4": ("aac", "mp3", "opus", "ac3", "eac3"), "mkv": None,
@@ -36,12 +36,12 @@ LANGS = {"pt": "por", "en": "eng", "es": "spa", "und": "und"}
 MAX_TRACKS = 8
 MAX_DELAY_MS = 10000
 MAX_PER_REQUEST = 10
-MAX_BATCH = 50                                          # arquivos num lote
-SUBS = ("none", "embed", "burn")                        # sem legenda, ligável no player, gravada na imagem
-SUB_SIZES = {"small": 12, "medium": 16, "large": 22}    # o libass escala pela altura (base 288)
+MAX_BATCH = 50                                          # files in a batch
+SUBS = ("none", "embed", "burn")                        # no subtitles, toggleable in the player, burned into the picture
+SUB_SIZES = {"small": 12, "medium": 16, "large": 22}    # libass scales by height (base 288)
 SUB_COLORS = {"white": "&H00FFFFFF", "yellow": "&H0000FFFF"}
 SUB_BACKGROUNDS = ("outline", "box")
-SUB_POSITIONS = {"bottom": 2, "top": 6}                 # alinhamento no padrão antigo do SSA (6 = topo, centro)
+SUB_POSITIONS = {"bottom": 2, "top": 6}                 # alignment in the old SSA standard (6 = top, center)
 _SUB_SRC = re.compile(r"all|orig|auto|t:(main|[a-z]{2}(-[A-Z]{2})?)|o[0-9]{1,2}")
 _TEXT_SUBS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")
 _SUB_CODEC = {"mp4": "mov_text", "mov": "mov_text", "mkv": "srt", "webm": "webvtt"}
@@ -52,7 +52,7 @@ _LOSSLESS = ("wav", "wav24", "flac")
 _LOSSLESS_CODEC = {"wav": "pcm_s16le", "wav24": "pcm_s24le", "flac": "flac"}
 NORMALIZE = ("", "-23", "-16", "-14")
 IMAGE_FORMATS = ("jpg", "png", "webp", "tiff", "avif")
-IMAGE_SIZES = ("orig", "3840", "2560", "1920", "1280", "640", "custom")     # lado maior; nunca amplia
+IMAGE_SIZES = ("orig", "3840", "2560", "1920", "1280", "640", "custom")     # longer side; never upscales
 IMAGE_QUALITY = ("high", "balanced", "economy")
 IMAGE_META = ("keep", "nogps", "none")
 AUDIO_BASE = {"kind": "audio", "fmt": "mp3", "abr": "192", "ch": "orig", "sr": "orig", "track": 1,
@@ -83,16 +83,16 @@ PRESETS = {
 _CRF = {"h264": {"high": 19, "balanced": 22, "economy": 26}, "h265": {"high": 22, "balanced": 26, "economy": 30},
         "av1": {"high": 28, "balanced": 34, "economy": 40}, "vp9": {"high": 28, "balanced": 33, "economy": 39}}
 _ENCODERS = {"aac": "aac", "mp3": "libmp3lame", "opus": "libopus", "flac": "flac", "pcm": "pcm_s24le"}
-# estimativa por qualidade: Mbps típicos em 1080p (o resultado real depende muito do conteúdo)
+# estimate by quality: typical Mbps at 1080p (the real result depends a lot on the content)
 _TYPICAL_MBPS = {"h264": 6.0, "h265": 3.5, "av1": 3.0, "vp9": 4.0, "prores": 147.0}
 
 
 class ConvertError(ValueError):
-    """Entrada inválida; a mensagem é o código de erro da API."""
+    """Invalid input; the message is the API error code."""
 
 
 def source_info(path: str) -> dict:
-    """O que o conversor precisa saber do original (o mesmo ffprobe da ficha técnica)."""
+    """What the converter needs to know about the original (the same ffprobe as the technical data)."""
     file = Path(path)
     probe = run_ffprobe(file) if file.is_file() else None
     if not probe:
@@ -102,7 +102,7 @@ def source_info(path: str) -> dict:
     if not video:
         raise ConvertError("source_without_video")
     return {"kind": "video", "ext": file.suffix.lower().lstrip("."), "vcodec": video["codec"], "width": video["width"],
-            "rate": video["rate"], "fps_mode": None,          # quem chama põe o que a ficha mediu
+            "rate": video["rate"], "fps_mode": None,          # the caller puts in what the technical data measured
             "height": video["height"], "fps": video["fps"], "duration": info["container"]["duration"] or 0.0,
             "size": file.stat().st_size, "tracks": _tracks_of(info),
             "subs": [{"n": n, "codec": s["codec"], "language": s["language"], "text": s["codec"] in _TEXT_SUBS}
@@ -111,7 +111,7 @@ def source_info(path: str) -> dict:
 
 
 def transcripts(videos_path: str, srt_path: str, video: dict) -> dict[str, str]:
-    """{idioma: arquivo .srt} que o VidFind gerou para o item. `main` é o idioma principal (arquivo sem sufixo)."""
+    """{language: .srt file} that VidFind generated for the item. `main` is the primary language (file with no suffix)."""
     for candidate in (video.get("play_path"), video["raw_path"]):
         if not candidate:
             continue
@@ -145,12 +145,12 @@ def audio_source_info(path: str) -> dict:
 
 
 def kind_of(spec) -> str:
-    """Perfis salvos antes do áudio e das imagens não têm `kind`: são de vídeo."""
+    """Profiles saved before audio and images have no `kind`: they are video ones."""
     return str(spec.get("kind") or "video") if isinstance(spec, dict) else "video"
 
 
 def output_info(path: str) -> dict:
-    """O que de fato saiu, para mostrar na tela: tamanho exibido e taxa de quadros."""
+    """What actually came out, to show on screen: display size and frame rate."""
     video = (tech.describe(run_ffprobe(Path(path)) or {})["video"]) or {}
     if not video:
         return {}
@@ -161,7 +161,7 @@ def output_info(path: str) -> dict:
 
 
 def output_path(videos_path: str, video_id: int, source: str, cid: int, ext: str) -> Path:
-    """Pasta oculta: o scanner não reindexa o que o conversor gera."""
+    """Hidden folder: the scanner does not reindex what the converter generates."""
     slug = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(source).stem).strip("_")[:60] or "video"
     return Path(videos_path) / ".converted" / str(video_id) / f"{slug}_{cid}.{ext}"
 
@@ -179,14 +179,14 @@ def _copies(table: dict, cont: str, codec: str | None) -> bool:
 
 
 def compat(src: dict) -> dict:
-    """Para a tela: o que cada contêiner aceita com este original."""
+    """For the screen: what each container accepts with this original."""
     return {c: {"video": (["orig"] if _copies(COPY_VIDEO, c, src["vcodec"]) else []) + list(VIDEO_CODECS[c]),
                 "audio": (["orig"] if all(_copies(COPY_AUDIO, c, t["codec"]) for t in src["tracks"]) else [])
                 + list(AUDIO_CODECS[c]) + ["none"]} for c in CONTAINERS}
 
 
 def copy_containers(codecs: list) -> list[str]:
-    """Contêineres que aceitam copiar estes codecs de áudio."""
+    """Containers that accept copying these audio codecs."""
     return [c for c in CONTAINERS if all(_copies(COPY_AUDIO, c, x) for x in codecs)]
 
 
@@ -198,7 +198,7 @@ def _pick(raw: dict, key: str, allowed, base: dict = BASE) -> str:
 
 
 def clean_spec(raw) -> dict:
-    """Só a forma (sem olhar o original): é o que um perfil salvo guarda."""
+    """Only the shape (without looking at the original): it is what a saved profile stores."""
     if not isinstance(raw, dict):
         raise ConvertError("spec_invalid")
     kind = kind_of(raw)
@@ -218,11 +218,11 @@ def clean_spec(raw) -> dict:
             "sub_color": _pick(raw, "sub_color", tuple(SUB_COLORS)), "sub_bg": _pick(raw, "sub_bg", SUB_BACKGROUNDS),
             "sub_pos": _pick(raw, "sub_pos", tuple(SUB_POSITIONS)), "sub_src": str(raw.get("sub_src") or "all")}
     if spec["vcodec"] == "orig":
-        spec["fps"] = "orig"                                    # copiando, os quadros não mudam
+        spec["fps"] = "orig"                                    # when copying, the frames do not change
     if not _SUB_SRC.fullmatch(spec["sub_src"]):
         raise ConvertError("sub_src_invalid")
     if spec["subs"] == "burn" and spec["sub_src"] == "all":
-        spec["sub_src"] = "auto"                                # só dá para gravar uma
+        spec["sub_src"] = "auto"                                # only one can be burned in
     elif spec["subs"] == "embed" and spec["sub_src"] == "auto":
         spec["sub_src"] = "all"
     for key, low, high in (("w", 64, 7680), ("h", 64, 4320)):
@@ -250,7 +250,7 @@ def _number(raw: dict, key: str) -> float | None:
         number = float(value)
     except (TypeError, ValueError):
         raise ConvertError(f"{key}_invalid") from None
-    if not 0 <= number <= 24 * 3600:                  # NaN também cai aqui
+    if not 0 <= number <= 24 * 3600:                  # NaN also lands here
         raise ConvertError(f"{key}_invalid")
     return number
 
@@ -292,12 +292,12 @@ def _clean_image(raw: dict) -> dict:
 
 
 def profile_spec(raw) -> dict:
-    """O que um perfil guarda: faixa, corte e fade valem só para o item em que foram escolhidos."""
+    """What a profile stores: track, cut and fade apply only to the item they were chosen on."""
     spec = clean_spec(raw)
     if spec["kind"] == "audio":
         spec.update(track=1, start=None, end=None, fade_in=0, fade_out=0)
     elif spec["kind"] == "video" and spec["sub_src"].startswith("o") and spec["sub_src"] != "orig":
-        spec["sub_src"] = "auto" if spec["subs"] == "burn" else "all"     # a faixa n é de um arquivo só
+        spec["sub_src"] = "auto" if spec["subs"] == "burn" else "all"     # track n belongs to a single file
     return spec
 
 
@@ -323,7 +323,7 @@ def _validate_audio(spec: dict, src: dict) -> dict:
 
 
 def image_size(spec: dict, src: dict) -> tuple[int, int]:
-    """Cabe no tamanho pedido mantendo a proporção; nunca amplia."""
+    """Fits in the requested size keeping the aspect ratio; never upscales."""
     w, h = src["width"], src["height"]
     if spec["res"] == "orig":
         return w, h
@@ -334,7 +334,7 @@ def image_size(spec: dict, src: dict) -> tuple[int, int]:
 
 def _validate_image(spec: dict, src: dict) -> dict:
     same_format = spec["fmt"] == {"jpeg": "jpg", "tif": "tiff"}.get(src["ext"], src["ext"])
-    # em JPEG, WebP e AVIF regravar já muda o tamanho; em PNG e TIFF, sem perda, não muda nada
+    # in JPEG, WebP and AVIF saving again already changes the size; in PNG and TIFF, lossless, it changes nothing
     if same_format and spec["fmt"] in ("png", "tiff") and spec["meta"] == "keep" \
             and image_size(spec, src) == (src["width"], src["height"]):
         raise ConvertError("nothing_changes")
@@ -347,7 +347,7 @@ def original_tracks(src: dict) -> list[dict]:
 
 
 def clean_tracks(raw, src: dict, externals: dict[int, dict]) -> list[dict]:
-    """`externals`: {id: {"path", "codec"}} dos áudios do acervo que podem virar faixa."""
+    """`externals`: {id: {"path", "codec"}} of the archive audios that can become a track."""
     if raw is None:
         return original_tracks(src)
     if not isinstance(raw, list) or len(raw) > MAX_TRACKS:
@@ -372,7 +372,7 @@ def clean_tracks(raw, src: dict, externals: dict[int, dict]) -> list[dict]:
 
 
 def subtitles_of(spec: dict, src: dict) -> list[dict]:
-    """Quais legendas entram nesta saída: `{"ref": "t:<idioma>" | "o<n>", "lang", "path"?, "n"?, "codec"?}`."""
+    """Which subtitles go into this output: `{"ref": "t:<language>" | "o<n>", "lang", "path"?, "n"?, "codec"?}`."""
     if spec.get("subs", "none") == "none":
         return []
     primary = str(src.get("primary_lang") or "")
@@ -390,10 +390,10 @@ def subtitles_of(spec: dict, src: dict) -> list[dict]:
         else:
             chosen = [s for s in own + original if s["ref"] == want]
         if (chosen and not chosen[0].get("text", True)) or (not chosen and original and not texts and want in ("auto", "orig")):
-            raise ConvertError("sub_bitmap")                    # legenda em imagem (DVD, Blu-ray) não passa pelo libass
+            raise ConvertError("sub_bitmap")                    # picture subtitles (DVD, Blu-ray) do not go through libass
     else:
         chosen = {"all": original + own, "orig": original}.get(want, [s for s in original + own if s["ref"] == want])
-        if spec["cont"] != "mkv":                               # só o MKV guarda legenda em imagem
+        if spec["cont"] != "mkv":                               # only MKV stores picture subtitles
             usable = [s for s in chosen if s.get("text", True)]
             if chosen and not usable:
                 raise ConvertError("sub_bitmap")
@@ -404,11 +404,11 @@ def subtitles_of(spec: dict, src: dict) -> list[dict]:
 
 
 def validate(raw_spec, raw_tracks, src: dict, externals: dict[int, dict] | None = None) -> tuple[dict, list[dict]]:
-    """Perfil + faixas contra este original. Recusa o que o contêiner não aceita e o que não muda nada."""
+    """Profile + tracks against this original. Refuses what the container does not accept and what changes nothing."""
     externals = externals or {}
     spec = clean_spec(raw_spec)
     kind, have = spec["kind"], src.get("kind", "video")
-    if kind != have and not (kind == "audio" and have == "video"):     # de um vídeo também sai só o áudio
+    if kind != have and not (kind == "audio" and have == "video"):     # audio alone can also come out of a video
         raise ConvertError("kind_not_for_source")
     if kind == "audio":
         return _validate_audio(spec, src), []
@@ -436,7 +436,7 @@ def validate(raw_spec, raw_tracks, src: dict, externals: dict[int, dict] | None 
 
 
 def _size(spec: dict, src: dict) -> tuple[int, int]:
-    """Largura e altura do arquivo gerado (aproximadas quando a proporção é mantida)."""
+    """Width and height of the generated file (approximate when the aspect ratio is kept)."""
     w, h = src["width"] or 1920, src["height"] or 1080
     if spec["vcodec"] == "orig" or spec["res"] == "orig":
         return w, h
@@ -454,7 +454,7 @@ def upscales(spec: dict, src: dict) -> bool:
 
 
 def playable(spec: dict, src: dict) -> bool:
-    """Toca nos navegadores atuais? MKV e H.265 não são garantidos; TIFF não abre."""
+    """Does it play in current browsers? MKV and H.265 are not guaranteed; TIFF does not open."""
     if spec["kind"] != "video":
         return spec["kind"] == "audio" or spec["fmt"] != "tiff"
     codec = src["vcodec"] if spec["vcodec"] == "orig" else spec["vcodec"]
@@ -462,7 +462,7 @@ def playable(spec: dict, src: dict) -> bool:
 
 
 def estimate(spec: dict, tracks: list[dict], src: dict) -> int:
-    """Tamanho aproximado em bytes. Com bitrate fixo erra pouco; por qualidade é só ordem de grandeza."""
+    """Approximate size in bytes. With a fixed bitrate the error is small; by quality it is only an order of magnitude."""
     if spec["kind"] == "audio":
         return _estimate_audio(spec, src)
     if spec["kind"] == "image":
@@ -501,13 +501,13 @@ def _estimate_audio(spec: dict, src: dict) -> int:
 
 
 def build_audio_command(source: str, dst: str, spec: dict, src: dict) -> list[str]:
-    """Uma faixa em um arquivo de áudio. Levanta audio_edit.AudioError se o trecho for mudo e pedir normalização."""
+    """One track into an audio file. Raises audio_edit.AudioError if the excerpt is silent and normalization is requested."""
     track = src["tracks"][spec["track"] - 1]
     rate = int(float(spec["sr"]) * 1000) if spec["sr"] != "orig" else (track.get("sample_rate") or 48000)
     args = audio_edit.command(source, dst, spec["fmt"], spec["track"], spec["ch"] == "1", _adjust(spec, src), rate)
     extra = []
     if spec["fmt"] in ("mp3", "m4a", "opus"):
-        extra += ["-b:a", f"{spec['abr']}k"]           # vale o último: substitui o padrão do formato
+        extra += ["-b:a", f"{spec['abr']}k"]           # the last one wins: replaces the format default
     if spec["ch"] == "2":
         extra += ["-ac", "2"]
     if spec["sr"] != "orig" and spec["fmt"] != "opus":
@@ -516,7 +516,7 @@ def build_audio_command(source: str, dst: str, spec: dict, src: dict) -> list[st
 
 
 def _burn_filter(spec: dict, path: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_./-]+", path):             # caminho que o próprio worker gera
+    if not re.fullmatch(r"[A-Za-z0-9_./-]+", path):             # path generated by the worker itself
         raise ConvertError("srt_path_unsafe")
     style = [f"FontSize={SUB_SIZES[spec['sub_size']]}", f"PrimaryColour={SUB_COLORS[spec['sub_color']]}",
              f"Alignment={SUB_POSITIONS[spec['sub_pos']]}", "MarginV=24"]
@@ -530,7 +530,7 @@ def _video_args(spec: dict, src: dict, device: str, burn: str | None = None) -> 
     if codec == "orig":
         tag = ["-tag:v", "hvc1"] if src["vcodec"] == "hevc" and spec["cont"] in ("mp4", "mov") else []
         return ["-c:v", "copy", *tag]
-    filters = ["bwdif=mode=send_frame:deint=interlaced"]     # só mexe em quadros marcados como entrelaçados
+    filters = ["bwdif=mode=send_frame:deint=interlaced"]     # only touches frames marked as interlaced
     if spec["res"] == "custom":
         filters.append(f"scale={spec['w']}:{spec['h']}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos")
     elif spec["res"] == "orig":
@@ -539,21 +539,21 @@ def _video_args(spec: dict, src: dict, device: str, burn: str | None = None) -> 
         filters.append(f"scale=-2:{spec['res']}:flags=lanczos")
     if spec["fps"] not in ("orig", "cfr"):
         filters.append(f"fps={spec['fps']}")
-    if burn:                                                  # depois do tamanho final, para o texto sair nítido
+    if burn:                                                  # after the final size, so the text comes out sharp
         filters.append(_burn_filter(spec, burn))
     out = ["-vf", ",".join(filters)]
-    # original de taxa fixa sai fixo (pacote sem pts fazia o ffmpeg perder um quadro); variável só se pedido
+    # a constant-rate original comes out constant (a packet without pts made ffmpeg lose a frame); variable only if requested
     if src.get("rate") and (spec["fps"] == "cfr" or (spec["fps"] == "orig" and src.get("fps_mode") == "cfr")):
         out += ["-r", src["rate"], "-fps_mode", "cfr"]
     elif spec["fps"] == "orig" and src.get("fps_mode") == "vfr":
-        out += ["-fps_mode", "vfr"]           # sem isso há versões do ffmpeg que repetem quadros
+        out += ["-fps_mode", "vfr"]           # without this some ffmpeg versions repeat frames
     if codec == "prores":
         return out + ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"]
     fixed = spec["rate"] in BITRATES
     if codec in ("h264", "h265"):
         eff = {"codec": codec, "speed": "medium", "crf": _CRF[codec]["balanced" if fixed else spec["rate"]]}
         args = conversion.video_args(eff, device)
-        if fixed:                                            # troca a qualidade constante pelo bitrate
+        if fixed:                                            # swaps constant quality for the bitrate
             for flag in ("-crf", "-cq", "-b:v"):
                 if flag in args:
                     i = args.index(flag)
@@ -579,7 +579,7 @@ def build_command(source: str, dst: str, spec: dict, tracks: list[dict], src: di
         path, stream = (source, int(ref[1:]) - 1) if ref[0] == "o" else (externals[int(ref[1:])]["path"], 0)
         external = external or ref[0] == "a"
         filters = []
-        if spec["acodec"] == "orig" and (delay or ref[0] == "a"):   # copiando: o atraso vai na entrada
+        if spec["acodec"] == "orig" and (delay or ref[0] == "a"):   # when copying: the delay goes on the input
             inputs += [*(["-itsoffset", f"{delay / 1000:.3f}"] if delay else []), "-i", path]
             maps += ["-map", f"{used}:a:{stream}"]
             used += 1
@@ -594,7 +594,7 @@ def build_command(source: str, dst: str, spec: dict, tracks: list[dict], src: di
                 filters.append(f"adelay={delay}:all=1")
             elif delay < 0:
                 filters.append(f"atrim=start={-delay / 1000:.3f},asetpts=PTS-STARTPTS")
-            if spec["acodec"] == "opus":      # o libopus recusa alguns arranjos, como o 5.1(side)
+            if spec["acodec"] == "opus":      # libopus refuses some layouts, such as 5.1(side)
                 filters.append("aformat=channel_layouts=7.1|5.1|stereo|mono")
         if filters:
             per_track += [f"-filter:a:{i}", ",".join(filters)]
@@ -626,10 +626,10 @@ def build_command(source: str, dst: str, spec: dict, tracks: list[dict], src: di
         if spec["ch"] != "orig":
             audio += ["-ac", spec["ch"]]
         if spec["acodec"] == "opus":
-            audio += ["-ar", "48000"]         # o Opus só trabalha em 48 kHz
+            audio += ["-ar", "48000"]         # Opus only works at 48 kHz
         elif spec["sr"] != "orig":
             audio += ["-ar", str(int(float(spec["sr"]) * 1000))]
-    tail = ["-t", f"{src['duration']:.3f}"] if external and src["duration"] else []      # áudio maior que o vídeo é cortado
+    tail = ["-t", f"{src['duration']:.3f}"] if external and src["duration"] else []      # audio longer than the video is cut
     if spec["cont"] in ("mp4", "mov"):
         tail += ["-movflags", "+faststart"]
     return ["ffmpeg", "-y", "-nostdin", *inputs, "-map", "0:V:0", *maps, "-map_metadata", "0",

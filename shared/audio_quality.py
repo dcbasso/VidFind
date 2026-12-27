@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Qualidade do áudio: loudness (EBU R128), true peak, silêncios, distorção, canal mudo, fase e forma de onda.
+"""Audio quality: loudness (EBU R128), true peak, silences, distortion, silent channel, phase and waveform.
 
-O worker chama `scan()` em segundo plano para cada faixa de áudio que a ficha técnica listou. Só lê o
-arquivo original; tudo sai do ffmpeg."""
+The worker calls `scan()` in the background for each audio track the technical data listed. It only reads the
+original file; everything comes out of ffmpeg."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ import sys
 from shared.db import get_db, utc_now
 
 MAX_TRACKS = 8
-POINTS = 600                    # barras da forma de onda
+POINTS = 600                    # waveform bars
 SILENCE_DB, SILENCE_MIN = -50, 2.0
 LONG_SILENCE = 5.0
-FLOOR = -70.0                   # abaixo disso é silêncio
+FLOOR = -70.0                   # below this it is silence
 ISSUES = ("silent", "clipping", "true_peak", "long_silence", "dead_channel", "phase", "low_volume", "loud")
 TIMEOUT = 3600
 
@@ -31,7 +31,7 @@ def _num(text: str) -> float | None:
         value = float(text)
     except ValueError:
         return None
-    return None if math.isnan(value) else max(value, -120.0)      # -inf vira um piso que cabe no JSON
+    return None if math.isnan(value) else max(value, -120.0)      # -inf becomes a floor that fits in JSON
 
 
 def _run(path: str, track: int, filters: str) -> str:
@@ -44,7 +44,7 @@ def _run(path: str, track: int, filters: str) -> str:
 
 
 def parse(log: str) -> dict:
-    """Saída de `astats,silencedetect,ebur128` em números."""
+    """Output of `astats,silencedetect,ebur128` as numbers."""
     channels = []
     for block in re.split(r"\] (?=Channel: \d+|Overall)", log)[1:]:
         if not block.startswith("Channel:"):
@@ -75,7 +75,7 @@ def issues_of(data: dict) -> list[str]:
     if not rms or max(rms) <= FLOOR:
         return ["silent"]
     out = []
-    # no fundo de escala com amostras repetidas (ou acima dele): o sinal foi cortado
+    # at full scale with repeated samples (or above it): the signal was clipped
     if any(c.get("peak") is not None and (c["peak"] > 0.01 or (c["peak"] >= -0.1 and (c.get("flat") or 0) > 0))
            for c in channels):
         out.append("clipping")
@@ -87,7 +87,7 @@ def issues_of(data: dict) -> list[str]:
         out.append("dead_channel")
     mid = data.get("mid_rms")
     if mid is not None and len(rms) == 2 and min(rms) > FLOOR and mid < max(rms) - 15:
-        out.append("phase")          # somando os canais, o som quase some
+        out.append("phase")          # when the channels are summed, the sound almost disappears
     if lufs is not None and lufs < -30:
         out.append("low_volume")
     if lufs is not None and lufs > -9:
@@ -96,14 +96,14 @@ def issues_of(data: dict) -> list[str]:
 
 
 def waveform(path: str, track: int, points: int = POINTS) -> list[int]:
-    """Pico de cada trecho, de 0 a 100. Decodifica em 8 kHz mono, lendo aos poucos."""
+    """Peak of each excerpt, from 0 to 100. Decodes at 8 kHz mono, reading gradually."""
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-i", path, "-map", f"0:a:{track - 1}",
            "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     blocks: list[int] = []
     try:
         assert proc.stdout is not None
-        while chunk := proc.stdout.read(1600):       # 0,1 s
+        while chunk := proc.stdout.read(1600):       # 0.1 s
             samples = array.array("h", chunk[: len(chunk) // 2 * 2])
             if sys.byteorder == "big":
                 samples.byteswap()
@@ -133,7 +133,7 @@ def analyze(path: str, track: int = 1) -> dict:
 
 
 def pending(db_path: str | None = None) -> list[tuple[int, int, str, int, float]]:
-    """(vídeo, faixa, arquivo, tamanho, data) sem análise ou com o arquivo trocado desde a análise."""
+    """(video, track, file, size, date) without analysis or with the file replaced since the analysis."""
     conn = get_db(db_path)
     try:
         rows = conn.execute(
@@ -170,17 +170,17 @@ def scan(db_path: str | None = None, limit: int | None = None) -> int:
             data = analyze(path, position)
         except (RuntimeError, OSError, subprocess.TimeoutExpired):
             data = None
-            print(f"⚠️ Qualidade do áudio: não deu para analisar o vídeo {video_id}, faixa {position}", flush=True)
+            print(f"⚠️ Audio quality: could not analyze video {video_id}, track {position}", flush=True)
         try:
             save(video_id, position, path, size, mtime, data, db_path)
-        except sqlite3.IntegrityError:      # apagado durante a análise
+        except sqlite3.IntegrityError:      # deleted during the analysis
             continue
         done += 1
     return done
 
 
 def get(video_id: int, db_path: str | None = None) -> dict:
-    """Para a tela: `pending` (ainda não analisado), `none` (sem áudio) ou `ok` com uma entrada por faixa."""
+    """For the screen: `pending` (not analyzed yet), `none` (no audio) or `ok` with one entry per track."""
     conn = get_db(db_path)
     try:
         tech = conn.execute("SELECT error, audio_tracks FROM video_tech WHERE video_id = ?", (video_id,)).fetchone()
@@ -196,7 +196,7 @@ def get(video_id: int, db_path: str | None = None) -> dict:
 
 
 def by_video(db_path: str | None = None) -> dict[int, dict]:
-    """Resumo para o Acervo: os problemas de todas as faixas e o loudness da primeira."""
+    """Summary for the Library: the problems of all tracks and the loudness of the first."""
     conn = get_db(db_path)
     try:
         rows = conn.execute("SELECT video_id, position, lufs, issues_json FROM audio_quality "

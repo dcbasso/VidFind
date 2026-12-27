@@ -1,6 +1,6 @@
-"""Sugestão de cortes: o modelo aponta trechos da transcrição; o servidor valida e a PESSOA escolhe.
+"""Cut suggestions: the model points out excerpts of the transcript; the server validates and the PERSON chooses.
 
-Nada é gerado aqui. Cada candidato vira uma proposta (`ai_edit_plans.status = 'proposed'`).
+Nothing is generated here. Each candidate becomes a proposal (`ai_edit_plans.status = 'proposed'`).
 """
 
 from __future__ import annotations
@@ -10,13 +10,13 @@ from shared import edits
 MAX_COUNT = 8
 MIN_SECONDS, MAX_SECONDS = 10, 180
 SHORTEST_CUT = 3.0
-MAX_WINDOWS = 6              # teto de chamadas ao modelo por pedido
+MAX_WINDOWS = 6              # ceiling of model calls per request
 MAX_TITLE, MAX_REASON = 120, 300
 
 
 def windows(segments: list[dict], num_ctx: int) -> tuple[list[str], bool]:
-    """Transcrição em blocos que cabem no contexto do modelo. Devolve (blocos, sobrou_texto)."""
-    budget = max(2000, (num_ctx - 2500) * 3)     # ~3 caracteres por token, com folga para regras e resposta
+    """Transcript in blocks that fit the model context. Returns (blocks, text_left_over)."""
+    budget = max(2000, (num_ctx - 2500) * 3)     # ~3 characters per token, with room for rules and answer
     blocks, lines, size = [], [], 0
     for s in segments:
         text = " ".join((s.get("text") or "").split())
@@ -58,7 +58,7 @@ def _snap(value: float, marks: list[float], tolerance: float) -> float:
 
 
 def parse(text: str, duration: float, segments: list[dict], max_seconds: int) -> list[dict]:
-    """Candidatos válidos da resposta do modelo, ajustados às bordas das falas. Levanta EditError."""
+    """Valid candidates from the model's answer, snapped to the utterance boundaries. Raises EditError."""
     raw = edits.extract_json(text).get("cuts")
     if not isinstance(raw, list):
         raise edits.EditError("cuts_missing")
@@ -71,7 +71,7 @@ def parse(text: str, duration: float, segments: list[dict], max_seconds: int) ->
         except (KeyError, TypeError, ValueError):
             continue
         a, b = max(0.0, _snap(a, starts, 1.5)), min(float(duration), _snap(b, ends, 2.0))
-        if not SHORTEST_CUT <= b - a <= max_seconds * 1.25:      # também descarta NaN
+        if not SHORTEST_CUT <= b - a <= max_seconds * 1.25:      # also discards NaN
             continue
         out.append({"start": round(a, 2), "end": round(b, 2),
                     "title": str(c.get("title") or "").strip()[:MAX_TITLE],
@@ -82,7 +82,7 @@ def parse(text: str, duration: float, segments: list[dict], max_seconds: int) ->
 
 
 def pick(groups: list[list[dict]], count: int) -> list[dict]:
-    """Intercala os blocos (o melhor de cada um primeiro), sem sobreposição, e devolve em ordem de tempo."""
+    """Interleaves the blocks (the best of each first), without overlap, and returns in time order."""
     chosen: list[dict] = []
     for rank in range(max((len(g) for g in groups), default=0)):
         for g in groups:

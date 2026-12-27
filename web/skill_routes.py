@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Skills de conteúdo: admin importa/revisa/ativa; usuários executam sobre a transcrição de um vídeo."""
+"""Content skills: the admin imports/reviews/activates; users run them on a video's transcript."""
 
 import json
 import sqlite3
@@ -93,7 +93,7 @@ def skill_update(sid: int):
         return jsonify({"error": "invalid_status"}), 400
     if status == "active":
         if cur["has_scripts"]:
-            # o admin precisa ter visto os scripts (a tela mostra o código) e dito que aceita
+            # the admin must have seen the scripts (the screen shows the code) and said they accept
             if d.get("confirm_scripts") is not True:
                 return jsonify({"error": "confirm_scripts"}), 409
             if cur["scripts"] and not sandbox.available():

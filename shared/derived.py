@@ -1,12 +1,12 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Itens do acervo tirados de um vídeo: o áudio de uma faixa (ou trecho) e um quadro.
+"""Archive items taken from a video: the audio of a track (or excerpt) and a frame.
 
-O item é um vídeo do catálogo como outro qualquer (`videos.source_video_id` diz de onde veio) e tem o seu
-próprio arquivo em RAW, por isso continua existindo se o vídeo for apagado. Não passa pela fila: a fala já
-está indexada no vídeo, e indexar de novo mostraria cada trecho duas vezes na busca.
+The item is a catalog video like any other (`videos.source_video_id` says where it came from) and has its
+own file in RAW, so it keeps existing if the video is deleted. It does not go through the queue: the speech is already
+indexed on the video, and indexing again would show each excerpt twice in search.
 
-Um áudio reúne as conversões do mesmo vídeo, faixa e trecho: os outros formatos são os arquivos dele."""
+One audio gathers the conversions of the same video, track and excerpt: the other formats are its files."""
 
 from __future__ import annotations
 
@@ -19,13 +19,13 @@ from shared.collections_registry import key_of
 from shared.db import get_db, get_video_by_id, list_audio_conversions, upsert_video
 from shared.media import free_name, is_audio, sanitize_filename, sanitize_rel_folder
 
-# o item nasce com o primeiro formato que fica pronto; com vários já prontos, vale esta ordem
+# the item is born with the first format that gets ready; with several already ready, this order applies
 PREFERRED = ("flac", "wav", "m4a", "mp3", "opus")
-_lock = threading.Lock()                              # o worker sincroniza de mais de uma thread
+_lock = threading.Lock()                              # the worker syncs from more than one thread
 
 
 def clock(seconds: float) -> str:
-    """Instante para nome de arquivo: 1m23s, 1h02m03s."""
+    """Instant for a file name: 1m23s, 1h02m03s."""
     s = int(seconds)
     h, m, s = s // 3600, s % 3600 // 60, s % 60
     return f"{h}h{m:02d}m{s:02d}s" if h else f"{m}m{s:02d}s"
@@ -54,7 +54,7 @@ def ids(db_path: str | None = None) -> set[int]:
 
 
 def items_of(source_id: int, db_path: str | None = None) -> dict[tuple, int]:
-    """(faixa, início, fim) → item de áudio já criado a partir deste vídeo."""
+    """(track, start, end) → audio item already created from this video."""
     conn = get_db(db_path)
     try:
         rows = conn.execute("SELECT d.* FROM derived_items d JOIN videos v ON v.id = d.video_id "
@@ -65,7 +65,7 @@ def items_of(source_id: int, db_path: str | None = None) -> dict[tuple, int]:
 
 
 def target_dir(videos_path: str, source: dict) -> tuple[Path, str]:
-    """(pasta em disco, pasta do catálogo) da coleção do vídeo de origem."""
+    """(folder on disk, catalog folder) of the source video's collection."""
     folder = sanitize_rel_folder(key_of(source["folder"]))
     target = Path(videos_path) / "RAW" / folder
     target.mkdir(parents=True, exist_ok=True)
@@ -75,7 +75,7 @@ def target_dir(videos_path: str, source: dict) -> tuple[Path, str]:
 def add(source: dict, dest: Path, folder: str, kind: str, *, track: int | None = None, start: float = 0,
         end: float | None = None, duration: float | None = None, width: int | None = None,
         height: int | None = None, created_by: int | None = None, db_path: str | None = None) -> dict:
-    """Cadastra o arquivo `dest`, já gravado, como item derivado de `source`."""
+    """Registers the file `dest`, already written, as an item derived from `source`."""
     video = upsert_video(raw_path=str(dest), play_path=str(dest), folder=folder, name=dest.stem, duration=duration,
                          width=width, height=height, size_bytes=dest.stat().st_size, created_by=created_by,
                          primary_lang=source.get("primary_lang") or "pt-BR", db_path=db_path)
@@ -95,7 +95,7 @@ def filename(source_name: str, label: str, suffix: str) -> str:
 
 
 def sync(videos_path: str, db_path: str | None = None) -> int:
-    """Cria o item de cada áudio tirado de vídeo que ainda não tem um (inclui conversões antigas)."""
+    """Creates the item of each audio taken from a video that does not have one yet (includes old conversions)."""
     made = 0
     with _lock:
         known: dict[int, dict] = {}
@@ -117,7 +117,7 @@ def sync(videos_path: str, db_path: str | None = None) -> int:
             target, folder = target_dir(videos_path, source)
             dest = free_name(target, filename(source["name"], label, path.suffix))
             try:
-                os.link(path, dest)                   # mesmo volume: não ocupa o espaço duas vezes
+                os.link(path, dest)                   # same volume: does not take up the space twice
             except OSError:
                 shutil.copyfile(path, dest)
             duration = (row.get("info") or {}).get("duration")
@@ -135,7 +135,7 @@ def _rank(spec: dict) -> int:
 
 
 def conversions_of(video_id: int, db_path: str | None = None) -> list[dict]:
-    """Os arquivos, em outros formatos, do áudio que este item representa."""
+    """The files, in other formats, of the audio this item represents."""
     item = info(video_id, db_path)
     if not item or item["kind"] != "audio":
         return []

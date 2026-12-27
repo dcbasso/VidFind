@@ -1,7 +1,7 @@
-"""Coleções: nome e descrição sobre as pastas do acervo.
+"""Collections: name and description on top of the archive folders.
 
-`folder` é o diretório no disco (imutável: faz parte do caminho dos arquivos e do índice);
-`name` é só o rótulo da tela, então renomear não move nada.
+`folder` is the directory on disk (immutable: it is part of the file paths and of the index);
+`name` is only the label on screen, so renaming moves nothing.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import sqlite3
 from shared import db
 from shared.media import sanitize_rel_folder
 
-# Primeiro nível que separa cópias do mesmo material, não coleções.
+# First level that separates copies of the same material, not collections.
 PREFIXES = ("RAW", "4k", "1080p", "720p", "CONVERTED")
 _PREFIXES_LOWER = {p.lower() for p in PREFIXES}
 MAX_NAME, MAX_DESCRIPTION = 200, 500
@@ -24,7 +24,7 @@ class CollectionError(ValueError):
 
 
 def key_of(folder: str) -> str:
-    """Pasta gravada no vídeo/índice → pasta da coleção ('' = sem coleção)."""
+    """Folder stored on the video/index → collection folder ('' = no collection)."""
     parts = [p for p in str(folder or "").replace("\\", "/").split("/") if p and p != "."]
     if parts and parts[0].lower() in _PREFIXES_LOWER:
         parts = parts[1:]
@@ -32,7 +32,7 @@ def key_of(folder: str) -> str:
 
 
 def variants(folder: str) -> list[str]:
-    """Todos os valores de `folder` que pertencem à coleção."""
+    """All `folder` values that belong to the collection."""
     key = key_of(folder)
     if not key:
         return [".", *PREFIXES]
@@ -40,13 +40,13 @@ def variants(folder: str) -> list[str]:
 
 
 def meili_filter(value: str) -> str:
-    """Filtro do Meilisearch para a coleção (nome ou pasta)."""
+    """Meilisearch filter for the collection (name or folder)."""
     quoted = ", ".join('"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"' for v in variants(resolve(value)))
     return f"folder IN [{quoted}]"
 
 
 def resolve(value: str, db_path: str | None = None) -> str:
-    """Aceita o nome da coleção ou a pasta (com ou sem prefixo) e devolve a pasta."""
+    """Accepts the collection name or the folder (with or without prefix) and returns the folder."""
     value = str(value or "").strip()
     try:
         conn = db.get_db(db_path)
@@ -54,7 +54,7 @@ def resolve(value: str, db_path: str | None = None) -> str:
             rows = conn.execute("SELECT folder, name FROM collections").fetchall()
         finally:
             conn.close()
-    except (OSError, sqlite3.Error):   # sem o cadastro, a busca segue pela pasta
+    except (OSError, sqlite3.Error):   # without the registry, search goes on by folder
         rows = []
     for r in rows:
         if r["name"].casefold() == value.casefold():
@@ -102,7 +102,7 @@ def _check_name_free(conn, name: str, collection_id: int | None = None) -> None:
 def create(name: str, description: str, user_id: int | None, db_path: str | None = None) -> dict:
     name, description = _clean(name, description)
     folder = sanitize_rel_folder(name)
-    # nomes reservados e pastas ocultas (ignoradas pela varredura) não viram coleção
+    # reserved names and hidden folders (ignored by the scan) do not become collections
     if (not folder or folder != key_of(folder)
             or any(p.startswith((".", "_")) for p in folder.split("/"))):
         raise CollectionError("invalid_name")
@@ -140,7 +140,7 @@ def update(collection_id: int, name: str | None, description: str | None, db_pat
 
 
 def delete(collection_id: int, db_path: str | None = None) -> None:
-    """Só apaga coleção vazia; o diretório no disco não é tocado. A padrão (pasta '') fica sempre."""
+    """Only deletes an empty collection; the directory on disk is not touched. The default one (folder '') always stays."""
     current = get(collection_id, db_path)
     if not current["folder"]:
         raise CollectionError("default", 409)

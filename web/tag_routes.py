@@ -1,4 +1,4 @@
-"""API de tags. Ler: qualquer usuário. Marcar/desmarcar: escopo write. Apagar a tag: admin."""
+"""Tags API. Read: any user. Tag/untag: write scope. Delete the tag: admin."""
 
 from __future__ import annotations
 

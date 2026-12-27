@@ -1,4 +1,4 @@
-"""API dos campos personalizados. Definir: admin. Preencher e pedir sugestão: escopo write."""
+"""Custom fields API. Define: admin. Fill in and ask for suggestions: write scope."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def video_fields_save():
 
 
 def _scene_text(video_path: str, limit: int) -> str:
-    """Descrições das cenas, em ordem. Sem o índice, a sugestão segue só com a fala."""
+    """Scene descriptions, in order. Without the index, the suggestion goes on with the speech only."""
     quoted = video_path.replace("\\", "\\\\").replace('"', '\\"')
     try:
         r = requests.post(f"{MEILI_URL}/indexes/{SCENES_INDEX}/search",
@@ -97,7 +97,7 @@ def _scene_text(video_path: str, limit: int) -> str:
 @bp.post("/api/video/fields/suggest")
 @scope_required("write")
 def video_fields_suggest():
-    """Não grava nada: devolve os valores propostos para a pessoa conferir e salvar."""
+    """Saves nothing: returns the proposed values for the person to check and save."""
     d = _body()
     video = _video(d.get("video_path"))
     me = load_current_user()
@@ -108,7 +108,7 @@ def video_fields_suggest():
     if not model:
         raise fields.FieldError("no_model")
     path = video["play_path"]
-    budget = max(2000, (ai.ai_params()["ai_num_ctx"] - 2000) * 3)     # ~3 caracteres por token
+    budget = max(2000, (ai.ai_params()["ai_num_ctx"] - 2000) * 3)     # ~3 characters per token
     try:
         segments = rag.fetch_transcript(MEILI_URL, MEILI_KEY, path)
     except Exception:

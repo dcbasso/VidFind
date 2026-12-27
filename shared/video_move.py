@@ -1,7 +1,7 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Mudar vídeos de coleção: vale no catálogo e na busca. Os arquivos ficam onde estão no disco, porque
-legendas, conversões e cortes são achados pelo caminho (que também é a identidade no índice)."""
+"""Moving videos between collections: applies to the catalog and to search. The files stay where they are on disk, because
+subtitles, conversions and cuts are found by path (which is also the identity in the index)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from shared import db
 
 
 class Busy(Exception):
-    """Há job em execução: ele gravaria a coleção antiga no índice."""
+    """There is a running job: it would write the old collection into the index."""
 
 
 def folder_for(collection_folder: str) -> str:
@@ -20,7 +20,7 @@ def folder_for(collection_folder: str) -> str:
 
 def move(videos: list[dict], collection_folder: str, reindex: Callable[[list[str], str], None],
          db_path: str | None = None) -> int:
-    """`reindex(paths, folder)` atualiza a busca; se falhar, nada muda no catálogo."""
+    """`reindex(paths, folder)` updates search; if it fails, nothing changes in the catalog."""
     target = folder_for(collection_folder)
     conn = db.get_db(db_path)
     try:

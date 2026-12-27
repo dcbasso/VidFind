@@ -118,7 +118,7 @@ INDEX_NAME   = "videos"
 SCENES_INDEX = "video_scenes"
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
-MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS | IMAGE_EXTS     # o que se pode enviar e importar
+MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS | IMAGE_EXTS     # what can be uploaded and imported
 DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB
 
 HEADERS = {
@@ -225,7 +225,7 @@ def _build_vtt(segments):
     for seg in segments:
         start = _to_srt_time(seg.get("start", 0)).replace(",", ".")
         end = _to_srt_time(seg.get("end", 0)).replace(",", ".")
-        # "<", "&" e linha em branco têm significado no VTT: o texto falado não pode virar marcação
+        # "<", "&" and a blank line have meaning in VTT: spoken text cannot turn into markup
         text = " ".join(str(seg.get("text", "")).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         parts.append(f"{start} --> {end}\n{text}")
     return "\n\n".join(parts) + "\n"
@@ -349,7 +349,7 @@ def auth_logout():
 @login_required
 def auth_me():
     me = load_current_user()
-    # o menu usa para mostrar só o que a pessoa pode abrir
+    # the menu uses this to show only what the person can open
     return jsonify({"user": {**me, "access": {"queue": can_see_queue(me), "create": can_create(me)}}})
 
 
@@ -468,7 +468,7 @@ def api_keys_revoke(key_id: int):
 
 
 def _gpu_status() -> dict:
-    """Resultado do teste de codificação feito pelo worker; vazio até ele iniciar pela primeira vez."""
+    """Result of the encoding test run by the worker; empty until it starts for the first time."""
     try:
         st = json.loads(get_setting("conversion_gpu", "") or "{}")
     except ValueError:
@@ -488,7 +488,7 @@ def settings_endpoint():
     if "conversion_device" in data:
         if data["conversion_device"] not in CONVERSION_DEVICES:
             return jsonify({"error": "conversion_device_invalid"}), 400
-        # manter "nvidia" já salvo não é erro: se a GPU sumiu, o worker usa a CPU
+        # keeping an already saved "nvidia" is not an error: if the GPU is gone, the worker uses the CPU
         if data["conversion_device"] == "nvidia" and get_setting("conversion_device") != "nvidia" and not _gpu_status()["available"]:
             return jsonify({"error": "gpu_unavailable"}), 409
         set_setting("conversion_device", data["conversion_device"])
@@ -532,8 +532,8 @@ def _search_params():
     mode   = request.args.get("mode", "hybrid").strip().lower()
     if mode not in SEARCH_MODES:
         mode = "hybrid"
-    # Com poucas letras (usuário ainda digitando) não há significado para
-    # comparar: a parte vetorial só devolveria ruído. Busca por prefixo apenas.
+    # With few letters (user still typing) there is no meaning to
+    # compare: the vector part would only return noise. Prefix search only.
     reason = None
     if mode != "keyword" and len(q.replace(" ", "")) < SEMANTIC_MIN_QUERY_CHARS:
         mode, reason = "keyword", "short_query"
@@ -563,15 +563,15 @@ def _search_query(index_uid: str, field: str, q: str, flt: str, mode: str) -> di
     ratio = SEARCH_MODES[mode]
     if ratio is not None:
         body["hybrid"] = {"embedder": EMBEDDER_NAME, "semanticRatio": ratio}
-        # Busca vetorial sempre "acha algo": o corte evita ruído irrelevante.
+        # Vector search always "finds something": the threshold avoids irrelevant noise.
         body["rankingScoreThreshold"] = SEMANTIC_MIN_SCORE
     return body
 
 
 def _multi_search(queries: list[dict], federated_limit: int | None, mode: str):
-    """Executa a busca; se o embedder não estiver pronto, cai para palavra-chave.
+    """Runs the search; if the embedder is not ready, falls back to keyword.
 
-    Retorna (resultado_json, modo_usado).
+    Returns (result_json, mode_used).
     """
     def run(qs):
         payload = {"queries": qs}
@@ -582,7 +582,7 @@ def _multi_search(queries: list[dict], federated_limit: int | None, mode: str):
     r = run(queries)
     if r.status_code == 200 or mode == "keyword":
         return r.json(), mode
-    app.logger.warning("Busca %s falhou (%s): %s — usando palavra-chave", mode, r.status_code, r.text[:300])
+    app.logger.warning("Search %s failed (%s): %s — using keyword", mode, r.status_code, r.text[:300])
     fallback = []
     for q in queries:
         q = dict(q)
@@ -636,7 +636,7 @@ def search_scenes():
 @app.route("/api/search/all")
 @login_required
 def search_all():
-    """Busca geral: falas + cenas num único ranking (multi-search federado)."""
+    """General search: speech + scenes in a single ranking (federated multi-search)."""
     q, flt, mode, limit, reason = _search_params()
     if not q:
         return jsonify({"hits": [], "total": 0, "mode": mode})
@@ -682,7 +682,7 @@ def folders():
 @app.route("/api/languages")
 @login_required
 def languages():
-    """Idiomas de conteúdo presentes no acervo (legendas + cenas), com contagem."""
+    """Content languages present in the archive (subtitles + scenes), with counts."""
     counts: dict[str, int] = {}
     for index_uid in (INDEX_NAME, SCENES_INDEX):
         try:
@@ -727,7 +727,7 @@ def stats():
 @app.route("/api/system")
 @login_required
 def system_info():
-    """System-wide index stats for the 'Dados do sistema' dialog."""
+    """System-wide index stats for the system data dialog."""
     captions = scenes = None
     last_indexed = None
     try:
@@ -809,7 +809,7 @@ def videos():
 @app.route("/api/library")
 @login_required
 def video_library():
-    """Acervo com ficha técnica: filtros, ordenação e páginas feitos no servidor (shared/library.py)."""
+    """Library with technical data: filters, sorting and pages done on the server (shared/library.py)."""
     result = library.query(library.attach_tech(_catalog_listing()), request.args)
     for item in result["items"]:
         raw = item.pop("raw_path", None)
@@ -822,7 +822,7 @@ CARD_BARS = 60
 
 
 def _card_extras(item: dict, raw: str) -> None:
-    """Para o cartão: de qual vídeo o item saiu e, no áudio, os formatos e a forma de onda."""
+    """For the card: which video the item came from and, for audio, the formats and the waveform."""
     row = get_video_by_path(item["video_path"])
     if not row:
         return
@@ -848,7 +848,7 @@ HOME_LIMIT = 8
 @app.route("/api/home")
 @login_required
 def home():
-    """Tela Início: o que revisar, comentários abertos e o que chegou há pouco."""
+    """Home screen: what to review, open comments and what arrived recently."""
     videos = library.attach_tech(_catalog_listing())
 
     def card(v: dict) -> dict:
@@ -857,7 +857,7 @@ def home():
                 "created_at": v.get("created_at"), "duration": info.get("duration"), "status": v["status"],
                 "review": v.get("review"), "open_comments": v.get("open_comments", 0)}
 
-    # "ajustar" antes de "em revisão"; dentro de cada grupo, o mais novo primeiro
+    # "needs changes" before "in review"; within each group, newest first
     newest = sorted(videos, key=lambda v: v.get("created_at") or "", reverse=True)
     pending = sorted((v for v in newest if v.get("review") in ("changes", "review")), key=lambda v: v["review"] != "changes")
     comments, open_total = review.open_comments(HOME_LIMIT)
@@ -915,8 +915,8 @@ def video_languages():
 
 
 def _source_segments(video_path: str, lang: str | None) -> list[dict] | None:
-    """Falas do vídeo de onde o áudio foi tirado, com os tempos contados do início do trecho.
-    None = o item não é um áudio extraído."""
+    """Speech of the video the audio was taken from, with times counted from the start of the excerpt.
+    None = the item is not an extracted audio."""
     video = get_video_by_path(video_path)
     item = video and derived.info(video["id"])
     source = item and item["kind"] == "audio" and video.get("source_video_id") \
@@ -956,7 +956,7 @@ def transcript():
 
 
 def _video_without_audio(video_path: str) -> bool:
-    """True se o arquivo existe e não tem faixa de áudio (explica a legenda vazia)."""
+    """True if the file exists and has no audio track (explains the empty subtitles)."""
     try:
         p = Path(video_path).resolve()
         base = Path(VIDEOS_PATH).resolve()
@@ -979,7 +979,7 @@ def subtitle():
     if not segments:
         abort(404)
 
-    if request.args.get("format") == "vtt":            # faixa de legenda do player
+    if request.args.get("format") == "vtt":            # player subtitle track
         return Response(_build_vtt(segments), mimetype="text/vtt; charset=utf-8")
 
     video_name = Path(video_path).stem
@@ -1131,7 +1131,7 @@ def resolutions():
     video_path = request.args.get("video_path", "").strip()
     if not video_path:
         abort(400)
-    # o player pode estar usando uma conversão; as pastas espelhadas partem sempre do RAW
+    # the player may be using a conversion; the mirrored folders always start from RAW
     known = get_video_by_path(video_path)
     variants = _resolution_variants(known["raw_path"] if known else video_path)
     seen = {v["path"] for v in variants}
@@ -1295,7 +1295,7 @@ def upload_status(upload_id: str):
 @app.route("/api/uploads/<upload_id>", methods=["DELETE"])
 @scope_required("write")
 def upload_cancel(upload_id: str):
-    """Envio interrompido pela pessoa: apaga o arquivo parcial (só dela; admin pode qualquer um)."""
+    """Upload interrupted by the person: deletes the partial file (only their own; admin can delete any)."""
     me = load_current_user()
     rec = get_upload(upload_id)
     if not rec or (rec["user_id"] != me["id"] and me.get("role") != "admin"):
@@ -1493,7 +1493,7 @@ def inbox_import():
             if sub_parent:
                 dest_dir = dest_dir / sub_parent
             dest_dir.mkdir(parents=True, exist_ok=True)
-            still = images.probe(src) if is_image(src.name) else None     # inválida fica na entrada
+            still = images.probe(src) if is_image(src.name) else None     # an invalid one stays in the inbox
             dest_file = free_name(dest_dir, _sanitize_filename(src.name))
             shutil.move(str(src), str(dest_file))
 
@@ -1583,7 +1583,7 @@ def jobs_collection():
         conversions = resolve_conversions(data["profile_ids"], me["id"]) if "profile_ids" in data else None
     except ConversionError as e:
         return jsonify({"error": str(e)}), 400
-    # com `profile_ids` vale só o que foi escolhido (lista vazia = guardar só o original)
+    # with `profile_ids` only what was chosen applies (empty list = keep only the original)
     final_res = [] if conversions is not None else (
         _ensure_proxy_resolution(req_resolutions, video.get("height"))
         if enforce_proxy

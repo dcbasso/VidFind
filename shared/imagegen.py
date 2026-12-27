@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Geração de imagens da aba Criar: motores, montagem dos prompts e cliente do ComfyUI.
+"""Image generation of the Create tab: engines, prompt assembly and ComfyUI client.
 
-O ComfyUI roda no serviço opcional `imagegen` (perfil do compose), sem porta publicada. Os grafos
-são montados aqui: ninguém envia workflow de fora. Só entram motores cuja licença permite uso comercial.
+ComfyUI runs in the optional `imagegen` service (compose profile), with no published port. The graphs
+are built here: nobody sends a workflow from outside. Only engines whose license allows commercial use get in.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ MAX_UPLOAD = 12 * 1024 * 1024
 TIMEOUT = 900
 
 SIZES = {"1:1": (1024, 1024), "16:9": (1344, 768), "9:16": (768, 1344)}
-# projeto de imagens: proporção e tamanho (área em pixels) escolhidos pela pessoa
+# image project: aspect ratio and size (area in pixels) chosen by the person
 RATIOS = {"1:1": (1, 1), "16:9": (16, 9), "9:16": (9, 16), "4:5": (4, 5), "3:2": (3, 2), "2:3": (2, 3)}
 AREAS = {"small": 768 * 768, "medium": 1024 * 1024, "large": 1440 * 1440}
 AI_MARK = "Generated with AI (VidFind)"
@@ -32,7 +32,7 @@ CLIP_ENGINE = "wan22_5b"
 CLIP_FPS = 24
 CLIP_TIMEOUT = 3600
 
-# motor -> arquivos que precisam estar no volume do ComfyUI: (nó que os lista, entrada, arquivo)
+# engine -> files that need to be in the ComfyUI volume: (node that lists them, input, file)
 ENGINES = {
     "flux2_klein_4b": {
         "label": "FLUX.2 Klein 4B", "license": "Apache-2.0",
@@ -55,7 +55,7 @@ ENGINES = {
     },
 }
 
-# vistas da folha de referência, por tipo de elemento (chave -> pedido ao modelo)
+# reference sheet views, by element type (key -> request to the model)
 VIEWS = {
     "person": {"front": "front view, head and shoulders, looking at the camera",
                "profile": "side profile view, head and shoulders",
@@ -74,7 +74,7 @@ VIEWS = {
 
 
 class ImageError(RuntimeError):
-    """Código curto mostrado na tela."""
+    """Short code shown on screen."""
 
 
 def url() -> str:
@@ -82,7 +82,7 @@ def url() -> str:
 
 
 def dimensions(ratio: str, size: str) -> tuple[int, int]:
-    """Largura e altura (múltiplos de 16) para a proporção e o tamanho pedidos."""
+    """Width and height (multiples of 16) for the requested aspect ratio and size."""
     if ratio not in RATIOS:
         raise ImageError("ratio_invalid")
     if size not in AREAS:
@@ -97,11 +97,11 @@ def fit_area(width: int, height: int, area: int) -> tuple[int, int]:
 
 
 def mark_ai(data: bytes) -> bytes:
-    """Grava nos metadados que a imagem foi feita com IA (PNG: tEXt; JPEG: COM). Outros formatos não mudam."""
+    """Records in the metadata that the image was made with AI (PNG: tEXt; JPEG: COM). Other formats do not change."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         body = b"tEXt" + b"Comment\x00" + AI_MARK.encode()
         chunk = (len(body) - 4).to_bytes(4, "big") + body + zlib.crc32(body).to_bytes(4, "big")
-        return data[:33] + chunk + data[33:]          # logo depois do IHDR
+        return data[:33] + chunk + data[33:]          # right after the IHDR
     if data.startswith(b"\xff\xd8"):
         text = AI_MARK.encode()
         return data[:2] + b"\xff\xfe" + (len(text) + 2).to_bytes(2, "big") + text + data[2:]
@@ -114,7 +114,7 @@ def folder(item_id: int) -> Path:
 
 
 def image_kind(head: bytes) -> str | None:
-    """Extensão pelos primeiros bytes; nada além de PNG, JPEG e WebP."""
+    """Extension from the first bytes; nothing besides PNG, JPEG and WebP."""
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
     if head.startswith(b"\xff\xd8\xff"):
@@ -125,7 +125,7 @@ def image_kind(head: bytes) -> str | None:
 
 
 def engines_state() -> list[dict]:
-    """Estado de cada motor neste servidor: ready, not_installed (serviço fora) ou missing_models."""
+    """State of each engine on this server: ready, not_installed (service down) or missing_models."""
     out = []
     base = url()
     for key, spec in ENGINES.items():
@@ -144,7 +144,7 @@ def _has_file(base: str, node: str, field: str, name: str) -> bool:
     r = requests.get(f"{base}/object_info/{node}", timeout=5)
     r.raise_for_status()
     spec = r.json().get(node, {}).get("input", {}).get("required", {}).get(field) or [[]]
-    # formatos do ComfyUI: [[opções], {...}] (antigo) ou ["COMBO", {"options": [...]}]
+    # ComfyUI formats: [[options], {...}] (old) or ["COMBO", {"options": [...]}]
     options = spec[0] if isinstance(spec[0], list) else (spec[1] if len(spec) > 1 else {}).get("options", [])
     return name in options
 
@@ -152,7 +152,7 @@ def _has_file(base: str, node: str, field: str, name: str) -> bool:
 # ── Prompts ──────────────────────────────────────────────────────────────────
 
 def traits(element: dict, kinds: dict) -> str:
-    """Só o que se vê: voz e personalidade ficam de fora."""
+    """Only what can be seen: voice and personality are left out."""
     data = element.get("data") or {}
     return "; ".join(f"{k.replace('_', ' ')}: {data[k]}" for k in kinds[element["kind"]]
                      if data.get(k) and k not in ("voice", "personality"))
@@ -170,7 +170,7 @@ def view_prompt(element: dict, view: str) -> str:
 
 
 def gallery_prompt(instruction: str, references: list[dict], others: list[dict], kinds: dict) -> str:
-    """Imagem solta com elementos: `references` na ordem das imagens enviadas; `others` só pela ficha."""
+    """Standalone image with elements: `references` in the order of the images sent; `others` only by their record."""
     parts = [f"Image {i} is {e['name']} ({e['kind']}; {traits(e, kinds)}); keep it identical."
              for i, e in enumerate(references, 1)]
     parts += [f"Also in the image: {e['name']} ({e['kind']}; {traits(e, kinds)})." for e in others]
@@ -178,9 +178,9 @@ def gallery_prompt(instruction: str, references: list[dict], others: list[dict],
 
 
 def scene_prompt(project: dict, scene: dict, references: list[dict], others: list[dict], kinds: dict) -> str:
-    """`references` têm imagem aprovada (na ordem das imagens enviadas); `others` entram só pela ficha."""
+    """`references` have an approved image (in the order of the images sent); `others` go in only by their record."""
     d = project["data"]
-    # repetir os traços segura detalhes que a imagem sozinha perde (estampa da roupa, acessórios)
+    # repeating the traits holds on to details that the image alone loses (clothing print, accessories)
     parts = [f"Image {i} is {e['name']} ({e['kind']}; {traits(e, kinds)}); keep it identical."
              for i, e in enumerate(references, 1)]
     parts += [f"Also in the scene: {e['name']} ({e['kind']}; {traits(e, kinds)})." for e in others]
@@ -194,11 +194,11 @@ def scene_prompt(project: dict, scene: dict, references: list[dict], others: lis
     return " ".join(parts)
 
 
-last_usage = (0, 0)      # tokens (entrada, saída) da última tradução; o worker grava no pedido
+last_usage = (0, 0)      # tokens (input, output) of the last translation; the worker stores them in the request
 
 
 def translate(prompt: str) -> str:
-    """Os modelos de imagem entendem bem melhor em inglês ("Fusca" vira outro carro). Falhou, usa o original."""
+    """Image models understand English much better ("Fusca" turns into another car). If it fails, uses the original."""
     base = (os.environ.get("OLLAMA_URL") or "http://ollama:11434").rstrip("/")
     model = os.environ.get("OLLAMA_TRANSLATE_MODEL") or "qwen2.5:7b"
     global last_usage
@@ -218,7 +218,7 @@ def translate(prompt: str) -> str:
     return out if 0 < len(out) < 3 * len(prompt) + 200 else prompt
 
 
-# ── Grafos do ComfyUI ────────────────────────────────────────────────────────
+# ── ComfyUI graphs ───────────────────────────────────────────────────────────
 
 def _n(node: str, **inputs) -> dict:
     return {"class_type": node, "inputs": inputs}
@@ -285,7 +285,7 @@ def _qwen_edit(prompt: str, refs: list[str], width: int, height: int, seed: int)
 
 
 def clip_frames(seconds: int) -> int:
-    """O Wan pede 4n+1 quadros; o trecho vai até 5 s (cena maior congela o último quadro na montagem)."""
+    """Wan asks for 4n+1 frames; the excerpt goes up to 5 s (a longer scene freezes the last frame in the assembly)."""
     return min(5, max(2, int(seconds))) * CLIP_FPS + 1
 
 
@@ -323,11 +323,11 @@ def workflow(engine: str, prompt: str, refs: list[str], width: int, height: int,
     return build(prompt, refs[:MAX_REFERENCES], width, height, seed)
 
 
-# ── Cliente ──────────────────────────────────────────────────────────────────
+# ── Client ───────────────────────────────────────────────────────────────────
 
 def generate(engine: str, prompt: str, references: list[Path], size: tuple[int, int], seed: int,
              heartbeat=lambda: None, frames: int = 0) -> bytes:
-    """Envia as referências, executa o grafo e devolve o PNG (ou MP4, no motor de vídeo). Levanta ImageError."""
+    """Sends the references, runs the graph and returns the PNG (or MP4, in the video engine). Raises ImageError."""
     base = url()
     if not base:
         raise ImageError("not_installed")
@@ -370,7 +370,7 @@ def _error_of(entry: dict) -> str:
 
 
 def free_memory() -> None:
-    """Devolve a VRAM para o resto do sistema (Whisper, Ollama)."""
+    """Gives the VRAM back to the rest of the system (Whisper, Ollama)."""
     if url():
         try:
             requests.post(f"{url()}/free", json={"unload_models": True, "free_memory": True}, timeout=10)
@@ -379,7 +379,7 @@ def free_memory() -> None:
 
 
 def unload_ollama() -> None:
-    """Tira os modelos do Ollama da VRAM antes de gerar (com 12 GB os dois não cabem juntos)."""
+    """Takes the Ollama models out of VRAM before generating (with 12 GB the two do not fit together)."""
     base = (os.environ.get("OLLAMA_URL") or "http://ollama:11434").rstrip("/")
     try:
         for m in requests.get(f"{base}/api/ps", timeout=5).json().get("models", []):

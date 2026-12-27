@@ -1,7 +1,7 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Metadados de mídia: o que vem embutido no arquivo (ID3, BWF, iXML), a função de cada faixa de áudio
-e os direitos (autor, ISRC, licença, validade, uso). O arquivo nunca é reescrito."""
+"""Media metadata: what comes embedded in the file (ID3, BWF, iXML), the role of each audio track
+and the rights (author, ISRC, license, expiry, usage). The file is never rewritten."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ class MetaError(Exception):
 
 
 def read_ixml(path: str) -> dict:
-    """Bloco iXML de um WAV/BWF (gravadores de campo), que o ffprobe não lê."""
+    """iXML block of a WAV/BWF (field recorders), which ffprobe does not read."""
     try:
         with open(path, "rb") as f:
             head = f.read(12)
@@ -41,13 +41,13 @@ def read_ixml(path: str) -> dict:
                     if size > MAX_IXML:
                         return {}
                     raw = f.read(size).rstrip(b"\0")
-                    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:      # nada de entidades
+                    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:      # no entities
                         return {}
                     root = ET.fromstring(raw)
                     out = {k.lower(): (root.findtext(k) or "").strip()[:MAX_TEXT] for k in _IXML}
                     out["tracks"] = [(t.findtext("NAME") or "").strip()[:MAX_TEXT] for t in root.iter("TRACK")][:64]
                     return {k: v for k, v in out.items() if v}
-                if size == 0xFFFFFFFF:          # data de um RF64: o tamanho real está em outro bloco
+                if size == 0xFFFFFFFF:          # data of an RF64: the real size is in another block
                     return {}
                 f.seek(size + (size & 1), 1)
     except (OSError, ET.ParseError, struct.error):
@@ -56,7 +56,7 @@ def read_ixml(path: str) -> dict:
 
 
 def embedded_tags(video_id: int, db_path: str | None = None) -> dict[str, str]:
-    """Etiquetas do contêiner (ID3, Vorbis, BWF bext…) lidas pela ficha técnica."""
+    """Container tags (ID3, Vorbis, BWF bext…) read by the technical data."""
     conn = get_db(db_path)
     try:
         row = conn.execute("SELECT probe_json FROM video_tech WHERE video_id = ?", (video_id,)).fetchone()
@@ -113,7 +113,7 @@ def save_tracks(video_id: int, items, db_path: str | None = None) -> None:
 
 
 def state_of(rights: dict | None, today: date | None = None) -> str:
-    """`none` sem nada de licença; senão vencida, vencendo em 30 dias ou em dia."""
+    """`none` with nothing about licensing; otherwise expired, expiring within 30 days or current."""
     if not rights or not (rights.get("license") or rights.get("valid_until")):
         return "none"
     until = rights.get("valid_until")
@@ -169,7 +169,7 @@ def rights_by_video(db_path: str | None = None) -> dict[int, str]:
 
 
 def record_use(audio_id: int, video_id: int, db_path: str | None = None) -> None:
-    """Este áudio entrou numa faixa daquele vídeo."""
+    """This audio went into a track of that video."""
     conn = get_db(db_path)
     try:
         conn.execute("INSERT OR IGNORE INTO audio_uses (audio_id, video_id) VALUES (?, ?)", (audio_id, video_id))

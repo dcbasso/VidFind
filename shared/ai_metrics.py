@@ -1,16 +1,16 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Medição das chamadas ao modelo: tempo de resposta, tokens e tokens/s.
+"""Measurement of model calls: response time, tokens and tokens/s.
 
-Cada pedido ao assistente vira uma linha em `ai_metrics` (e uma linha de log).
-Não guarda pergunta nem resposta, só números. Falha ao gravar nunca derruba a resposta.
+Each request to the assistant becomes a row in `ai_metrics` (and a log line).
+Stores no question or answer, only numbers. A failure to write never brings the answer down.
 
-- `ttft_ms`: tempo até o primeiro token (só streaming; inclui a leitura do prompt).
-- `tokens_per_sec`: tokens gerados ÷ tempo gerando. No streaming conta do 1º token
-  ao fim (velocidade de geração pura). Sem streaming (agente, scripts) não dá para
-  separar carregamento do modelo e leitura do prompt da geração: ficam só tempo e
-  tokens, **sem** tokens/s (um número enganoso seria pior que nenhum).
-- Se o servidor não informar o uso, os tokens são estimados pelos pedaços recebidos
+- `ttft_ms`: time to first token (streaming only; includes reading the prompt).
+- `tokens_per_sec`: generated tokens ÷ time generating. In streaming it counts from the 1st token
+  to the end (pure generation speed). Without streaming (agent, scripts) model loading
+  and prompt reading cannot be separated from generation: only time and
+  tokens remain, **without** tokens/s (a misleading number would be worse than none).
+- If the server does not report usage, tokens are estimated from the chunks received
   (`estimated = 1`).
 """
 
@@ -21,7 +21,7 @@ import time
 
 log = logging.getLogger("vidfind.ai")
 log.setLevel(logging.INFO)
-if not log.handlers:      # o gunicorn/flask não ligam INFO por padrão: sem isto a linha some do `docker logs`
+if not log.handlers:      # gunicorn/flask do not enable INFO by default: without this the line vanishes from `docker logs`
     _h = logging.StreamHandler()
     _h.setFormatter(logging.Formatter("%(asctime)s %(name)s %(message)s"))
     log.addHandler(_h)
@@ -29,7 +29,7 @@ if not log.handlers:      # o gunicorn/flask não ligam INFO por padrão: sem is
 
 
 def usage_of(obj) -> tuple[int, int]:
-    """(prompt_tokens, completion_tokens) de uma resposta ou chunk do LiteLLM; (0, 0) se ausente."""
+    """(prompt_tokens, completion_tokens) of a LiteLLM response or chunk; (0, 0) if absent."""
     u = getattr(obj, "usage", None)
     if u is None and isinstance(obj, dict):
         u = obj.get("usage")
@@ -49,13 +49,13 @@ class Meter:
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.chunks = 0
-        self.llm_s = 0.0            # tempo dentro de chamadas sem streaming
+        self.llm_s = 0.0            # time inside non-streaming calls
         self.calls = 0
         self._done = False
 
     # streaming ---------------------------------------------------------------
     def token(self, chunk=None) -> None:
-        """Chame a cada pedaço de texto recebido (e passe o chunk, que pode trazer o uso)."""
+        """Call for each piece of text received (and pass the chunk, which may carry the usage)."""
         if self.t_first is None:
             self.t_first = time.perf_counter()
         self.chunks += 1
@@ -64,13 +64,13 @@ class Meter:
 
     def usage(self, obj) -> None:
         p, c = usage_of(obj)
-        if p or c:      # o uso vem acumulado no chunk final: guarda o maior, não soma
+        if p or c:      # usage comes accumulated in the final chunk: keep the largest, do not add
             self.prompt_tokens = max(self.prompt_tokens, p)
             self.completion_tokens = max(self.completion_tokens, c)
 
-    # sem streaming -----------------------------------------------------------
+    # non-streaming ------------------------------------------------------------
     def wrap(self, chat_fn):
-        """Envolve o `chat_fn(messages, tools)` do agente/skills: soma tempo e uso de cada chamada."""
+        """Wraps the agent's/skills' `chat_fn(messages, tools)`: adds up time and usage of each call."""
         def inner(*a, **kw):
             t = time.perf_counter()
             try:
@@ -84,9 +84,9 @@ class Meter:
             return resp
         return inner
 
-    # fechamento --------------------------------------------------------------
+    # closing -----------------------------------------------------------------
     def finish(self, status: str = "ok") -> dict:
-        """Calcula, grava e loga (uma vez só). Devolve o resumo para o evento `done`."""
+        """Computes, saves and logs (only once). Returns the summary for the `done` event."""
         now = time.perf_counter()
         total_ms = int((now - self.t0) * 1000)
         ttft_ms = int((self.t_first - self.t0) * 1000) if self.t_first else None
@@ -104,7 +104,7 @@ class Meter:
         if self._done:
             return m
         self._done = True
-        log.info("ia kind=%s model=%s status=%s total_ms=%s ttft_ms=%s prompt_tok=%s out_tok=%s tok_s=%s est=%s calls=%s busy=%s",
+        log.info("ai kind=%s model=%s status=%s total_ms=%s ttft_ms=%s prompt_tok=%s out_tok=%s tok_s=%s est=%s calls=%s busy=%s",
                  self.kind, self.model, status, total_ms, ttft_ms, m["prompt_tokens"], m["completion_tokens"],
                  tps, estimated, m["calls"], int(self.queue_busy))
         try:
@@ -113,5 +113,5 @@ class Meter:
                            "conversation_id": self.conversation_id, "queue_busy": int(self.queue_busy)},
                           db_path=self.db_path)
         except Exception:
-            log.exception("não foi possível gravar a métrica de IA")
+            log.exception("could not save the AI metric")
         return m

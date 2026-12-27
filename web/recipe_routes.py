@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Receitas: pedidos de edição reutilizáveis. Dono edita/compartilha/apaga; quem tem 'edit' edita; 'use' só lê/copia."""
+"""Recipes: reusable edit requests. The owner edits/shares/deletes; whoever has 'edit' edits; 'use' only reads/copies."""
 
 from flask import Blueprint, Response, jsonify, request
 
@@ -28,7 +28,7 @@ def _body() -> dict:
 
 
 def _not_found():
-    # 404 também para "existe mas não é seu": não revela receitas alheias
+    # 404 also for "exists but is not yours": does not reveal other people's recipes
     return jsonify({"error": "not_found"}), 404
 
 
@@ -37,7 +37,7 @@ def _err(e: recipes.RecipeError):
 
 
 def _view(r: dict) -> dict:
-    """Receita pronta para a API: só o dono enxerga o id do dono (sem vazar e-mail)."""
+    """Recipe ready for the API: only the owner sees the owner's id (without leaking the e-mail)."""
     r = dict(r)
     r.pop("owner_id", None)
     return r
@@ -53,7 +53,7 @@ def recipes_list():
 @bp.get("/api/recipes/people")
 @scope_required("write")
 def recipes_people():
-    """Quem pode receber um compartilhamento (usuários ativos, menos eu)."""
+    """Who can receive a share (active users, except me)."""
     me = load_current_user()
     return jsonify({"people": [{"id": u["id"], "name": u["name"], "email": u["email"]}
                                for u in list_users() if u.get("active") and u["id"] != me["id"]]})
