@@ -409,12 +409,13 @@
   let variants = [];
   function versionLabel(v) {
     if (!v.label) return t(isAudio ? "lib.kind.audio" : "video.dlVideo");
-    return v.label === "RAW" ? t("vf.original") : versionName(v);
+    return v.label === "RAW" ? t("vf.original") : v.label;
   }
   function renderVersions() {
     document.getElementById("vf-versions").innerHTML = variants.map((v, i) => {
       const info = versionInfo.get(v.path), name = versionLabel(v);
-      const facts = [info && String(info.codec || "").split(" / ")[0], info && info.width && `${info.width}×${info.height}`, v.size != null && fmtBytes(v.size)].filter(Boolean).join(" · ");
+      const codec = String((info && info.codec) || "").split(" / ")[0];
+      const facts = [!name.includes("H.26") && codec, info && info.width && `${info.width}×${info.height}`, v.size != null && fmtBytes(v.size)].filter(Boolean).join(" · ");
       const watch = variants.length < 2 ? "" : v.path === playing ? `<span class="vf-current">${t("vf.current")}</span>`
         : `<button type="button" class="action-btn" data-watch="${i}" aria-label="${escHtml(t("vf.watch") + " " + name)}">${t("vf.watch")}</button>`;
       return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(facts)}</span></div>${watch}
