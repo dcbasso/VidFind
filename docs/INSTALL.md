@@ -121,6 +121,11 @@ conversion. The original never changes. Ready-made profiles or **Custom**, which
 - **Capture frame** (button under the player, or the **Frames** tab of a video): saves the frame at that moment as PNG or
   JPG in the archive, linked to the video and the time. It appears in the **Images** menu. If the browser cannot play the
   file, type the time.
+- **Web copy**: when the browser cannot open a video (MPEG-2, H.265, MKV, AC-3 sound, 10-bit H.264…), the worker makes
+  an H.264 MP4 by itself, for new files and, after an upgrade, for the ones already in the archive. It runs in the queue
+  with low priority and uses disk space in `.converted/`; with a large archive of such files, expect it to take a while.
+  The original is never changed. Delete the copy under **Files** if you do not want it (it is not made again unless you
+  ask with **Create web copy**). Under the player, **Watching** switches between the original, versions and conversions.
 - **Frame rate**: the technical sheet says whether a video is **constant** or **variable** (with the range), and the
   archive can filter by it. In **Custom**, "Same as original" keeps a constant source constant and a variable one
   variable; "Constant, same rate" or a number fixes it. Editors such as Kdenlive ask to transcode variable files.

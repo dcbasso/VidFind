@@ -22,6 +22,7 @@
   <script src="/static/audio.js"></script>
   <script src="/static/extracted.js"></script>
   <script src="/static/frames.js"></script>
+  <script src="/static/watch.js"></script>
   <script src="/static/audio_page.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -72,9 +73,6 @@
     .tag-input { background: var(--surface); border: 1px solid var(--border2); border-radius: 999px; color: inherit; font-size: 0.72rem; padding: 3px 10px; width: 130px; }
 
     /* ── Apagar vídeo ─────────────────────────────────────────────────────── */
-    .action-btn[hidden] { display: none; }
-    .action-btn.danger { color: var(--color-err); border-color: var(--color-err); }
-    .action-btn:disabled { opacity: 0.45; cursor: default; }
     #del-dialog { max-width: min(520px, 92vw); background: var(--surface); color: inherit; border: 1px solid var(--border2); border-radius: 4px; padding: 20px 24px; margin: auto; }
     #del-dialog::backdrop { background: color-mix(in srgb, black 60%, transparent); }
     #del-dialog h2 { font-size: 0.95rem; margin-bottom: 10px; overflow-wrap: anywhere; }
@@ -93,16 +91,6 @@
     .dot:nth-child(2) { animation-delay: 0.2s; }
     .dot:nth-child(3) { animation-delay: 0.4s; }
     @keyframes pulse { 0%,100% { opacity: 0.2; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.2); } }
-
-    /* ── Action buttons ───────────────────────────────────────────────────── */
-    .action-btn {
-      background: none; border: 1px solid var(--border2); color: var(--accent-dim);
-      border-radius: 2px; padding: 5px 12px; font-size: 0.72rem;
-      font-family: var(--font-heading); cursor: pointer; letter-spacing: 0.06em;
-      text-transform: uppercase; transition: border-color 0.15s, color 0.15s, background 0.15s;
-      white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
-    }
-    .action-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(128,128,128,0.08); }
 
   </style>
 </head>
@@ -129,6 +117,8 @@
         <div class="vp-under">
           <button type="button" class="action-btn" id="cc-toggle" aria-pressed="false" data-i18n="vp.captions" hidden>Legenda no vídeo</button>
           <button type="button" class="action-btn" id="sh-now" data-i18n="sh.capture">Capturar quadro</button>
+          <label class="vp-watch" id="watch-wrap" hidden><span data-i18n="wc.watching">Assistindo</span><select class="select" id="watch-select"></select></label>
+          <span class="cut-note" id="wc-status" role="status"></span>
           <span class="cut-note" id="tl-hint" data-i18n="vp.tlHint"></span>
         </div>
       </div>
@@ -387,7 +377,6 @@
   // ── Player setup ──────────────────────────────────────────────────────────
   const player = document.getElementById("video-player");
   const vp     = encodeURIComponent(videoPath);
-  let playing = videoPath;       // versão que está no player
   // áudio usa a mesma página, sem o que depende de imagem (cenas, cortes, legenda por cima)
   const isAudio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(videoPath);
   if (isAudio) {
@@ -396,16 +385,9 @@
     VFI18N.applyStatic(document.querySelector("footer"));
   }
 
-  // formato que o navegador não abre (ex.: H.265): avisa e oferece o download
-  player.addEventListener("error", () => {
-    if (!videoPath || !player.error || player.error.code !== 4 || document.getElementById("player-error")) return;
-    const box = document.createElement("div");
-    box.id = "player-error";
-    box.className = "state-msg";
-    box.innerHTML = `<p>${t("video.cannotPlay")} <a href="/api/video?path=${encodeURIComponent(playing)}&download=1">${t("video.downloadIt")}</a></p>`;
-    player.after(box);
-  });
-  player.src = `/api/video?path=${vp}`;
+  // o que toca no player: original, versão, conversão ou a cópia para web (static/watch.js)
+  VFWatch.init({ videoPath, player, variants: () => { resolutionVariants = null; return fetchResolutionVariants(); },
+                 switched() { showCaptions(); renderFileRows(); } });
 
   if (startSec > 0) {
     player.addEventListener("loadedmetadata", () => {
@@ -437,13 +419,18 @@
     if (!v.label) return t(isAudio ? "lib.kind.audio" : "video.dlVideo");
     return v.label === "RAW" ? t("vf.original") : v.label;
   }
+  let convRows = [];
+  const watchCell = (url, name) => VFWatch.current() === url ? `<span class="vf-current">${t("vf.current")}</span>`
+    : `<button type="button" class="action-btn" data-watch="${escHtml(url)}" aria-label="${escHtml(t("vf.watch") + " " + name)}">${t("vf.watch")}</button>`;
+  function renderFileRows() {
+    if (!document.getElementById("pane-files").classList.contains("hidden")) { renderVersions(); renderConversions(); }
+  }
   function renderVersions() {
     document.getElementById("vf-versions").innerHTML = variants.map((v, i) => {
       const info = versionInfo.get(v.path), name = versionLabel(v);
       const codec = String((info && info.codec) || "").split(" / ")[0];
       const facts = [!name.includes("H.26") && codec, info && info.width && `${info.width}×${info.height}`, v.size != null && fmtBytes(v.size)].filter(Boolean).join(" · ");
-      const watch = variants.length < 2 ? "" : v.path === playing ? `<span class="vf-current">${t("vf.current")}</span>`
-        : `<button type="button" class="action-btn" data-watch="${i}" aria-label="${escHtml(t("vf.watch") + " " + name)}">${t("vf.watch")}</button>`;
+      const watch = variants.length < 2 && !convRows.some(r => r.playable) ? "" : watchCell("/api/video?path=" + encodeURIComponent(v.path), name);
       return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(facts)}</span></div>${watch}
         <a class="action-btn" href="${escHtml(downloadHref(v.path))}" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
     }).join("");
@@ -466,11 +453,16 @@
     link.href = `/convert?path=${vp}`;
     let rows = [];
     try { rows = (await fetch(`/api/convert?video_path=${vp}`).then(r => r.json())).conversions || []; } catch (e) { /* sem a lista */ }
-    rows = rows.filter(r => r.state === "ready");
-    group.classList.toggle("hidden", !rows.length);
-    document.getElementById("vf-conv").innerHTML = rows.map(r => {
+    convRows = rows.filter(r => r.state === "ready");
+    group.classList.toggle("hidden", !convRows.length);
+    renderConversions();
+    if (variants.length) renderVersions();
+  }
+  function renderConversions() {
+    document.getElementById("vf-conv").innerHTML = convRows.map(r => {
       const name = r.name || t(r.preset ? "cv.preset." + r.preset : "cv.custom");
-      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(String(r.spec.cont || r.spec.fmt).toUpperCase() + " · " + fmtBytes(r.size_bytes))}</span></div>
+      const watch = r.playable && !isAudio && !["audio", "image"].includes(r.spec.kind) ? watchCell(`/api/convert/${r.id}/file`, name) : "";
+      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(String(r.spec.cont || r.spec.fmt).toUpperCase() + " · " + fmtBytes(r.size_bytes))}</span></div>${watch}
         <a class="action-btn" href="/api/convert/${r.id}/file?download=1" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
     }).join("");
   }
@@ -491,21 +483,13 @@
     }));
     renderVersions();
   }
-  document.getElementById("vf-versions").addEventListener("click", e => {
+  ["vf-versions", "vf-conv"].forEach(id => document.getElementById(id).addEventListener("click", e => {
     const button = e.target.closest("[data-watch]");
     if (!button) return;
-    const at = player.currentTime, wasPlaying = !player.paused;
-    playing = variants[Number(button.dataset.watch)].path;
-    document.getElementById("player-error")?.remove();
-    player.addEventListener("loadedmetadata", () => {
-      player.currentTime = at;
-      showCaptions();
-      if (wasPlaying) player.play().catch(() => {});
-    }, { once: true });
-    player.src = `/api/video?path=${encodeURIComponent(playing)}`;
-    renderVersions();
+    VFWatch.use(button.dataset.watch);
+    renderFileRows();
     document.getElementById("pane-files").focus();   // o botão usado deixou de existir
-  });
+  }));
   document.getElementById("files-open").addEventListener("click", () => {
     const tab = document.getElementById("tab-files");
     document.getElementById("vp-grid").classList.contains("wide") || tab.scrollIntoView({ block: "nearest" });
@@ -534,7 +518,7 @@
     VFAudioPage.init(videoPath);
     ["tab-audios", "tab-frames"].forEach(id => document.getElementById(id).hidden = true);
   }
-  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts", "audios", "frames", "files"].includes(x.dataset.pane));
+  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts", "audios", "frames"].includes(x.dataset.pane));
   function showTab(tab) {
     tabs.forEach(x => {
       const on = x === tab;
@@ -796,7 +780,7 @@
     let variants = [];
     try { variants = await fetchResolutionVariants(); } catch (e) { /* sem versões */ }
     const list = variants.length ? variants : [{ label: t("video.dlVideo"), path: videoPath }];
-    pane.innerHTML = isAudio ? qualityHtml() + `<div class="meta-group" id="fields-box"></div><div id="meta-box"></div>`
+    pane.innerHTML = isAudio ? `<div id="ap-about"></div>` + qualityHtml() + `<div class="meta-group" id="fields-box"></div><div id="meta-box"></div>`
       : `<div class="meta-group" id="fields-box"></div>`
       + techHtml()
       + qualityHtml()
@@ -804,6 +788,7 @@
       + group("vp.tech.indexed", rows([["vp.tl.speech", String(speech.length)], ["vp.tl.scenes", String(sceneList.length)]]))
       + group("vp.tech.versions", list.map(v => `<details class="version" data-path="${escHtml(v.path)}"><summary>${escHtml(versionName(v))}
           <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></summary><div></div></details>`).join(""));
+    if (isAudio) VFAudioPage.details(pane.querySelector("#ap-about"));
     VFFields.video(pane.querySelector("#fields-box"), videoPath);
     VFAudio.details(pane.querySelector("#meta-box"));
     pane.querySelectorAll("details.version").forEach(d => d.addEventListener("toggle", async () => {

@@ -1,5 +1,5 @@
-/* VidFind — página de um áudio: a forma de onda em destaque, as abas à esquerda e, ao lado, de onde veio,
-   os detalhes e os arquivos. Reaproveita os blocos da página do vídeo. Depende de i18n.js. */
+/* VidFind — página de um áudio: o mesmo modelo da página do vídeo, com a forma de onda no lugar da imagem.
+   Na aba Detalhes entram a origem e os dados do arquivo; na aba Arquivos, os formatos do áudio. Depende de i18n.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,29 +12,24 @@
   const group = (id, key, inner) => `<div class="meta-group" id="${id}"><h2 data-i18n="${key}">${t(key)}</h2>${inner}</div>`;
   const row = (k, v) => `<div class="meta-row"><span class="meta-label">${esc(t(k))}</span><span class="meta-value">${esc(v)}</span></div>`;
 
-  // muda os blocos de lugar; roda antes de as abas serem ligadas
+  // a onda sobe para o lugar da imagem; os formatos entram no começo da aba Arquivos
   function layout() {
-    const main = document.querySelector(".vp-main"), side = document.querySelector(".vp-side");
-    const bar = document.querySelector(".detail-tab-bar"), overview = $("tab-details");
-    overview.dataset.i18n = "ap.overview";
-    overview.textContent = t("ap.overview");
-    bar.prepend(overview);
-    main.prepend(document.querySelector(".tl-box"));
-    main.append(document.querySelector(".vp-tabs"), document.querySelector(".vp-tools"),
-      $("pane-details"), $("pane-subtitles"), $("pane-comments"), main.querySelector("footer"));
-    side.insertAdjacentHTML("afterbegin",
-      group("ap-origin", "ap.origin", "<div></div>") + group("ap-facts", "ap.facts", "<div></div>")
-      + group("ap-files", "vf.tab", `<ul class="vf-list"></ul><p class="cut-note" role="status"></p>`));
+    document.querySelector(".vp-main").prepend(document.querySelector(".tl-box"));
+    $("pane-files").insertAdjacentHTML("afterbegin",
+      group("ap-files", "vf.versions", `<ul class="vf-list"></ul><p class="cut-note" role="status"></p>`));
+  }
+
+  // blocos do começo da aba Detalhes; a página do vídeo reescreve a aba, por isso são redesenhados a cada vez
+  function details(box) {
+    box.innerHTML = group("ap-origin", "ap.origin", "<div></div>") + group("ap-facts", "ap.facts", "<div></div>");
     $("ap-origin").hidden = true;
-    const files = $("pane-files");
-    ["role", "aria-labelledby", "tabindex"].forEach((a) => files.removeAttribute(a));
-    files.classList.remove("hidden", "detail-pane");
-    side.append(files, $("manage-open"));
-    ["tab-files", "files-open"].forEach((id) => { $(id).hidden = true; });
+    paintFacts();
+    paintItem();
   }
 
   function paintFacts() {
     const box = document.querySelector("#ap-facts > div");
+    if (!box) return;
     const a = tech && tech.status === "ok" && tech.audio[0];
     if (!a) { box.innerHTML = `<p class="cut-note">${t("aq.pending")}</p>`; return; }
     const c = tech.container;
@@ -48,8 +43,8 @@
   function paintItem() {
     if (!item) return;
     const src = item.source, part = item.extracted;
-    $("ap-origin").hidden = !src;
-    if (src) {
+    if ($("ap-origin")) $("ap-origin").hidden = !src;
+    if (src && $("ap-origin")) {
       const at = part ? Math.floor(part.start || 0) : 0;
       const href = `/video?path=${encodeURIComponent(src.video_path)}${at ? "&t=" + at : ""}`;
       const what = !part ? "" : [t("va.track", { n: part.track }), part.start || part.end != null
@@ -78,7 +73,6 @@
     init(videoPath) {
       path = videoPath;
       layout();
-      paintFacts();
       $("ap-files").addEventListener("click", async (e) => {
         const b = e.target.closest("[data-ap-del]");
         if (!b || !confirm(t("va.confirm"))) return;
@@ -89,5 +83,6 @@
       load();
     },
     tech(value) { tech = value; paintFacts(); },
+    details,
   };
 })();

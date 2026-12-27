@@ -593,6 +593,13 @@ CREATE TABLE IF NOT EXISTS derived_items (
     end_s REAL                                                 -- NULL = até o fim
 );
 
+-- cópia para web (shared/webcopy.py): conversion_id NULL = o navegador já abre o original
+CREATE TABLE IF NOT EXISTS web_copies (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    conversion_id INTEGER,
+    checked_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS collections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     folder TEXT NOT NULL UNIQUE,

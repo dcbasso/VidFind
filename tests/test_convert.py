@@ -586,3 +586,44 @@ def test_frame_is_captured_as_an_image_of_the_archive(env, tmp_path):
     db.upsert_video(raw_path=str(dvd), play_path=str(dvd), folder="RAW", name="dvd", duration=1.0)
     path = grab(str(dvd), time=0.2).get_json()["image"]["video_path"]
     assert c.get("/api/image/info", query_string={"video_path": path}).get_json()["image"]["width"] == 768
+
+
+def test_web_copy_is_made_when_the_browser_cannot_open_the_original(env, tmp_path):
+    from shared import webcopy
+    client, db, idx, video, _ = env
+    c = client("ana")
+    dvd = tmp_path / "videos" / "RAW" / "dvd.mpg"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=720x576:r=25:d=1", "-f", "lavfi",
+                    "-i", "sine=duration=1", "-c:v", "mpeg2video", "-c:a", "ac3", "-shortest", str(dvd)], check=True)
+    owner = db.get_video_by_id(video["id"])["created_by"] or c.get("/api/auth/me").get_json()["user"]["id"]
+    item = db.upsert_video(raw_path=str(dvd), play_path=str(dvd), folder="RAW", name="dvd", duration=1.0, created_by=owner)
+    rows = lambda: c.get("/api/convert", query_string={"video_path": str(dvd)}).get_json()["conversions"]
+
+    assert webcopy.sweep(min_age=0) == 1                    # só o DVD: o MP4 H.264 já abre no navegador
+    [copy] = rows()
+    assert copy["preset"] == "webcopy" and copy["playable"] and copy["spec"]["res"] == "orig"
+    assert webcopy.sweep(min_age=0) == 0                    # não enfileira duas vezes
+    assert c.post("/api/video/web-copy", json={"video_path": str(dvd)}).status_code == 200
+
+    _run(db, idx, copy["job_id"])
+    [copy] = rows()
+    assert copy["state"] == "ready"
+    out = c.get(f"/api/convert/{copy['id']}/file")
+    assert out.status_code == 200 and out.mimetype == "video/mp4"
+    assert db.get_video_by_id(item["id"])["play_path"] == str(dvd)      # o original continua sendo o item
+
+    assert c.delete(f"/api/convert/{copy['id']}").status_code == 200
+    assert webcopy.sweep(min_age=0) == 0                    # o que a pessoa apagou não volta sozinho
+    assert c.post("/api/video/web-copy", json={"video_path": str(dvd)}).status_code == 201   # só se ela pedir
+    assert c.post("/api/video/web-copy", json={"video_path": "nada"}).status_code == 404
+
+
+def test_browser_support_rules():
+    from shared import webcopy
+    info = lambda codec, audio="aac", pix="yuv420p": {"video": {"codec": codec, "pix_fmt": pix}, "audio": [{"codec": audio}]}
+    assert webcopy.playable("mp4", info("h264")) and webcopy.playable("webm", info("vp9", "opus"))
+    assert not webcopy.playable("mpg", info("mpeg2video"))
+    assert not webcopy.playable("mkv", info("h264"))
+    assert not webcopy.playable("mp4", info("hevc"))
+    assert not webcopy.playable("mp4", info("h264", "ac3"))
+    assert not webcopy.playable("mp4", info("h264", pix="yuv420p10le"))

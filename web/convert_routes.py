@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 
-from shared import conversion, convert, derived, images, tech
+from shared import conversion, convert, derived, images, tech, webcopy
 from shared.db import (
     create_conversion,
     create_job,
@@ -268,6 +268,19 @@ def create():
                      options={"conversion_ids": ids, "conversion_names": names})
     set_conversion_job(ids, job["id"])
     return jsonify({"job_id": job["id"], "ids": ids}), 201
+
+
+@bp.post("/api/video/web-copy")
+@scope_required("write")
+def web_copy():
+    """Pede de novo a cópia para web (o worker já cria sozinho; isto serve a quem apagou ou se ela falhou)."""
+    video = _item(str(_body().get("video_path", "")))
+    if not video:
+        return _error("not_found", 404)
+    if _kind(video) != "video" or not Path(video["raw_path"]).is_file():
+        return _error("kind_invalid")
+    cid, job_id = webcopy.queue(video, load_current_user()["id"])
+    return jsonify({"id": cid, "job_id": job_id}), 201 if job_id else 200
 
 
 def _convert_images(video: dict, ids: list[int], specs: list[dict]):

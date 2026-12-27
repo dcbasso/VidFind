@@ -86,6 +86,7 @@ def build_openapi_spec(server_url: str = "") -> dict:
             },
             "/api/audio/item": {"get": {"summary": "Página de um áudio: origem e arquivos em cada formato (video_path)", "responses": {"200": {"description": "Dados do áudio"}}}},
             "/api/video/frame": {"post": {"summary": "Guarda o quadro de um instante como imagem do acervo {video_path, time, format: png|jpg}", "responses": {"201": {"description": "Imagem criada"}}}},
+            "/api/video/web-copy": {"post": {"summary": "Pede a cópia para web (MP4 H.264) de um vídeo que o navegador não abre {video_path}", "responses": {"201": {"description": "id e job_id"}, "200": {"description": "Já existia"}}}},
             "/api/video/frames": {"get": {"summary": "Quadros já capturados de um vídeo (video_path)", "responses": {"200": {"description": "Quadros"}}}},
             "/api/image/info": {
                 "get": {

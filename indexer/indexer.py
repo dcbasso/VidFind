@@ -38,7 +38,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import audio_edit, audio_quality, conversion, convert, derived, imagegen, speakers, tech, upscaling, video
+from shared import audio_edit, audio_quality, conversion, convert, derived, imagegen, speakers, tech, upscaling, video, webcopy
 from shared.media import is_audio, probe_video, run_ffprobe
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -1613,6 +1613,7 @@ def _tech_loop() -> None:
         try:
             derived.sync(VIDEOS_PATH)        # áudios extraídos antes de existirem como itens
             tech.scan()
+            webcopy.sweep()                  # MPEG-2, H.265 etc. ganham um MP4 que o navegador abre
         except Exception as e:
             print(f"⚠️ Ficha técnica: {e}", flush=True)
         time.sleep(TECH_SCAN_SECONDS)

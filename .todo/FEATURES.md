@@ -657,6 +657,10 @@ personalizados, várias faixas de áudio.
 - [x] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original (mesma branch)
 - [x] Áudio tirado de vídeo vira item do acervo (um por faixa ou trecho), com página própria; a fala vem do vídeo
 - [x] Capturar um quadro do vídeo como imagem do acervo, ligada ao vídeo e ao instante
+- [x] Cópia para web automática para o que o navegador não abre, e seletor do que assistir no player
+- [x] Áudio e imagem no mesmo modelo de tela do vídeo
+- [ ] Escolher o formato (FLAC, MP3…) a ouvir na página do áudio; comentários em imagens
+- [ ] Admin desligar a cópia para web automática
 - [ ] Capturar vários quadros de uma vez (a cada N segundos) e usar o quadro capturado como miniatura
 - [x] Taxa de quadros constante/variável: medida, filtrada e mantida ou fixada na conversão
 - [ ] Taxa constante também nas outras conversões (versões geradas no envio e cortes)
