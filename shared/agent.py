@@ -80,6 +80,9 @@ TOOLS = [
             "review_status": {"type": "string", "enum": ["review", "changes", "approved", "none"],
                               "description": "Revisão: review = em revisão, changes = precisa de ajuste, approved = aprovado, none = sem status"},
             "tag": {"type": "string"},
+            "audio_quality": {"type": "string", "enum": ["ok", "clipping", "true_peak", "silent", "long_silence",
+                                                         "dead_channel", "phase", "low_volume", "loud"],
+                              "description": "Problema de áudio medido; ok = sem problemas"},
             "sort": {"type": "string", "enum": ["name", "-created", "-duration", "-size", "-resolution"]}}}}},
     {"type": "function", "function": {
         "name": "get_transcript",
@@ -143,7 +146,7 @@ def _tool_search(ctx: Context, args: dict) -> str:
 # nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
 _LIBRARY_ARGS = {"name": "q", "kind": "kind", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
                  "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
-                 "status": "status", "review_status": "review", "tag": "tag", "sort": "sort"}
+                 "status": "status", "audio_quality": "quality", "review_status": "review", "tag": "tag", "sort": "sort"}
 
 
 def _catalog(ctx: Context) -> list[dict]:
@@ -156,6 +159,9 @@ def _catalog(ctx: Context) -> list[dict]:
         return videos
 
 
+_QUALITY_LABEL = {"silent": "sem som", "clipping": "clipping", "true_peak": "pico alto", "long_silence": "silêncio longo",
+                  "dead_channel": "canal mudo", "phase": "fase invertida", "low_volume": "volume baixo",
+                  "loud": "volume alto"}
 _REVIEW_LABEL = {"review": "em revisão", "changes": "precisa de ajuste", "approved": "aprovado"}
 
 
@@ -179,6 +185,12 @@ def describe_video(v: dict) -> str:
         parts.append(f"{len(info['audio'])} faixa(s) de áudio" + (f" ({tracks})" if tracks else ""))
         if info.get("subtitle_languages"):
             parts.append("legendas embutidas: " + ", ".join(info["subtitle_languages"]))
+    q = v.get("quality")
+    if q:
+        if q.get("lufs") is not None:
+            parts.append(f"loudness {q['lufs']:.1f} LUFS")
+        if q["issues"]:
+            parts.append("problemas de áudio: " + ", ".join(_QUALITY_LABEL.get(i, i) for i in q["issues"]))
     if v.get("review"):
         parts.append("revisão: " + _REVIEW_LABEL[v["review"]])
     if v.get("open_comments"):

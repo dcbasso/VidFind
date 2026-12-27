@@ -688,7 +688,8 @@ O que se espera de um MAM, além da seção 5:
 
 - [x] **Fase 1 — upload de áudio:** WAV, FLAC, MP3, M4A, AAC, OGG e Opus no mesmo catálogo dos vídeos; ficha técnica,
       transcrição, busca, player e filtro "Tipo" no Acervo (branch `redesign-dec-2026-audio`)
-- [ ] **Fase 2 — qualidade:** loudness (LUFS/true peak), forma de onda, silêncio, clipping, canal mudo
+- [x] **Fase 2 — qualidade:** loudness (LUFS/true peak), forma de onda, silêncio, clipping, canal mudo, fase
+      (branch `redesign-dec-2026-audio-2`)
 - [ ] **Fase 3 — faixas:** extrair áudio dos vídeos, converter, exportar e substituir
 - [ ] **Fase 4 — metadados e direitos:** ID3/BWF/iXML, função de cada faixa, licenças
 - [ ] **Fase 5:** quem fala; depois cortar, fade e normalizar

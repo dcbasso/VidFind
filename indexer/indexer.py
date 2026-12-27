@@ -38,7 +38,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import conversion, imagegen, tech, upscaling, video
+from shared import audio_quality, conversion, imagegen, tech, upscaling, video
 from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -1474,6 +1474,16 @@ def _tech_loop() -> None:
         time.sleep(TECH_SCAN_SECONDS)
 
 
+def _quality_loop() -> None:
+    """Loudness e forma de onda, um arquivo por vez, sem atrapalhar a fila: usa só CPU."""
+    while True:
+        try:
+            audio_quality.scan()
+        except Exception as e:
+            print(f"⚠️ Qualidade do áudio: {e}", flush=True)
+        time.sleep(TECH_SCAN_SECONDS)
+
+
 def main():
     parser = argparse.ArgumentParser(description="VidFind persistent pipeline worker")
     parser.add_argument("--scan-once", action="store_true", help="Enfileira vídeos ainda não catalogados em VIDEOS_PATH e processa a fila uma vez")
@@ -1483,6 +1493,7 @@ def main():
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     detect_nvidia()
     threading.Thread(target=_tech_loop, daemon=True).start()
+    threading.Thread(target=_quality_loop, daemon=True).start()
 
     wait_for_service(f"{MEILI_URL}/health", "Meilisearch")
     wait_for_service(f"{WHISPER_URL}/", "Whisper", retries=5, delay=2)

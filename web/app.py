@@ -92,6 +92,7 @@ from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
+from audio_routes import bp as audio_bp
 from upscale_routes import bp as upscaling_bp
 from comment_routes import bp as comments_bp
 from field_routes import bp as fields_bp
@@ -137,6 +138,7 @@ app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
 app.register_blueprint(video_bp)
+app.register_blueprint(audio_bp)
 app.register_blueprint(upscaling_bp)
 app.register_blueprint(comments_bp)
 app.register_blueprint(fields_bp)

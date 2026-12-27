@@ -115,6 +115,7 @@
       <div class="tl-box">
         <div class="tl" id="timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"
              data-i18n-aria="vp.timeline" aria-describedby="tl-hint">
+          <span class="tl-label wave-row" data-i18n="vp.tl.wave" hidden>Áudio</span><span class="tl-track tl-wave wave-row" id="tl-wave" hidden></span>
           <span class="tl-label" data-i18n="vp.tl.speech">Falas</span><span class="tl-track" id="tl-speech"></span>
           <span class="tl-label" data-i18n="vp.tl.scenes">Cenas</span><span class="tl-track" id="tl-scenes"></span>
           <span class="tl-label" data-i18n="vp.tl.cuts">Cortes</span><span class="tl-track" id="tl-cuts"></span>
@@ -531,7 +532,42 @@
     document.getElementById("tl-scenes").innerHTML = spans(sceneList.map((s, i) => ({ start: s.start, end: sceneList[i + 1] ? sceneList[i + 1].start : d })));
     document.getElementById("tl-cuts").innerHTML = spans(cutSpans());
     document.getElementById("tl-comments").innerHTML = !d ? "" : VFComments.marks().map(c => `<i data-comment="${c.id}" style="left:${Math.min(99, c.time / d * 100)}%"></i>`).join("");
+    drawWave(d);
     syncPosition();
+  }
+  // ── Forma de onda e qualidade do áudio ───────────────────────────────────
+  let quality = null;
+  function drawWave(d) {
+    const tr = quality && quality.tracks && quality.tracks[0], peaks = (tr && tr.peaks) || [];
+    document.querySelectorAll(".wave-row").forEach(el => el.hidden = !peaks.length);
+    if (!peaks.length) return;
+    const bars = peaks.map((p, i) => { const h = Math.max(1, p); return `M${i + .5} ${50 - h / 2}v${h}`; }).join("");
+    const quiet = !d ? "" : (tr.silences || []).map(s => `<i style="left:${s.start / d * 100}%;width:${(s.end - s.start) / d * 100}%"></i>`).join("");
+    document.getElementById("tl-wave").innerHTML = `<svg viewBox="0 0 ${peaks.length} 100" preserveAspectRatio="none" aria-hidden="true"><path d="${bars}"/></svg>${quiet}`;
+  }
+  async function loadQuality() {
+    try {
+      const r = await fetch(`/api/audio/quality?video_path=${vp}`);
+      quality = r.ok ? await r.json() : null;
+    } catch (e) { quality = null; }
+    drawTimeline();
+    if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
+    if (quality && quality.status === "pending") setTimeout(loadQuality, 8000);
+  }
+  const db1 = (v, unit) => v === null || v === undefined ? "—" : v <= -70 ? t("aq.silentValue") : `${v.toFixed(1)} ${unit}`;
+  function qualityHtml() {
+    if (!quality || quality.status === "none") return "";
+    if (quality.status === "pending") return group("aq.title", `<p class="cut-note">${t("aq.pending")}</p>`);
+    const tracks = quality.tracks.map(q => {
+      const head = quality.tracks.length > 1 ? `<h3>${escHtml(t("aq.track", { n: q.position }))}</h3>` : "";
+      if (q.error) return head + `<p class="cut-note">${t("aq.error")}</p>`;
+      return head + rows([["aq.lufs", db1(q.lufs, "LUFS")], ["aq.lra", q.lra === null ? "—" : `${q.lra.toFixed(1)} LU`],
+          ["aq.truePeak", db1(q.true_peak, "dBTP")], ["aq.silence", `${q.silences.length} · ${fmtDuration(q.silence_total)}`],
+          ["aq.channelRms", (q.channels || []).map(c => db1(c.rms, "dB")).join(" / ")]])
+        + (q.issues.length ? `<ul class="aq-issues">${q.issues.map(i => `<li><b>${escHtml(t("aq.issue." + i))}</b> ${escHtml(t("aq.help." + i))}</li>`).join("")}</ul>`
+                           : `<p class="cut-note">${t("aq.issue.ok")}</p>`);
+    }).join("");
+    return group("aq.title", tracks + `<p class="cut-note">${t("aq.explain")}</p>`);
   }
   let activeRows = "";
   function syncPosition() {
@@ -637,6 +673,7 @@
     const list = variants.length ? variants : [{ label: t("video.dlVideo"), path: videoPath }];
     pane.innerHTML = `<div class="meta-group" id="fields-box"></div>`
       + techHtml()
+      + qualityHtml()
       + group("vp.tech.indexed", rows([["vp.tl.speech", String(speech.length)], ["vp.tl.scenes", String(sceneList.length)]]))
       + group("vp.tech.versions", list.map(v => `<details class="version" data-path="${escHtml(v.path)}"><summary>${escHtml(versionName(v))}
           <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></summary><div></div></details>`).join(""));
@@ -1163,6 +1200,7 @@
   if (videoPath) {
     loadContentLanguages();
     loadTech();
+    loadQuality();
     loadCuts();
     pollVideoJob();
     loadLineage();

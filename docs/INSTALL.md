@@ -146,6 +146,15 @@ technical data and a transcription, shows up in search and in **Videos** (filter
 custom fields, comments and review status like a video. There is no conversion, scene description or cutting. Nothing to
 install. An audio file with the same name as a video in the same collection is renamed, so their subtitles stay apart.
 
+### Audio quality
+
+The worker measures every audio track (audio files and videos, including the ones already in the library) in the
+background, on the CPU: integrated loudness and loudness range (EBU R128), true peak, silences, clipping, dead channel,
+inverted phase and the waveform. The result shows on the item page (**Details**, and a waveform row on the timeline)
+and as the *Audio quality* filter in **Videos**. Nothing to install: it uses the ffmpeg already in the worker, so it
+needs the `indexer` to be updated (`docker compose build indexer && docker compose up -d --no-deps indexer`). On a large
+library the first pass takes a while.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
@@ -161,6 +170,11 @@ docker compose build web-next && docker compose up -d --no-deps web-next
 
 To update it: `git -C ../vidfind-next fetch && git -C ../vidfind-next checkout --detach origin/redesign-dec-2026`, then
 run the last command again. Do not rebuild `web` from a folder that already has the new screens.
+The worker is **not** duplicated. Features that need it (audio quality, and later audio steps) require building the
+`indexer` from the new code too: `docker-compose.next.yml` points its build at the same folder, so run
+`docker compose build indexer && docker compose up -d --no-deps indexer`. To go back, remove the `indexer` block from
+that file (or the two `.env` lines) and build the indexer again.
+
 To remove it: `docker compose rm -sf web-next`, then undo the two `.env` lines.
 
 ## Área criativa (vídeos e ebooks)

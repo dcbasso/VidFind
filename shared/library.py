@@ -12,12 +12,12 @@ import json
 import requests
 
 from shared import collections_registry as collections
-from shared import fields, review, tags, tech
+from shared import audio_quality, fields, review, tags, tech
 from shared.db import get_db, list_catalog_videos
 from shared.media import is_audio
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
-FILTERS = ("kind", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
+FILTERS = ("kind", "quality", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
 
@@ -110,8 +110,10 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
                 {k: r[k] for k in ("codec", "channels", "channel_layout", "sample_rate", "language")})
     finally:
         conn.close()
+    quality = audio_quality.by_video(db_path)
     for v in videos:
         v["status"] = status_of(v.get("job_status"))
+        v["quality"] = quality.get(v.get("video_id"))
         row = rows.get(v.get("video_id"))
         if not row or row["error"]:
             v["tech"] = None
@@ -142,6 +144,9 @@ def _values(video: dict, key: str) -> set[str]:
         return {video.get("review") or "none"}
     if key == "lang":
         return set(video.get("langs") or [])
+    if key == "quality":                    # "ok" ou os problemas; sem análise não entra em nenhum
+        q = video.get("quality")
+        return set() if not q else set(q["issues"]) or {"ok"}
     if key == "field":                      # só escolha e sim/não viram filtro: "<campo>:<valor>"
         return {f"{f['id']}:{f['value']}" for f in video.get("fields") or [] if f["type"] in ("choice", "boolean")}
     if not info:

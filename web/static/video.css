@@ -131,3 +131,12 @@ footer a { color: var(--color-neutral-300); }
 .vp-audio .player-wrap { background: var(--color-surface); padding: 24px 16px; }
 .vp-audio .player-wrap video { height: 54px; width: 100%; }
 .vp-audio :is(#tab-scenes, #tab-cuts, #tl-scenes, #tl-cuts, #cc-toggle, .tl-label[data-i18n="vp.tl.scenes"], .tl-label[data-i18n="vp.tl.cuts"], [data-act="cut"]) { display: none !important; }
+
+/* forma de onda e qualidade do áudio */
+.tl .wave-row[hidden] { display: none; }
+.tl-track.tl-wave { height: 48px; }
+.tl-wave svg { display: block; width: 100%; height: 100%; }
+.tl-wave path { stroke: var(--color-accent); stroke-width: 1; fill: none; }
+.tl-track.tl-wave i { background: color-mix(in srgb, var(--color-text) 14%, transparent); box-shadow: none; border-radius: 0; }
+.aq-issues { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.aq-issues li { border-left: 3px solid var(--color-err); padding-left: 8px; }

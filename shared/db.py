@@ -212,6 +212,22 @@ CREATE TABLE IF NOT EXISTS video_audio_tracks (
     PRIMARY KEY (video_id, position)
 );
 
+-- qualidade de cada faixa de áudio (shared/audio_quality.py)
+CREATE TABLE IF NOT EXISTS audio_quality (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    file_size INTEGER,
+    file_mtime REAL,
+    analyzed_at TEXT NOT NULL,
+    error TEXT,
+    lufs REAL,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    issues_json TEXT NOT NULL DEFAULT '[]',
+    peaks_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (video_id, position)
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
