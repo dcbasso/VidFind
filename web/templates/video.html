@@ -144,6 +144,7 @@
             <option value="changes" data-i18n="rv.changes">Ajustar</option>
             <option value="approved" data-i18n="rv.approved">Aprovado</option>
           </select></label>
+        <button type="button" class="action-btn" id="files-open">↓ <span data-i18n="vp.download">Baixar</span></button>
         <button type="button" class="action-btn" id="manage-open" aria-haspopup="dialog" data-i18n="vp.manage">Gerenciar</button>
       </div>
 
@@ -167,6 +168,7 @@
           <button type="button" role="tab" class="detail-tab active" id="tab-subtitles" data-pane="subtitles" aria-controls="pane-subtitles" aria-selected="true" data-i18n="vp.transcript">Transcrição</button>
           <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Cenas</button>
           <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-files" data-pane="files" aria-controls="pane-files" aria-selected="false" tabindex="-1" data-i18n="vf.tab">Arquivos</button>
           <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-comments" data-pane="comments" aria-controls="pane-comments" aria-selected="false" tabindex="-1"><span data-i18n="cm.tab">Comentários</span> <span class="tab-count" id="comments-count" hidden></span></button>
         </div>
@@ -187,6 +189,11 @@
       </div>
       <div class="detail-pane hidden" id="pane-details" role="tabpanel" aria-labelledby="tab-details" tabindex="0">
         <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-files" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
+        <div class="meta-group"><h2 data-i18n="vf.versions">Versões</h2><ul class="vf-list" id="vf-versions"></ul></div>
+        <div class="meta-group"><h2 data-i18n="vf.text">Texto</h2><ul class="vf-list" id="vf-text"></ul></div>
+        <div class="meta-group" id="au-export" hidden></div>
       </div>
       <div class="detail-pane hidden" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" tabindex="0">
       <form class="cut-form" id="suggest-form" hidden>
@@ -259,13 +266,6 @@
 <dialog id="manage-dialog" aria-labelledby="manage-title">
   <div class="dlg-head"><h2 id="manage-title" data-i18n="vp.manage">Gerenciar</h2>
     <button type="button" class="action-btn" id="manage-close" data-i18n="vp.close">Fechar</button></div>
-  <h3 data-i18n="vp.download">Baixar</h3>
-  <div class="cut-row">
-    <a id="btn-dl-srt" class="action-btn" href="#" download>↓ <span data-i18n="video.dlSrt">SRT</span></a>
-    <a id="btn-dl-txt" class="action-btn" href="#" download>↓ <span data-i18n="video.dlTxt">TXT</span></a>
-    <a id="btn-dl-scenes" class="action-btn" href="#" download>↓ <span data-i18n="video.dlScenes">Cenas</span></a>
-  </div>
-  <ul id="dl-versions"></ul>
   <div id="au-box" hidden></div>
   <div id="organize" hidden>
     <h3 data-i18n="vp.organize">Coleção</h3>
@@ -325,6 +325,8 @@
     showHeadline();
     drawTimeline();
     VFComments.redraw();
+    renderTextFiles();
+    renderVersions();
     if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
   });
 
@@ -359,6 +361,7 @@
   // ── Player setup ──────────────────────────────────────────────────────────
   const player = document.getElementById("video-player");
   const vp     = encodeURIComponent(videoPath);
+  let playing = videoPath;       // versão que está no player
   // áudio usa a mesma página, sem o que depende de imagem (cenas, cortes, legenda por cima)
   const isAudio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(videoPath);
   if (isAudio) {
@@ -373,7 +376,7 @@
     const box = document.createElement("div");
     box.id = "player-error";
     box.className = "state-msg";
-    box.innerHTML = `<p>${t("video.cannotPlay")} <a href="/api/video?path=${vp}&download=1">${t("video.downloadIt")}</a></p>`;
+    box.innerHTML = `<p>${t("video.cannotPlay")} <a href="/api/video?path=${encodeURIComponent(playing)}&download=1">${t("video.downloadIt")}</a></p>`;
     player.after(box);
   });
   player.src = `/api/video?path=${vp}`;
@@ -384,10 +387,6 @@
     }, { once: true });
   }
 
-  // ── Download links ────────────────────────────────────────────────────────
-  document.getElementById("btn-dl-srt").href    = `/api/subtitle?video_path=${vp}`;
-  document.getElementById("btn-dl-txt").href    = `/api/transcript/txt?video_path=${vp}`;
-  document.getElementById("btn-dl-scenes").href = `/api/scenes/txt?video_path=${vp}`;
   // ── Download resolution picker ───────────────────────────────────────────
   let resolutionVariants = null; // cached [{token,label,path,size}], shared with the details pane
   function fetchResolutionVariants() {
@@ -405,19 +404,71 @@
   }
   const versionName = (v) => [v.label, v.device && (v.device === "nvidia" ? "GPU" : "CPU"), v.seconds && Math.round(v.seconds) + " s"].filter(Boolean).join(" · ");
   const downloadHref = (path) => `/api/video?path=${encodeURIComponent(path)}&download=1`;
-  async function listDownloads() {
-    resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
-    let variants = [];
-    try { variants = await fetchResolutionVariants(); } catch (e) { /* cai no arquivo do player */ }
-    if (!variants.length) variants = [{ label: t(isAudio ? "lib.kind.audio" : "video.dlVideo"), path: videoPath }];
-    document.getElementById("dl-versions").innerHTML = variants.map(v =>
-      `<li><a href="${escHtml(downloadHref(v.path))}" download>↓ ${escHtml(variants.length > 1 ? versionName(v) : t(isAudio ? "lib.kind.audio" : "video.dlVideo"))}</a>
-       <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></li>`).join("");
+  // ── Aba Arquivos: versões, texto e áudio para levar ──────────────────────
+  const versionInfo = new Map();   // caminho → {codec, width, height}
+  let variants = [];
+  function versionLabel(v) {
+    if (!v.label) return t(isAudio ? "lib.kind.audio" : "video.dlVideo");
+    return v.label === "RAW" ? t("vf.original") : versionName(v);
   }
+  function renderVersions() {
+    document.getElementById("vf-versions").innerHTML = variants.map((v, i) => {
+      const info = versionInfo.get(v.path), name = versionLabel(v);
+      const facts = [info && String(info.codec || "").split(" / ")[0], info && info.width && `${info.width}×${info.height}`, v.size != null && fmtBytes(v.size)].filter(Boolean).join(" · ");
+      const watch = variants.length < 2 ? "" : v.path === playing ? `<span class="vf-current">${t("vf.current")}</span>`
+        : `<button type="button" class="action-btn" data-watch="${i}" aria-label="${escHtml(t("vf.watch") + " " + name)}">${t("vf.watch")}</button>`;
+      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(facts)}</span></div>${watch}
+        <a class="action-btn" href="${escHtml(downloadHref(v.path))}" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
+    }).join("");
+  }
+  function renderTextFiles() {
+    const row = (label, has, url, none) => `<li><div class="vf-name"><b>${t(label)}</b>${has ? "" : `<span class="cut-note">${t(none)}</span>`}</div>
+      ${has ? `<a class="action-btn" href="${url}" download aria-label="${escHtml(t("vp.download") + " " + t(label))}">↓ ${t("vp.download")}</a>` : ""}</li>`;
+    document.getElementById("vf-text").innerHTML =
+        row("vf.srt", speech.length, `/api/subtitle?video_path=${vp}${langParam()}`, "vf.noSpeech")
+      + row("vf.txt", speech.length, `/api/transcript/txt?video_path=${vp}${langParam()}`, "vf.noSpeech")
+      + (isAudio ? "" : row("vf.scenes", sceneList.length, `/api/scenes/txt?video_path=${vp}${langParam()}`, "vf.noScenes"));
+  }
+  async function loadFiles() {
+    renderTextFiles();
+    VFAudio.exportPanel();
+    resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
+    try { variants = await fetchResolutionVariants(); } catch (e) { variants = []; }
+    if (!variants.length) variants = [{ path: videoPath }];
+    renderVersions();
+    await Promise.all(variants.filter(v => !versionInfo.has(v.path)).map(async v => {
+      try {
+        const data = await fetch(`/api/metadata?video_path=${encodeURIComponent(v.path)}`).then(r => r.json());
+        const stream = data.video || data.audio;
+        if (stream) versionInfo.set(v.path, stream);
+      } catch (e) { /* fica só o nome e o tamanho */ }
+    }));
+    renderVersions();
+  }
+  document.getElementById("vf-versions").addEventListener("click", e => {
+    const button = e.target.closest("[data-watch]");
+    if (!button) return;
+    const at = player.currentTime, wasPlaying = !player.paused;
+    playing = variants[Number(button.dataset.watch)].path;
+    document.getElementById("player-error")?.remove();
+    player.addEventListener("loadedmetadata", () => {
+      player.currentTime = at;
+      showCaptions();
+      if (wasPlaying) player.play().catch(() => {});
+    }, { once: true });
+    player.src = `/api/video?path=${encodeURIComponent(playing)}`;
+    renderVersions();
+    document.getElementById("pane-files").focus();   // o botão usado deixou de existir
+  });
+  document.getElementById("files-open").addEventListener("click", () => {
+    const tab = document.getElementById("tab-files");
+    document.getElementById("vp-grid").classList.contains("wide") || tab.scrollIntoView({ block: "nearest" });
+    showTab(tab);
+    tab.focus();
+  });
   const manageDialog = document.getElementById("manage-dialog");
   document.getElementById("manage-open").addEventListener("click", () => {
     player.pause();
-    listDownloads();
     VFAudio.open();
     manageDialog.showModal();
   });
@@ -434,6 +485,7 @@
       document.getElementById("pane-" + x.dataset.pane).classList.toggle("hidden", !on);
     });
     if (tab.dataset.pane === "details") loadDetails();
+    if (tab.dataset.pane === "files") loadFiles();
     if (tab.dataset.pane === "cuts") loadCuts();
     if (tab.dataset.pane === "comments") VFComments.load();
   }
@@ -478,6 +530,7 @@
     } catch (e) { speech = []; paneMsg(pane, "video.errSubtitle"); }
     setCaptions();
     drawTimeline();
+    renderTextFiles();
   }
   async function loadScenes() {
     const pane = document.getElementById("pane-scenes");
@@ -487,6 +540,7 @@
       else pane.innerHTML = rowsHtml(sceneList, "description");
     } catch (e) { sceneList = []; paneMsg(pane, "video.errScenes"); }
     drawTimeline();
+    renderTextFiles();
   }
   function seek(sec) {
     player.currentTime = Math.max(0, Math.min(sec, duration() || sec));
@@ -709,9 +763,10 @@
     showHeadline();
     drawTimeline();
     if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
+    if (!document.getElementById("pane-files").classList.contains("hidden")) VFAudio.exportPanel();
   }
 
-  VFAudio.init({ box: document.getElementById("au-box"), videoPath, isAudio, getTech: () => tech, now: () => player.currentTime || 0,
+  VFAudio.init({ box: document.getElementById("au-box"), exportBox: document.getElementById("au-export"), videoPath, isAudio, getTech: () => tech, now: () => player.currentTime || 0,
     voicesChanged() {                  // os nomes entram nas falas já listadas
       if (speech.length) { document.getElementById("pane-subtitles").innerHTML = rowsHtml(speech, "text"); activeRows = ""; syncPosition(); }
     } });
@@ -722,6 +777,7 @@
     const say = (key) => { el("organize-msg").textContent = key ? t(key) : ""; };
     const url = "/api/video/thumbnail", q = `?video_path=${encodeURIComponent(videoPath)}`;
     const refresh = () => {
+      if (isAudio) return;                // áudio não tem miniatura
       const src = `${url}${q}&v=${Date.now()}`;
       el("detail-thumb").src = src;
       document.getElementById("video-player").poster = src;
@@ -780,10 +836,7 @@
   }
 
   function refreshDownloadLinks() {
-    const lp = langParam();
-    document.getElementById("btn-dl-srt").href = `/api/subtitle?video_path=${vp}${lp}`;
-    document.getElementById("btn-dl-txt").href = `/api/transcript/txt?video_path=${vp}${lp}`;
-    document.getElementById("btn-dl-scenes").href = `/api/scenes/txt?video_path=${vp}${lp}`;
+    renderTextFiles();
   }
 
   async function loadContentLanguages() {

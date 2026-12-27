@@ -1,12 +1,12 @@
-/* Áudio na página do item (dentro de Gerenciar): baixar ou guardar uma faixa em outro formato e,
-   nos vídeos, trocar ou somar faixa usando um áudio do acervo. O original nunca é alterado. */
+/* Áudio na página do item. Aba Arquivos: baixar ou guardar uma faixa em outro formato. Gerenciar, nos
+   vídeos: trocar ou somar faixa usando um áudio do acervo. O original nunca é alterado. */
 window.VFAudio = (() => {
   const FORMATS = [["wav", "WAV 16 bits"], ["wav24", "WAV 24 bits"], ["flac", "FLAC"], ["mp3", "MP3 192 kbps"], ["m4a", "M4A (AAC) 192 kbps"], ["opus", "Opus 128 kbps"]];
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let ctx = null, sounds = null, box = null;
+  let ctx = null, sounds = null, box = null, out = null;
 
-  const value = (sel) => box.querySelector(sel).value;
-  const say = (msg, html) => { const el = box.querySelector("#au-msg"); if (html) el.innerHTML = msg; else el.textContent = msg; };
+  const value = (sel) => (out.querySelector(sel) || box.querySelector(sel)).value;
+  const say = (area, msg, html) => { const el = area.querySelector("[data-au-msg]"); if (html) el.innerHTML = msg; else el.textContent = msg; };
 
   // "1:02.5", "62.5" ou vazio
   function seconds(text) {
@@ -17,22 +17,22 @@ window.VFAudio = (() => {
   const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
   function exportQuery() {
     return new URLSearchParams({ video_path: ctx.videoPath, track: value("#au-track"), format: value("#au-format"),
-                                 mono: box.querySelector("#au-mono").checked ? "1" : "0",
+                                 mono: out.querySelector("#au-mono").checked ? "1" : "0",
                                  start: seconds(value("#au-start")), end: seconds(value("#au-end")),
                                  fade_in: value("#au-fadein"), fade_out: value("#au-fadeout"), normalize: value("#au-norm") });
   }
 
-  async function post(url, body, button) {
+  async function post(area, url, body, button) {
     button.disabled = true;
-    say(t("au.working"));
+    say(area, t("au.working"));
     try {
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "generic");
-      say(`${esc(t("au.saved"))} <a href="/video?path=${encodeURIComponent(data.video.video_path)}">${esc(data.video.name)}</a>`, true);
+      say(area, `${esc(t("au.saved"))} <a href="/video?path=${encodeURIComponent(data.video.video_path)}">${esc(data.video.name)}</a>`, true);
     } catch (e) {
       const key = "au.err." + e.message;
-      say(t(key) === key ? t("au.err.generic") : t(key));
+      say(area, t(key) === key ? t("au.err.generic") : t(key));
     }
     button.disabled = false;
   }
@@ -43,13 +43,13 @@ window.VFAudio = (() => {
     return tech && tech.status === "ok" ? tech.audio : ctx.isAudio ? [{}] : [];
   }
 
-  function draw() {
+  function drawExport() {
     if (!ctx) return;
-    const tracks = audioTracks(), known = ctx.getTech()?.status === "ok";
-    box.hidden = !tracks.length && (ctx.isAudio || !known);
-    if (box.hidden) return;
-    const exportPart = !tracks.length ? "" : `
-      <h3>${t("au.export")}</h3>
+    const tracks = audioTracks();
+    out.hidden = !tracks.length;
+    if (out.hidden) return;
+    out.innerHTML = `
+      <h2>${t("au.export")}</h2>
       <p class="cut-note">${t("au.exportHelp")}</p>
       <div class="cut-row">
         <label ${tracks.length > 1 ? "" : "hidden"}>${t("au.track")} <select id="au-track">${tracks.map((a, i) =>
@@ -57,7 +57,7 @@ window.VFAudio = (() => {
         <label>${t("au.format")} <select id="au-format">${FORMATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>
         <label><input type="checkbox" id="au-mono"> ${t("au.mono")}</label>
       </div>
-      <h3>${t("au.adjust")}</h3>
+      <details class="vf-adjust"><summary>${t("au.adjust")}</summary>
       <p class="cut-note">${t("au.adjustHelp")}</p>
       <div class="cut-row">
         <label>${t("au.start")} <input type="text" class="cut-time" id="au-start" placeholder="0:00"></label>
@@ -71,10 +71,42 @@ window.VFAudio = (() => {
         <label>${t("au.normalize")} <select id="au-norm"><option value="">${t("au.norm.none")}</option>
           <option value="-23">-23 LUFS · TV</option><option value="-16">-16 LUFS · podcast</option><option value="-14">-14 LUFS · streaming</option></select></label>
       </div>
+      </details>
       <div class="cut-row">
         <button type="button" class="action-btn" id="au-download">↓ ${t("au.download")}</button>
         <button type="button" class="action-btn" id="au-save">${t("au.save")}</button>
-      </div>`;
+      </div>
+      <p class="cut-note" data-au-msg role="status"></p>`;
+    out.querySelectorAll("[data-now]").forEach(b => b.addEventListener("click", () => {
+      out.querySelector(b.dataset.now).value = clock(ctx.now());
+    }));
+    out.querySelector("#au-download").addEventListener("click", async e => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      say(out, t("au.preparing"));
+      try {                                  // por fetch, para mostrar o motivo quando o servidor recusa
+        const r = await fetch(`/api/audio/export?${exportQuery()}`);
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error);
+        const name = /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") || "");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(await r.blob());
+        a.download = name ? name[1] : "audio";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        say(out, "");
+      } catch (err) { say(out, t("au.err." + err.message) === "au.err." + err.message ? t("au.err.generic") : t("au.err." + err.message)); }
+      button.disabled = false;
+    });
+    out.querySelector("#au-save").addEventListener("click", e => {
+      const q = Object.fromEntries(exportQuery());
+      post(out, "/api/audio/save", { ...q, mono: q.mono === "1" }, e.currentTarget);
+    });
+  }
+
+  function draw() {
+    if (!ctx) return;
+    box.hidden = ctx.isAudio || (!audioTracks().length && ctx.getTech()?.status !== "ok");
+    if (box.hidden) return;
     const swapPart = ctx.isAudio ? "" : `
       <h3>${t("au.swap")}</h3>
       <p class="cut-note">${t("au.swapHelp")}</p>
@@ -86,34 +118,10 @@ window.VFAudio = (() => {
         <button type="button" class="action-btn" id="au-apply">${t("au.apply")}</button>
       </div>
       ${sounds && !sounds.length ? `<p class="cut-note">${t("au.noSounds")} <a href="/upload">${t("au.upload")}</a></p>` : ""}`;
-    box.innerHTML = exportPart + swapPart + `<p class="cut-note" id="au-msg" role="status"></p>`;
-    box.querySelectorAll("[data-now]").forEach(b => b.addEventListener("click", () => {
-      box.querySelector(b.dataset.now).value = clock(ctx.now());
-    }));
-    box.querySelector("#au-download")?.addEventListener("click", async e => {
-      const button = e.currentTarget;
-      button.disabled = true;
-      say(t("au.preparing"));
-      try {                                  // por fetch, para mostrar o motivo quando o servidor recusa
-        const r = await fetch(`/api/audio/export?${exportQuery()}`);
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error);
-        const name = /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") || "");
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(await r.blob());
-        a.download = name ? name[1] : "audio";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-        say("");
-      } catch (err) { say(t("au.err." + err.message) === "au.err." + err.message ? t("au.err.generic") : t("au.err." + err.message)); }
-      button.disabled = false;
-    });
-    box.querySelector("#au-save")?.addEventListener("click", e => {
-      const q = Object.fromEntries(exportQuery());
-      post("/api/audio/save", { ...q, mono: q.mono === "1" }, e.currentTarget);
-    });
+    box.innerHTML = swapPart + `<p class="cut-note" data-au-msg role="status"></p>`;
     box.querySelector("#au-apply")?.addEventListener("click", e => {
-      if (!value("#au-sound")) return say(t("au.pickFirst"));
-      post("/api/audio/track", { video_path: ctx.videoPath, audio_path: value("#au-sound"), mode: value("#au-mode"), language: value("#au-lang") }, e.currentTarget);
+      if (!value("#au-sound")) return say(box, t("au.pickFirst"));
+      post(box, "/api/audio/track", { video_path: ctx.videoPath, audio_path: value("#au-sound"), mode: value("#au-mode"), language: value("#au-lang") }, e.currentTarget);
     });
   }
 
@@ -238,9 +246,12 @@ window.VFAudio = (() => {
     init(options) {
       ctx = options;
       box = options.box;
-      VFI18N.onChange(draw);
+      out = options.exportBox;
+      VFI18N.onChange(() => { draw(); if (out.firstElementChild) drawExport(); });
       if (ctx.videoPath) loadVoices();
     },
+    // só monta uma vez, para não apagar o que a pessoa preencheu
+    exportPanel() { if (!out.firstElementChild) drawExport(); },
     async open() {
       draw();
       if (!ctx.isAudio && sounds === null) {
