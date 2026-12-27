@@ -11,7 +11,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request, send_file
 
 from auth import load_current_user, login_required, scope_required
-from shared import audio_edit, audio_quality, tech
+from shared import audio_edit, audio_meta, audio_quality, tech
 from shared.collections_registry import key_of
 from shared.db import create_job, get_db, get_setting, get_video_by_path, upsert_video
 from shared.media import free_name, is_audio, probe_video, sanitize_filename, sanitize_rel_folder
@@ -23,6 +23,7 @@ MAX_NAME = 120
 _LANG = re.compile(r"^[a-z]{3}$")
 
 
+@bp.errorhandler(audio_meta.MetaError)
 @bp.errorhandler(audio_edit.AudioError)
 def _error(e):
     return jsonify({"error": e.code}), e.status
@@ -152,4 +153,37 @@ def set_track():
     suffix = ".mov" if Path(src).suffix.lower() == ".mov" else ".mp4"
     name = _filename(d.get("name"), f"{video['name']} nova faixa", suffix)
     made = _register(video, name, lambda dst: audio_edit.set_track(src, sound, dst, mode, duration, existing, language))
+    audio_meta.record_use(audio["id"], get_video_by_path(made["video_path"])["id"])
     return jsonify({"video": made}), 201
+
+
+@bp.get("/api/audio/info")
+@login_required
+def info():
+    """Metadados embutidos no arquivo, função das faixas e direitos."""
+    video = _video(request.args.get("video_path"))
+    try:
+        ixml = audio_meta.read_ixml(audio_edit.source_of(video))
+    except audio_edit.AudioError:
+        ixml = {}
+    return jsonify({"tags": audio_meta.embedded_tags(video["id"]), "ixml": ixml,
+                    "tracks": audio_meta.tracks(video["id"]), "rights": audio_meta.rights(video["id"]),
+                    "roles": list(audio_meta.ROLES)})
+
+
+@bp.put("/api/audio/tracks")
+@scope_required("write")
+def save_tracks():
+    d = request.get_json(silent=True) or {}
+    video = _video(d.get("video_path"))
+    audio_meta.save_tracks(video["id"], d.get("tracks"))
+    return jsonify({"tracks": audio_meta.tracks(video["id"])})
+
+
+@bp.put("/api/video/rights")
+@scope_required("write")
+def save_rights():
+    d = request.get_json(silent=True) or {}
+    video = _video(d.get("video_path"))
+    audio_meta.save_rights(video["id"], d.get("rights"), load_current_user()["id"])
+    return jsonify({"rights": audio_meta.rights(video["id"])})

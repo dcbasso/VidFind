@@ -228,6 +228,34 @@ CREATE TABLE IF NOT EXISTS audio_quality (
     PRIMARY KEY (video_id, position)
 );
 
+-- metadados preenchidos por pessoas (shared/audio_meta.py): função das faixas, direitos e onde o áudio foi usado
+CREATE TABLE IF NOT EXISTS audio_track_info (
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (video_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS media_rights (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    author TEXT NOT NULL DEFAULT '',
+    holder TEXT NOT NULL DEFAULT '',
+    isrc TEXT NOT NULL DEFAULT '',
+    license TEXT NOT NULL DEFAULT '',
+    valid_until TEXT NOT NULL DEFAULT '',
+    usage_notes TEXT NOT NULL DEFAULT '',
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audio_uses (
+    audio_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    PRIMARY KEY (audio_id, video_id)
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,

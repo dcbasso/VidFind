@@ -3,8 +3,8 @@
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
-  const MAIN = [["kind", "lib.kind"], ["quality", "aq.filter"], ["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
-  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["field", "fld.filter"]];
+  const MAIN = [["kind", "lib.kind"], ["quality", "aq.filter"], ["rights", "rt.filter"], ["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
+  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["role", "rt.role"], ["field", "fld.filter"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
   const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
   const RES = ["4k", "fhd", "hd", "sd", "vertical"];
@@ -27,6 +27,8 @@
   function label(key, value) {
     if (key === "kind") return t("lib.kind." + value);
     if (key === "quality") return t("aq.issue." + value);
+    if (key === "rights") return t("rt.state." + value);
+    if (key === "role") return t("rt.role." + value);
     if (key === "folder") return VFColl.label(value);
     if (key === "resolution") return t("lib.res." + value);
     if (key === "audio") return t("lib.audio." + value);

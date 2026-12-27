@@ -83,6 +83,8 @@ TOOLS = [
             "audio_quality": {"type": "string", "enum": ["ok", "clipping", "true_peak", "silent", "long_silence",
                                                          "dead_channel", "phase", "low_volume", "loud"],
                               "description": "Problema de áudio medido; ok = sem problemas"},
+            "license": {"type": "string", "enum": ["expired", "expiring", "valid", "none"],
+                        "description": "Licença: vencida, vencendo em 30 dias, em dia ou não informada"},
             "sort": {"type": "string", "enum": ["name", "-created", "-duration", "-size", "-resolution"]}}}}},
     {"type": "function", "function": {
         "name": "get_transcript",
@@ -146,7 +148,7 @@ def _tool_search(ctx: Context, args: dict) -> str:
 # nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
 _LIBRARY_ARGS = {"name": "q", "kind": "kind", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
                  "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
-                 "status": "status", "audio_quality": "quality", "review_status": "review", "tag": "tag", "sort": "sort"}
+                 "status": "status", "audio_quality": "quality", "license": "rights", "review_status": "review", "tag": "tag", "sort": "sort"}
 
 
 def _catalog(ctx: Context) -> list[dict]:
@@ -185,6 +187,8 @@ def describe_video(v: dict) -> str:
         parts.append(f"{len(info['audio'])} faixa(s) de áudio" + (f" ({tracks})" if tracks else ""))
         if info.get("subtitle_languages"):
             parts.append("legendas embutidas: " + ", ".join(info["subtitle_languages"]))
+    if v.get("rights") in ("expired", "expiring"):
+        parts.append("licença vencida" if v["rights"] == "expired" else "licença vencendo")
     q = v.get("quality")
     if q:
         if q.get("lufs") is not None:

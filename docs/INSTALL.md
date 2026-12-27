@@ -162,6 +162,12 @@ a new library item. On videos it can also add or replace a track with an audio f
 (the picture is copied, not re-encoded). Originals are never changed. These run in the `web` container, which already
 has ffmpeg; nothing to install.
 
+### Metadata, track roles and rights
+
+**Details** on the item page shows the tags embedded in the file (ID3, BWF, iXML; the file is never rewritten), lets you
+record the role and language of each audio track, and the rights (author, holder, ISRC, licence, expiry, permitted use).
+**Videos** filters by licence state (expired, expiring within 30 days) and track role. Nothing to install.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps

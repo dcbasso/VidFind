@@ -75,7 +75,63 @@ window.VFAudio = (() => {
     });
   }
 
+  // ── Detalhes: metadados embutidos, função das faixas e direitos ──────────
+  const section = (title, inner) => `<div class="meta-group"><h2>${esc(title)}</h2>${inner}</div>`;
+  const line = (label, v) => `<div class="meta-row"><span class="meta-label">${esc(label)}</span><span class="meta-value">${esc(v)}</span></div>`;
+  const errorText = (code) => t("rt.err." + code) === "rt.err." + code ? t("rt.err.generic") : t("rt.err." + code);
+
+  async function put(url, body, msg) {
+    msg.textContent = t("rt.saving");
+    try {
+      const r = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error);
+      msg.textContent = t("rt.saved");
+    } catch (e) { msg.textContent = errorText(e.message); }
+  }
+
+  async function details(target) {
+    let data;
+    try {
+      const r = await fetch(`/api/audio/info?video_path=${encodeURIComponent(ctx.videoPath)}`);
+      if (!r.ok) return;
+      data = await r.json();
+    } catch (e) { return; }
+    const tech = ctx.getTech(), tracks = (tech && tech.status === "ok" && tech.audio) || [];
+    const meta = [...Object.entries(data.tags), ...Object.entries(data.ixml).map(([k, v]) => ["iXML " + k, Array.isArray(v) ? v.filter(Boolean).join(", ") : v])];
+    const rights = data.rights;
+    const field = (key, type = "text") => `<label class="rt-field">${t("rt." + key)}<input type="${type}" name="${key}" maxlength="200" value="${esc(rights[key])}"></label>`;
+    target.innerHTML =
+      section(t("rt.embedded"), meta.length ? meta.map(([k, v]) => line(k, v)).join("") : `<p class="cut-note">${t("rt.noMeta")}</p>`)
+      + (!tracks.length ? "" : section(t("rt.roles"), `<form id="rt-tracks">${tracks.map((a, i) => {
+          const info = data.tracks[i + 1] || {};
+          return `<fieldset class="rt-track" data-position="${i + 1}"><legend>${esc(t("aq.track", { n: i + 1 }))}</legend>
+            <label>${t("rt.role")}<select name="role"><option value="">${t("rt.role.none")}</option>${data.roles.map(x =>
+              `<option value="${x}" ${info.role === x ? "selected" : ""}>${t("rt.role." + x)}</option>`).join("")}</select></label>
+            <label>${t("au.lang")}<input name="language" maxlength="3" value="${esc(info.language || "")}" placeholder="${esc(a.language || "por")}"></label>
+            <label>${t("rt.note")}<input name="note" maxlength="200" value="${esc(info.note || "")}"></label></fieldset>`;
+        }).join("")}<button type="submit" class="action-btn">${t("rt.save")}</button> <span class="cut-note" role="status"></span></form>`))
+      + section(t("rt.title"), `<p class="cut-note">${t("rt.help")}</p>
+          ${rights.state === "expired" || rights.state === "expiring" ? `<p class="rt-warn">${t("rt.state." + rights.state)}</p>` : ""}
+          <form id="rt-rights">${field("author")}${field("holder")}${field("isrc")}${field("license")}${field("valid_until", "date")}
+            <label class="rt-field">${t("rt.usage_notes")}<textarea name="usage_notes" rows="3" maxlength="2000">${esc(rights.usage_notes)}</textarea></label>
+            <button type="submit" class="action-btn">${t("rt.save")}</button> <span class="cut-note" role="status"></span></form>
+          ${!ctx.isAudio ? "" : `<h3>${t("rt.usedIn")}</h3><p class="cut-note">${rights.used_in.length ? rights.used_in.map(v =>
+            `<a href="/video?path=${encodeURIComponent(v.video_path)}">${esc(v.name)}</a>`).join(", ") : t("rt.notUsed")}</p>`}`);
+    target.querySelector("#rt-tracks")?.addEventListener("submit", e => {
+      e.preventDefault();
+      const items = [...e.target.querySelectorAll(".rt-track")].map(f => ({ position: Number(f.dataset.position),
+        ...Object.fromEntries([...f.querySelectorAll("[name]")].map(x => [x.name, x.value])) }));
+      put("/api/audio/tracks", { video_path: ctx.videoPath, tracks: items }, e.target.querySelector("[role=status]"));
+    });
+    target.querySelector("#rt-rights").addEventListener("submit", e => {
+      e.preventDefault();
+      put("/api/video/rights", { video_path: ctx.videoPath, rights: Object.fromEntries(new FormData(e.target)) }, e.target.querySelector("[role=status]"));
+    });
+  }
+
   return {
+    details,
     init(options) {
       ctx = options;
       box = options.box;

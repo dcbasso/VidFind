@@ -164,6 +164,7 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Audio files | Upload WAV, FLAC, MP3, M4A, AAC, OGG or Opus: technical data, transcription, search, player and a *Type* filter |
 | Audio quality | Loudness (LUFS), true peak, silences, clipping, dead channel, inverted phase and waveform for every audio track, with a filter in the Library |
 | Audio tracks | Download any track as WAV, FLAC, MP3, M4A or Opus, save it as a new item, or add/replace a track in a video without touching the original |
+| Metadata and rights | Embedded ID3/BWF/iXML, role and language per track, author, ISRC, licence and expiry, with filters for expired licences |
 | Quick settings | Gear icon with theme, language and the assistant bubble |
 | Custom fields | The admin defines fields per collection (client, project, date…); they are searchable, filterable in the Library and known to the assistant. AI can suggest values, and a person checks them before saving |
 | Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |

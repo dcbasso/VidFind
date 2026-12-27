@@ -140,3 +140,10 @@ footer a { color: var(--color-neutral-300); }
 .tl-track.tl-wave i { background: color-mix(in srgb, var(--color-text) 14%, transparent); box-shadow: none; border-radius: 0; }
 .aq-issues { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
 .aq-issues li { border-left: 3px solid var(--color-err); padding-left: 8px; }
+
+/* função das faixas e direitos */
+.rt-field, .rt-track label { display: grid; gap: 3px; font-size: 12px; color: var(--color-neutral-400); margin-bottom: 8px; }
+.rt-field :is(input, textarea), .rt-track :is(input, select) { width: 100%; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-neutral-700); border-radius: var(--radius-sm); padding: 5px 8px; font: inherit; font-size: 13px; }
+.rt-track { border: 1px solid var(--color-divider); border-radius: var(--radius-sm); padding: 8px 10px 0; margin: 0 0 10px; }
+.rt-track legend { font-size: 12px; padding: 0 4px; }
+.rt-warn { border-left: 3px solid var(--color-err); padding-left: 8px; margin: 6px 0 10px; font-weight: 600; font-size: 13px; }

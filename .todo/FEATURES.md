@@ -692,6 +692,7 @@ O que se espera de um MAM, além da seção 5:
       (branch `redesign-dec-2026-audio-2`)
 - [x] **Fase 3 — faixas:** extrair áudio dos vídeos, converter, exportar, substituir e adicionar (branch
       `redesign-dec-2026-audio-3`)
-- [ ] **Fase 4 — metadados e direitos:** ID3/BWF/iXML, função de cada faixa, licenças
+- [x] **Fase 4 — metadados e direitos:** ID3/BWF/iXML, função de cada faixa, licenças (branch
+      `redesign-dec-2026-audio-4`)
 - [ ] **Fase 5:** quem fala; depois cortar, fade e normalizar
 

@@ -12,12 +12,12 @@ import json
 import requests
 
 from shared import collections_registry as collections
-from shared import audio_quality, fields, review, tags, tech
+from shared import audio_meta, audio_quality, fields, review, tags, tech
 from shared.db import get_db, list_catalog_videos
 from shared.media import is_audio
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
-FILTERS = ("kind", "quality", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
+FILTERS = ("kind", "quality", "rights", "role", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
 
@@ -111,9 +111,13 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
     finally:
         conn.close()
     quality = audio_quality.by_video(db_path)
+    rights, roles = audio_meta.rights_by_video(db_path), audio_meta.all_tracks(db_path)
     for v in videos:
         v["status"] = status_of(v.get("job_status"))
         v["quality"] = quality.get(v.get("video_id"))
+        v["rights"] = rights.get(v.get("video_id"), "none")
+        v["roles"] = sorted({t["role"] for (vid, _), t in roles.items() if vid == v.get("video_id") and t["role"]})
+        informed = {pos: t["language"] for (vid, pos), t in roles.items() if vid == v.get("video_id") and t["language"]}
         row = rows.get(v.get("video_id"))
         if not row or row["error"]:
             v["tech"] = None
@@ -123,7 +127,8 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
             **{k: row[k] for k in ("container", "duration", "bit_rate", "video_codec", "width", "height", "fps",
                                    "resolution", "orientation")},
             "size": row["file_size"],
-            "audio": tracks.get(row["video_id"], []),
+            "audio": [{**a, "language": informed.get(n, a["language"])}     # o que a pessoa informou vale mais
+                      for n, a in enumerate(tracks.get(row["video_id"], []), 1)],
             "subtitle_languages": sorted({s["language"] or "und" for s in subtitles}),
         }
     return videos
@@ -147,6 +152,10 @@ def _values(video: dict, key: str) -> set[str]:
     if key == "quality":                    # "ok" ou os problemas; sem análise não entra em nenhum
         q = video.get("quality")
         return set() if not q else set(q["issues"]) or {"ok"}
+    if key == "rights":
+        return {video.get("rights") or "none"}
+    if key == "role":
+        return set(video.get("roles") or [])
     if key == "field":                      # só escolha e sim/não viram filtro: "<campo>:<valor>"
         return {f"{f['id']}:{f['value']}" for f in video.get("fields") or [] if f["type"] in ("choice", "boolean")}
     if not info:
