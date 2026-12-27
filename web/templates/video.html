@@ -19,6 +19,7 @@
   <script src="/static/upscaling.js"></script>
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
+  <script src="/static/audio.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -265,6 +266,7 @@
     <a id="btn-dl-scenes" class="action-btn" href="#" download>↓ <span data-i18n="video.dlScenes">Cenas</span></a>
   </div>
   <ul id="dl-versions"></ul>
+  <div id="au-box" hidden></div>
   <div id="organize" hidden>
     <h3 data-i18n="vp.organize">Coleção</h3>
     <div class="cut-row">
@@ -416,6 +418,7 @@
   document.getElementById("manage-open").addEventListener("click", () => {
     player.pause();
     listDownloads();
+    VFAudio.open();
     manageDialog.showModal();
   });
   document.getElementById("manage-close").addEventListener("click", () => manageDialog.close());
@@ -701,6 +704,8 @@
     drawTimeline();
     if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
   }
+
+  VFAudio.init({ box: document.getElementById("au-box"), videoPath, isAudio, getTech: () => tech });
 
   // ── Coleção e miniatura ─────────────────────────────────────────────────
   function initOrganize(folder) {

@@ -155,6 +155,13 @@ and as the *Audio quality* filter in **Videos**. Nothing to install: it uses the
 needs the `indexer` to be updated (`docker compose build indexer && docker compose up -d --no-deps indexer`). On a large
 library the first pass takes a while.
 
+### Extract, convert and replace audio tracks
+
+On the item page, **Manage** can download any audio track as WAV (16 or 24 bit), FLAC, MP3, M4A or Opus, or save it as
+a new library item. On videos it can also add or replace a track with an audio from the library, creating a new video
+(the picture is copied, not re-encoded). Originals are never changed. These run in the `web` container, which already
+has ffmpeg; nothing to install.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
