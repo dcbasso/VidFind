@@ -101,7 +101,7 @@ watch -n1 nvidia-smi
 
 ## Video conversion on the GPU (NVENC)
 
-New installs use the GPU for H.265 and the CPU for H.264 (older ones stay on CPU). An admin can change this in **Admin > Configurações Globais > Conversão de vídeo**, and each profile can ask for CPU or GPU (see [CONVERSION.md](CONVERSION.md)). The
+New installs use the GPU for H.265 and the CPU for H.264 (older ones stay on CPU). An admin can change this in **Admin > Global settings > Video conversion**, and each profile can ask for CPU or GPU (see [CONVERSION.md](CONVERSION.md)). The
 option is only enabled if the `indexer` managed to encode a test clip when it started, and the page shows the reason if not.
 
 The server/headless driver does not include the encoding library. `sudo scripts/install-nvidia.sh` adds it, or install it

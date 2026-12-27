@@ -1,56 +1,57 @@
 # Downloader
 
-Baixa vídeos do YouTube, Instagram, TikTok, X, Facebook e dos demais
-[sites suportados pelo yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
-direto para o acervo. Fica na aba **Downloader** do menu esquerdo (tecla `7`).
+Downloads videos from YouTube, Instagram, TikTok, X, Facebook and the other
+[sites supported by yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)
+straight into the archive. It lives in the **Downloader** tab of the left menu (key `7`).
 
 ```bash
 docker compose up -d --build downloader web
 ```
 
-## Como funciona
+## How it works
 
-1. O `web` valida os links e grava na tabela `downloads`.
-2. O serviço `downloader` baixa um por vez com o yt-dlp em `VIDEOS_PATH/.downloads/<id>/`.
-3. O arquivo pronto vai para `RAW/<pasta>` (padrão `Downloads`), entra no catálogo e ganha um job normal:
-   conversões, legendas e cenas. O download não espera a fila de indexação.
+1. `web` validates the links and writes them to the `downloads` table.
+2. The `downloader` service downloads one at a time with yt-dlp into `VIDEOS_PATH/.downloads/<id>/`.
+3. The finished file goes to `RAW/<folder>` (default `Downloads`), enters the catalog and gets a regular job:
+   conversions, subtitles and scenes. The download does not wait for the indexing queue.
 
-Na tela, o usuário escolhe a qualidade do original (RAW), os [perfis de conversão](CONVERSION.md) e a indexação (idioma,
-traduções, legendas, cenas). A lista acompanha cada link até **Pronto para busca**.
+On screen, the user chooses the quality of the original (RAW), the [conversion profiles](CONVERSION.md) and the indexing
+options (language, translations, subtitles, scenes). The list follows each link until **Ready to search**.
 
-Um link baixa um vídeo. Marque "Playlist ou carrossel" para baixar todos (até 25).
+One link downloads one video. Check "Playlist or carousel" to download them all (up to 25).
 
-## Sites que pedem login
+## Sites that require login
 
-O Vimeo exige login, e Instagram e YouTube pedem em parte dos vídeos. Um administrador pode enviar um `cookies.txt`
-(formato Netscape, exportado do navegador) em **Admin > Configurações Globais**.
+Vimeo requires login, and Instagram and YouTube do for some videos. An administrator can upload a `cookies.txt`
+(Netscape format, exported from the browser) in **Admin > Global settings**.
 
-- Os cookies dão acesso à conta: use uma conta secundária.
-- Eles valem para os downloads de **todos** os usuários, que podem baixar o que essa conta enxerga.
-- Ficam em `/data/downloader-cookies.txt` (permissão 0600), e a API só mostra os domínios.
-- Se voltar o erro de login, os cookies expiraram: exporte de novo.
+- Cookies give access to the account: use a secondary one.
+- They apply to the downloads of **all** users, who can download whatever that account can see.
+- They are stored in `/data/downloader-cookies.txt` (permission 0600), and the API only shows the domains.
+- If the login error comes back, the cookies have expired: export them again.
 
-## Configuração (`.env`)
+## Settings (`.env`)
 
-| Variável | Padrão | Função |
+| Variable | Default | Purpose |
 |---|---|---|
-| `YTDLP_AUTO_UPDATE` | `true` | Atualiza o yt-dlp pelo PyPI na partida e a cada 24 h. Com `false`, vale a versão da imagem |
-| `DOWNLOAD_MAX_FILESIZE` | `10G` | Tamanho máximo por arquivo |
+| `YTDLP_AUTO_UPDATE` | `true` | Updates yt-dlp from PyPI at startup and every 24 h. With `false`, the image version is used |
+| `DOWNLOAD_MAX_FILESIZE` | `10G` | Maximum size per file |
 
-## Segurança e limites
+## Security and limits
 
-- O serviço tem rede própria: não alcança Meilisearch, Ollama nem Whisper pela rede do Docker. Domínios que apontam para
-  a rede local são recusados. Isso não cobre um redirecionamento feito pelo próprio site: as portas que o servidor publica
-  na rede (7700, 9000, 11434) continuam alcançáveis pelo IP. Se elas não são usadas de fora, bloqueie-as no firewall.
-- Só aceita `http(s)` para domínios públicos e só sites conhecidos pelo yt-dlp (extrator genérico desligado).
-- Transmissões ao vivo e conteúdo com DRM não são baixados. Cada download tem limite de 3 h.
-- Exige 2 GB livres em disco para começar.
-- Baixe só conteúdo seu ou que você tenha permissão de usar, e respeite os termos de cada site.
+- The service has its own network: it cannot reach Meilisearch, Ollama or Whisper over the Docker network. Domains that
+  point to the local network are refused. This does not cover a redirect made by the site itself: the ports the server
+  publishes on the network (7700, 9000, 11434) are still reachable by IP. If they are not used from outside, block them
+  in the firewall.
+- Only `http(s)` to public domains is accepted, and only sites known to yt-dlp (the generic extractor is off).
+- Live streams and DRM content are not downloaded. Each download has a 3 h limit.
+- 2 GB of free disk space are required to start.
+- Download only content that is yours or that you have permission to use, and respect each site's terms.
 
-## Problemas comuns
+## Common problems
 
-| Sintoma | O que fazer |
+| Symptom | What to do |
 |---|---|
-| Fica "Na fila" | O serviço não está no ar: `docker compose logs downloader` |
-| "O site exige login" | Enviar ou renovar o `cookies.txt` |
-| Um site parou de funcionar | `docker compose restart downloader` atualiza o yt-dlp |
+| Stays "Queued" | The service is not running: `docker compose logs downloader` |
+| "The site requires login" | Upload or renew `cookies.txt` |
+| A site stopped working | `docker compose restart downloader` updates yt-dlp |

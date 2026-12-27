@@ -1,63 +1,63 @@
 ---
 name: run-local
-description: Sobe o VidFind localmente com Docker Compose (meilisearch + web) e confirma que está no ar em http://localhost:8080. Use quando o usuário pedir para rodar, subir, reiniciar ou ver o projeto local, ou depois de mudar templates/config/app.py.
+description: Starts VidFind locally with Docker Compose (meilisearch + web) and confirms it is up at http://localhost:8080. Use when the user asks to run, start, restart or view the local project, or after changing templates/config/app.py.
 ---
 
-# Rodar o VidFind localmente
+# Run VidFind locally
 
-Objetivo: deixar o app acessível em **http://localhost:8080** reutilizando o índice
-Meilisearch já populado (volumes `ad-search_*`). Stack definida em `docker-compose.yml`.
+Goal: make the app reachable at **http://localhost:8080**, reusing the already
+populated Meilisearch index (`ad-search_*` volumes). The stack is defined in `docker-compose.yml`.
 
-## Pré-requisitos (verificar, não recriar)
+## Prerequisites (check, do not recreate)
 
-1. **`.env` existe** na raiz do projeto (gitignored). Contém `VIDEOS_PATH`,
+1. **`.env` exists** at the project root (gitignored). It holds `VIDEOS_PATH`,
    `MEILI_MASTER_KEY`, `COMPOSE_PROJECT_NAME=ad-search`, etc.
-   - Se não existir: avisar o usuário e parar. Não inventar valores nem expor a
-     `MEILI_MASTER_KEY` em nenhum output (mascarar sempre).
-2. **Docker** disponível (`docker compose version`).
+   - If it does not exist: tell the user and stop. Do not invent values or expose
+     `MEILI_MASTER_KEY` in any output (always mask it).
+2. **Docker** available (`docker compose version`).
 
-## Passos
+## Steps
 
-1. **Subir os serviços** (do diretório do projeto):
+1. **Start the services** (from the project directory):
    ```bash
    docker compose up -d meilisearch web
    ```
-   - **Adicionar `--build`** quando `web/app.py`, `web/config.json`, `web/static/**`
-     ou `web/templates/**` mudaram — o Dockerfile **copia** os arquivos no build, então
-     sem `--build` o container serve código velho:
+   - **Add `--build`** when `web/app.py`, `web/config.json`, `web/static/**`
+     or `web/templates/**` changed: the Dockerfile **copies** the files at build time, so
+     without `--build` the container serves old code:
      ```bash
      docker compose up -d --build meilisearch web
      ```
-   - Não subir `indexer`, `whisper-worker` nem `ollama` só para visualizar a tela.
+   - Do not start `indexer`, `whisper-worker` or `ollama` just to look at the screen.
 
-2. **Esperar ficar saudável** (curl com retry embutido — sem `sleep`, que o harness
-   bloqueia em foreground):
+2. **Wait until it is healthy** (curl with built-in retry; no `sleep`, which the harness
+   blocks in the foreground):
    ```bash
    curl -s --retry 15 --retry-delay 1 --retry-connrefused --retry-all-errors \
      -o /dev/null -w "web HTTP %{http_code}\n" http://localhost:8080/
    ```
 
-3. **Confirmar** estado e índice:
+3. **Confirm** state and index:
    ```bash
    docker compose ps
    curl -s http://localhost:8080/api/stats
    ```
 
-4. **Reportar** ao usuário: URL (`http://localhost:8080`), containers de pé e as
-   contagens do índice (legendas/cenas/vídeos). Lembrar de dar **F5** se a aba já
-   estava aberta antes do rebuild.
+4. **Report** to the user: URL (`http://localhost:8080`), running containers and the
+   index counts (subtitles/scenes/videos). Remind them to press **F5** if the tab was
+   already open before the rebuild.
 
-## Verificação visual (opcional)
+## Visual check (optional)
 
-Para screenshot do resultado, usar Playwright do scratchpad
-(`node_modules/playwright` + browsers em `~/.cache/ms-playwright`). Se o
-`node_modules` sumiu, `npm install playwright` no scratchpad reinstala (browsers já
-em cache). Navegar em headless para `http://localhost:8080` e capturar.
+For a screenshot of the result, use Playwright from the scratchpad
+(`node_modules/playwright` + browsers in `~/.cache/ms-playwright`). If
+`node_modules` is gone, `npm install playwright` in the scratchpad reinstalls it
+(browsers are already cached). Navigate headless to `http://localhost:8080` and capture.
 
-## Diagnóstico rápido
+## Quick diagnosis
 
-- **web caiu / HTTP 000**: `docker compose up -d web` novamente; ver
+- **web is down / HTTP 000**: run `docker compose up -d web` again; check
   `docker compose logs --tail=50 web`.
-- **`meilisearch` reiniciando** (uptime baixo): checar `docker compose logs
-  meilisearch` — pode ser OOM. Confirmar `restart:` no compose.
-- **Mudança não aparece**: faltou `--build` (Dockerfile copia no build).
+- **`meilisearch` restarting** (low uptime): check `docker compose logs
+  meilisearch`; it may be OOM. Confirm `restart:` in the compose file.
+- **Change does not show up**: `--build` was missing (the Dockerfile copies at build time).

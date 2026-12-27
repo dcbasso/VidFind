@@ -1,63 +1,66 @@
-# Perfis de conversão
+# Conversion profiles
 
-Um perfil diz como gerar uma versão do vídeo. No Downloader, no Upload e na importação Samba, o usuário marca quantos
-quiser (até 10): **cada perfil vira um item na fila e gera um arquivo**. O original em `RAW/` nunca é alterado.
+A profile says how to generate a version of a video. In the Downloader, in Upload and in the Samba import, the user
+picks as many as they want (up to 10): **each profile becomes a queue item and produces one file**. The original in
+`RAW/` is never changed.
 
-Cada usuário cria os seus em **Perfil > Perfis de conversão** e só enxerga os próprios. Os do sistema (Web 720p, Web 1080p,
-Web 4K e H.265 1080p) valem para todos e podem ser copiados, mas não alterados.
+Each user creates their own in **Profile > Conversion profiles** and only sees those. The system profiles (Web 720p,
+Web 1080p, Web 4K and H.265 1080p) are available to everyone and can be copied, but not changed.
 
-| Ajuste | Valores |
+| Setting | Values |
 |---|---|
-| Formato | H.264, H.265 |
-| Resolução | igual ao original, até 2160p, 1440p, 1080p, 720p ou 480p (altura; nunca aumenta) |
-| Qualidade | alta, equilibrada, econômica, ou CRF de 16 a 34 |
-| Velocidade | rápida, média, lenta |
-| Quadros por segundo | igual ao original, até 30, até 60 |
-| Áudio | AAC de 96 a 320 kbps |
+| Codec | H.264, H.265 |
+| Resolution | same as original, up to 2160p, 1440p, 1080p, 720p or 480p (height; never upscales) |
+| Quality | high, balanced, economy, or CRF from 16 to 34 |
+| Speed | fast, medium, slow |
+| Frames per second | same as original, up to 30, up to 60 |
+| Audio | AAC from 96 to 320 kbps |
 
-## Regras
+## Rules
 
-- Só é gerado o que foi marcado. Sem nenhum perfil, fica só o original.
-- O job guarda uma cópia da configuração: editar ou excluir o perfil não muda o que já está na fila.
-- Dois perfis que dariam o mesmo arquivo (ex.: 1080p e 4K de um vídeo em 720p) geram um só.
-- Se uma conversão falhar, as outras e a indexação continuam. "Reprocessar" refaz só o que falhou.
-- **Player:** usa a versão H.264 de até 1080p. Sem ela, usa o original. H.265 não abre em todos os navegadores, por isso
-  nunca é escolhido para o player; a tela avisa quando não há versão H.264.
-- O arquivo do player não muda depois da primeira indexação, porque o índice identifica o vídeo por ele.
+- Only what was picked is generated. With no profile, you keep just the original.
+- The job stores a copy of the settings: editing or deleting the profile does not change what is already queued.
+- Two profiles that would produce the same file (for example, 1080p and 4K of a 720p video) produce only one.
+- If a conversion fails, the others and the indexing carry on. "Reprocess" redoes only what failed.
+- **Player:** uses the H.264 version up to 1080p. Without one, it uses the original. H.265 does not play in every
+  browser, so it is never chosen for the player; the screen warns you when there is no H.264 version.
+- The player file does not change after the first indexing, because the index identifies the video by it.
 
-## CPU ou GPU
+## CPU or GPU
 
-Cada perfil tem um **Processador**: Automático (padrão), CPU ou GPU. O admin define em **Admin > Configurações Globais >
-Conversão de vídeo** o que "Automático" faz:
+Each profile has a **Processor**: Automatic (default), CPU or GPU. The admin sets what "Automatic" does in
+**Admin > Global settings > Video conversion**:
 
-| Política | Automático usa |
+| Policy | Automatic uses |
 |---|---|
-| Recomendado (padrão) | GPU no H.265, CPU no H.264 |
-| Mais rápido | GPU sempre que possível |
-| Arquivos menores | CPU |
+| Recommended (default) | GPU for H.265, CPU for H.264 |
+| Fastest | GPU whenever possible |
+| Smallest files | CPU |
 
-Um perfil que pede CPU ou GPU vale mais que a política. A caixa **Não usar a GPU em nenhuma conversão** vale mais que tudo,
-para deixar a placa livre para a IA. A GPU só é usada se o teste feito quando o `indexer` inicia tiver funcionado; sem ela,
-ou se ela falhar em um vídeo, a conversão é feita na CPU. Instalações anteriores continuam em CPU até o admin mudar.
+A profile that asks for CPU or GPU overrides the policy. The **Do not use the GPU for any conversion** checkbox overrides
+everything, to leave the card free for AI. The GPU is only used if the test run when the `indexer` starts succeeded;
+without it, or if it fails on a video, the conversion runs on the CPU. Existing installations stay on CPU until the admin
+changes it.
 
-Cada conversão registra onde rodou, quanto levou e o tamanho (fila do Admin e menu de download do vídeo). Veja [GPU.md](GPU.md).
+Each conversion records where it ran, how long it took and the size (Admin queue and the video download menu). See
+[GPU.md](GPU.md).
 
-## Criar um perfil
+## Creating a profile
 
-Em **Perfil > Perfis de conversão**, "Para que é este vídeo?" preenche formato, resolução e qualidade: assistir no
-navegador, celular, guardar ocupando pouco ou entregar em 4K. "Guardar ocupando pouco" pede a CPU, que gera o menor
-arquivo. Qualquer ajuste manual vira "Personalizado".
+In **Profile > Conversion profiles**, "What is this video for?" fills in codec, resolution and quality: watching in the
+browser, on a phone, storing in little space or delivering in 4K. "Store in little space" asks for the CPU, which
+produces the smallest file. Any manual change turns it into "Custom".
 
-## Arquivos
+## Files
 
-Os perfis H.264 do sistema usam as pastas de sempre (`720p/`, `1080p/`, `4k/`). Os demais vão para `CONVERTED/<pasta>/`.
-Todas as versões aparecem no menu de download do vídeo.
+The system H.264 profiles use the usual folders (`720p/`, `1080p/`, `4k/`). The others go to `CONVERTED/<folder>/`.
+Every version shows up in the video download menu.
 
 ## API
 
 `GET/POST /api/conversion-profiles`, `PATCH/DELETE /api/conversion-profiles/<id>`, `POST /<id>/duplicate`.
-`POST /api/jobs`, `/api/inbox/import` e `/api/downloads` aceitam `profile_ids: [1, 4]`. Sem esse campo, vale o
-comportamento antigo de `resolutions`, que garante uma versão web.
+`POST /api/jobs`, `/api/inbox/import` and `/api/downloads` accept `profile_ids: [1, 4]`. Without this field, the old
+`resolutions` behavior applies, which guarantees a web version.
 
 ## One-off settings
 

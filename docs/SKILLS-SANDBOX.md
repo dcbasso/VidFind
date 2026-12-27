@@ -1,52 +1,53 @@
-# Sandbox de scripts de skills
+# Skill script sandbox
 
-Skills de mercado (`SKILL.md` + pasta `scripts/`) podem trazer código. Rodar código de terceiros no
-mesmo processo do `web` seria entregar o servidor, então os scripts só rodam no container
-**`skill-runner`**, separado e preso.
+Marketplace skills (`SKILL.md` + a `scripts/` folder) may ship code. Running third-party code in the same process as
+`web` would hand over the server, so scripts only run in the **`skill-runner`** container, separate and locked down.
 
-## O que roda e o que não roda
-- Só scripts `.py` (`python3 -I -B`) e `.sh` (`sh`), vindos do `.zip` importado. Outros tipos (`.js`, `.rb`…) são
-  listados na tela de revisão e **nunca executados**.
-- Só a biblioteca padrão: sem internet, sem `pip`. Script que baixa algo ou chama API falha, e o modelo é instruído a
-  fazer o trabalho sozinho a partir da transcrição.
-- O script vê **apenas** a pasta de trabalho do pedido: os arquivos da skill, `transcript.txt` (transcrição do vídeo
-  escolhido) e `instruction.txt`. O acervo, as legendas e o banco **não existem** dentro do runner.
-- O modelo só escolhe *qual* script da skill rodar e com quais argumentos (lista de textos, sem shell). Não há
-  ferramenta para escrever código novo.
+## What runs and what does not
+- Only `.py` (`python3 -I -B`) and `.sh` (`sh`) scripts from the imported `.zip`. Other types (`.js`, `.rb`…) are listed
+  on the review screen and **never executed**.
+- Standard library only: no internet, no `pip`. A script that downloads something or calls an API fails, and the model
+  is told to do the work itself from the transcript.
+- The script sees **only** the request's working folder: the skill files, `transcript.txt` (transcript of the chosen
+  video) and `instruction.txt`. The archive, the subtitles and the database **do not exist** inside the runner.
+- The model only chooses *which* skill script to run and with which arguments (a list of strings, no shell). There is no
+  tool to write new code.
 
-## Camadas de isolamento
-| Camada | Como |
+## Isolation layers
+| Layer | How |
 |---|---|
-| Rede | `network_mode: none` (só existe `lo`) |
-| Sistema de arquivos | `read_only: true`; pasta de trabalho numa `tmpfs` de 64 MB, apagada a cada execução |
-| Dados | acervo, legendas e SQLite **não montados**; comunicação só pelo volume `skill_spool` (caixa de correio) |
-| Identidade | o script roda como uid/gid 65534, sem grupos; `no-new-privileges` |
-| Capabilities | `cap_drop: ALL` + só as do *supervisor* (`SETUID SETGID CHOWN KILL DAC_OVERRIDE FOWNER`); o script as perde ao largar o uid |
-| Recursos | container: 512 MB, 1 CPU, 64 pids. Script: CPU = timeout, memória 384 MB, 16 processos, arquivo 8 MB, 64 descritores |
-| Tempo | 20 s por script (máx. 60), morto por grupo de processos |
-| Resíduos | ao fim, mata todo processo do uid do script (inclusive quem fez `setsid`) |
-| Ambiente | variáveis de ambiente mínimas (nada herdado: sem chaves) |
-| Saída | stdout/stderr truncados em 20 KB; até 5 arquivos de resultado de 20 KB |
+| Network | `network_mode: none` (only `lo` exists) |
+| File system | `read_only: true`; working folder on a 64 MB `tmpfs`, wiped on every run |
+| Data | archive, subtitles and SQLite **not mounted**; communication only through the `skill_spool` volume (a mailbox) |
+| Identity | the script runs as uid/gid 65534, with no groups; `no-new-privileges` |
+| Capabilities | `cap_drop: ALL` + only the *supervisor's* (`SETUID SETGID CHOWN KILL DAC_OVERRIDE FOWNER`); the script loses them when it drops the uid |
+| Resources | container: 512 MB, 1 CPU, 64 pids. Script: CPU = timeout, 384 MB memory, 16 processes, 8 MB file, 64 descriptors |
+| Time | 20 s per script (max. 60), killed by process group |
+| Leftovers | at the end, every process of the script's uid is killed (including any that called `setsid`) |
+| Environment | minimal environment variables (nothing inherited: no keys) |
+| Output | stdout/stderr truncated at 20 KB; up to 5 result files of 20 KB |
 
-## Fluxo de confiança
-1. Admin importa o `.zip`. Fica **pendente**; o conteúdo dos scripts é guardado (≤ 64 KB cada, ≤ 256 KB no total).
-2. Na revisão o admin **lê o código** e vê se o sandbox está ativo.
-3. Ativar exige confirmar a leitura (`confirm_scripts`) e o `skill-runner` precisa estar vivo (heartbeat); senão 409.
-4. Na execução, se o `skill-runner` caiu, a skill não roda (503) em vez de cair para outro modo.
-5. Se as instruções da skill citam um script e o modelo responde sem rodá-lo, o servidor o obriga a rodar uma vez antes de
-   aceitar a resposta (modelos pequenos inventam o resultado do script; medido com `qwen2.5:7b`).
+## Trust flow
+1. The admin imports the `.zip`. It stays **pending**; script contents are stored (≤ 64 KB each, ≤ 256 KB in total).
+2. During review the admin **reads the code** and sees whether the sandbox is active.
+3. Activating requires confirming the reading (`confirm_scripts`), and `skill-runner` must be alive (heartbeat);
+   otherwise 409.
+4. At run time, if `skill-runner` went down, the skill does not run (503) instead of falling back to another mode.
+5. If the skill instructions mention a script and the model answers without running it, the server makes it run once
+   before accepting the answer (small models make up the script result; measured with `qwen2.5:7b`).
 
-## Testar o isolamento (na VM de testes)
+## Testing the isolation (on the test VM)
 ```bash
 python3 scripts/test-sandbox.py
 ```
-Sobe o runner com as mesmas flags do compose e executa 17 ataques: rede (IP e DNS), voltar a root, ler o spool e
-`/proc/1`, escrever fora da pasta, estourar memória, fork bomb, laço infinito, daemon com `setsid`, arquivo gigante,
-stdout gigante, vazamento de ambiente e acesso a acervo/banco. Erro do próprio supervisor conta como falha.
+Starts the runner with the same flags as the compose file and runs 17 attacks: network (IP and DNS), getting back to
+root, reading the spool and `/proc/1`, writing outside the folder, exhausting memory, fork bomb, infinite loop, daemon
+with `setsid`, giant file, giant stdout, environment leak and access to the archive/database. An error in the supervisor
+itself counts as a failure.
 
-## Limites conhecidos
-- O isolamento é de container (namespaces + cgroups + capabilities), não de VM. Um bug do kernel/runtime pode furá-lo;
-  use o runner num host que você aceite arriscar, ou rode o Docker em modo rootless/gVisor se o risco importar.
-- O `web` precisa rodar como root (ou mesmo uid do runner) para gravar no `skill_spool` (modo `0700`).
-- Sem GPU, sem pacotes extras. Skills que dependem de bibliotecas não funcionam aqui.
-- Os scripts não veem o vídeo, só a transcrição.
+## Known limits
+- This is container isolation (namespaces + cgroups + capabilities), not a VM. A kernel/runtime bug may break it; run the
+  runner on a host you are willing to risk, or run Docker in rootless/gVisor mode if the risk matters.
+- `web` must run as root (or the same uid as the runner) to write to `skill_spool` (mode `0700`).
+- No GPU, no extra packages. Skills that depend on libraries do not work here.
+- Scripts do not see the video, only the transcript.

@@ -239,11 +239,11 @@ Nothing to configure: rebuild the `web` container. Upload JPG, PNG, WebP or GIF 
 
 Not included yet: finding faces or objects in images, searching by what the picture shows, and comments on images.
 
-## Área criativa (vídeos e ebooks)
+## Creative area (videos and ebooks)
 
-Cadastros, roteiro, ebook (PDF, EPUB, HTML) e a montagem de vídeo já vêm com o `web` e o `indexer`. São opcionais:
+Records, script, ebook (PDF, EPUB, HTML) and video assembly already come with `web` and `indexer`. These are optional:
 
-- imagens e animação (NVIDIA 12 GB): `scripts/install.sh --imagegen`
-- narração de vídeos e audiolivros (CPU): `scripts/install.sh --tts`
+- images and animation (NVIDIA 12 GB): `scripts/install.sh --imagegen`
+- narration of videos and audiobooks (CPU): `scripts/install.sh --tts`
 
-Ver [CREATION.md](CREATION.md).
+See [CREATION.md](CREATION.md).

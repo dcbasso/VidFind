@@ -1,213 +1,218 @@
-# Criação de vídeos e ebooks
+# Creating videos and ebooks
 
-**Área criativa** (item do menu lateral; abre dentro da tela principal, e `/create` leva até lá; **Vídeos**, **Imagens** e **Elementos** são submenus dele). Um projeto de vídeo nasce com o nome (obrigatório) e, se quiser, a ideia, e segue um fluxo livre: Ideia, Elementos, Cenas, Vídeo e Livro; nada é obrigatório de começo e tudo pode ser ajustado depois. O planejamento completo está em `.todo/FEATURES.md` (seções 6 e 7).
+**Creative area** (side menu item; it opens inside the main screen, and `/create` leads there; **Videos**, **Images** and **Elements** are its submenus). A video project starts with a name (required) and, if you like, the idea, and follows a free flow: Idea, Elements, Scenes, Video and Book; nothing is required up front and everything can be adjusted later. The full plan is in `.todo/FEATURES.md` (sections 6 and 7).
 
-## O que já funciona
+## What already works
 
-1. **Elementos**: pessoa, animal, veículo, objeto, ambiente ou outro. Só o nome é obrigatório; quanto
-   mais detalhes na ficha, menos o resultado varia.
-   A tela do elemento mostra em **Usado em** os projetos de vídeo e de imagens que o usam (os de outras
-   pessoas não compartilhados com você aparecem só como quantidade).
-2. **Projetos**: enredo, saída (vídeo, ebook ou os dois), formato, idioma, estilo e elementos.
-3. **Roteiro**: a IA divide o enredo em cenas usando as fichas. Cada cena pode ser editada, reordenada,
-   refeita sozinha e aprovada.
+1. **Elements**: person, animal, vehicle, object, environment or other. Only the name is required; the
+   more details on the sheet, the less the result varies.
+   The element screen shows under **Used in** the video and image projects that use it (other people's
+   projects not shared with you appear only as a count).
+2. **Projects**: plot, output (video, ebook or both), aspect ratio, language, style and elements.
+3. **Script**: the AI splits the plot into scenes using the sheets. Each scene can be edited, reordered,
+   redone on its own and approved.
 
-4. **Imagens** (opcional, placa NVIDIA): opções do elemento a partir da ficha (ou de uma foto sua), ajuste
-   em texto até acertar, aprovação, folha de referência com vários ângulos e um quadro por cena usando as
-   imagens aprovadas (até 3 por cena).
+4. **Images** (optional, NVIDIA card): element options from the sheet (or from your own photo), text
+   adjustments until it is right, approval, a reference sheet with several angles and one frame per scene using
+   the approved images (up to 3 per scene).
 
-5. **Ebook** (saída "ebook" ou "vídeo e ebook"): a IA monta o sumário e escreve um capítulo por vez,
-   levando o resumo dos anteriores; você edita e aprova. Capa e uma ilustração por capítulo usam as imagens
-   aprovadas dos elementos. Exporta em **PDF** (A5), **EPUB** e **HTML** (arquivo único).
+5. **Ebook** (output "ebook" or "video and ebook"): the AI builds the outline and writes one chapter at a
+   time, carrying the summary of the previous ones; you edit and approve. The cover and one illustration per
+   chapter use the approved element images. Exports to **PDF** (A5), **EPUB** and **HTML** (single file).
 
-6. **Vídeo** (saída "vídeo"): cada quadro aprovado pode ser **animado** (opcional), e o botão **Montar vídeo**
-   junta as cenas em um MP4, com narração e legendas.
+6. **Video** (output "video"): each approved frame can be **animated** (optional), and the **Build video**
+   button joins the scenes into an MP4, with narration and subtitles.
 
-7. **Audiolivro** (saída "ebook"): os capítulos com texto viram um M4B ou MP3 narrado, com marcas de capítulo.
+7. **Audiobook** (output "ebook"): the chapters with text become a narrated M4B or MP3, with chapter marks.
 
-## Projetos de imagens
+## Image projects
 
-Na Área criativa, **Imagens** abre projetos só de imagens, sem precisar de vídeo nem de elemento.
+In the Creative area, **Images** opens image-only projects, with no need for a video or an element.
 
-1. Dê um nome e salve. Descreva a imagem, escolha a **proporção** (1:1, 16:9, 9:16, 4:5, 3:2, 2:3), o
-   **tamanho** (pequeno, médio, grande) e quantas opções (até 4). Também dá para enviar uma foto ou usar um
-   quadro de um vídeo do acervo.
-2. **Ajustar** pede uma mudança em texto sobre uma imagem. Nada é sobrescrito: o histórico guarda todas,
-   dizendo de qual cada uma saiu, e dá para marcar várias como favoritas.
-3. **Ampliar** (2×, 3× ou 4×, até 7680 px no lado maior): escolha foto ou desenho e o método. Refazer parte
-   sempre da imagem original. Lanczos funciona em qualquer servidor; os métodos com IA precisam do serviço
-   `upscaler` (`./scripts/install.sh --upscaling`, ver `docs/UPSCALING.md`). Quem já tinha o serviço precisa
-   reconstruí-lo (`docker compose up -d --build upscaler`), senão a tela mostra "atualize o serviço".
-4. **Usar em elemento** copia a imagem para um elemento (novo ou existente) como referência aprovada.
-5. **Baixar** em PNG, JPG ou WebP. Em PNG e JPG, o que foi feito com IA leva essa informação nos metadados
-   (o WebP não leva).
+1. Give it a name and save. Describe the image, choose the **aspect ratio** (1:1, 16:9, 9:16, 4:5, 3:2, 2:3),
+   the **size** (small, medium, large) and how many options (up to 4). You can also upload a photo or use a
+   frame from a video in the archive.
+2. **Adjust** asks for a change in text on an image. Nothing is overwritten: the history keeps them all,
+   telling which one each came from, and you can mark several as favorites.
+3. **Upscale** (2×, 3× or 4×, up to 7680 px on the longer side): choose photo or drawing and the method.
+   Redoing always starts from the original image. Lanczos works on any server; the AI methods need the
+   `upscaler` service (`./scripts/install.sh --upscaling`, see `docs/UPSCALING.md`). If you already had the
+   service you must rebuild it (`docker compose up -d --build upscaler`), otherwise the screen shows
+   "update the service".
+4. **Use in element** copies the image to an element (new or existing) as an approved reference.
+5. **Download** as PNG, JPG or WebP. In PNG and JPG, what was made with AI carries that information in the
+   metadata (WebP does not).
 
-**Elementos na imagem:** no projeto, marque até 3 elementos com referência aprovada; as imagens novas saem
-com eles iguais. **Ajustar** continua partindo só da imagem escolhida.
+**Elements in the image:** in the project, check up to 3 elements with an approved reference; new images come
+out with them looking the same. **Adjust** still starts only from the chosen image.
 
-Gerar e ajustar exigem o serviço `imagegen` (abaixo); enviar, ampliar, baixar e usar em elemento não.
-Os tamanhos grandes não foram medidos numa RTX 3060: se faltar memória, gere no médio e amplie.
+Generating and adjusting require the `imagegen` service (below); uploading, upscaling, downloading and using in
+an element do not.
+The large sizes were not measured on an RTX 3060: if memory runs out, generate at medium and upscale.
 
 API: `POST /api/create/projects` `{name, kind:"images"}`, `GET /api/create/projects?kind=images`,
 `POST .../projects/<id>/images` `{target:"image", instruction, ratio?, size?, count?, source_id?}`,
 `GET /api/create/images/upscalers`, `POST /api/create/images/<id>/upscale` `{factor, content?, engine?}`,
-`POST /api/create/images/<id>/use` `{element_id}` ou `{name, kind}`.
+`POST /api/create/images/<id>/use` `{element_id}` or `{name, kind}`.
 
-## Vídeo
+## Video
 
-Passos na tela: aprove um quadro em cada cena → (opcional) **Animar cena** e aprove o trecho → **Montar vídeo**.
+Steps on screen: approve a frame in each scene → (optional) **Animate scene** and approve the clip → **Build video**.
 
-- **Aparar**: em cada cena, "Animação: do segundo X até Y" escolhe o pedaço do trecho animado que entra; se sobrar
-  tempo na cena, o último quadro fica parado. Útil para tirar um defeito do começo ou do fim.
-- **Referências**: numa cena com mais de 3 elementos, marque quais (até 3) vão como imagem; os outros entram só
-  pela descrição.
-- Cena sem trecho animado entra como o quadro aprovado, com zoom lento. Dá para montar o vídeo inteiro sem
-  animar nada, e até sem placa de vídeo nessa etapa (só ffmpeg).
-- A **narração** lê as falas de cada cena. A cena dura o que foi definido no roteiro ou o tempo da fala, o
-  que for maior. Uma voz por vídeo (não há voz por personagem nem sincronia labial).
-- **Legendas** (opcionais) são gravadas na imagem com o texto das falas.
-- **Transição**: corte seco ou esmaecer (escurece 0,4 s entre as cenas).
-- **Trilha** (opcional): envie um MP3, M4A, OGG, WAV ou FLAC de até 20 MB. Ela se repete até o fim, toca baixa,
-  abaixa mais durante a fala e some nos últimos 2 s. O app não gera música: use só o que você tem direito de usar.
-- Saída: 1280×720 (16:9), 720×1280 (9:16) ou 960×960 (1:1), 24 fps, H.264 + AAC. O trecho animado é gerado
-  menor (832×480 em 16:9) e ampliado na montagem.
-- Vozes: português `pf_dora`, `pm_alex`, `pm_santa`; inglês `af_heart`, `am_adam`; espanhol `ef_dora`,
+- **Trim**: in each scene, "Animation: from second X to Y" picks the part of the animated clip that goes in; if
+  there is time left in the scene, the last frame stays still. Useful to cut a defect at the start or end.
+- **References**: in a scene with more than 3 elements, check which ones (up to 3) go as images; the others come
+  in only through the description.
+- A scene with no animated clip goes in as the approved frame, with a slow zoom. You can build the whole video
+  without animating anything, and even without a video card at this step (ffmpeg only).
+- **Narration** reads the lines of each scene. The scene lasts what was set in the script or the speech length,
+  whichever is longer. One voice per video (no per-character voice and no lip sync).
+- **Subtitles** (optional) are burned into the picture with the text of the lines.
+- **Transition**: hard cut or fade (darkens for 0.4 s between scenes).
+- **Music** (optional): upload an MP3, M4A, OGG, WAV or FLAC up to 20 MB. It repeats until the end, plays low,
+  goes lower during speech and fades out in the last 2 s. The app does not generate music: use only what you
+  have the right to use.
+- Output: 1280×720 (16:9), 720×1280 (9:16) or 960×960 (1:1), 24 fps, H.264 + AAC. The animated clip is generated
+  smaller (832×480 at 16:9) and upscaled during assembly.
+- Voices: Portuguese `pf_dora`, `pm_alex`, `pm_santa`; English `af_heart`, `am_adam`; Spanish `ef_dora`,
   `em_alex`, `em_santa`.
 
-Animação (Wan 2.2 5B, Apache 2.0), medida numa RTX 3060 12 GB em 832×480 a 24 fps:
+Animation (Wan 2.2 5B, Apache 2.0), measured on an RTX 3060 12 GB at 832×480, 24 fps:
 
-| Trecho | Tempo | Observação |
+| Clip | Time | Note |
 |---|---|---|
-| 2 s | ~2,5 min | |
-| 3 s | ~3,5 min | |
-| 5 s (máximo) | ~6,5 min | primeira geração, contando a carga do modelo |
+| 2 s | ~2.5 min | |
+| 3 s | ~3.5 min | |
+| 5 s (maximum) | ~6.5 min | first generation, including model loading |
 
-Durante a geração a placa fica praticamente cheia (11,8 GB de VRAM) e a máquina de 12 GB de RAM usou 10 GB mais
-3 GB de swap. O movimento nem sempre segue o pedido (pedimos o cachorro olhando para o dono e quem se mexeu
-foi o homem): gere de novo se precisar. Na prova, homem, cachorro e carro se mantiveram como no quadro. Um detalhe que não existia
-apareceu num canto em um dos trechos: assista antes de aprovar.
+During generation the card is practically full (11.8 GB of VRAM) and the machine with 12 GB of RAM used 10 GB plus
+3 GB of swap. The movement does not always follow the request (we asked for the dog to look at its owner and it was
+the man who moved): generate again if needed. In the trial, the man, the dog and the car stayed as in the frame. A
+detail that did not exist showed up in a corner of one of the clips: watch it before approving.
 
-Ligar a narração (roda na CPU; imagem de cerca de 1 GB):
+Enable narration (runs on CPU; image of about 1 GB):
 
 ```bash
 ./scripts/install.sh --tts
 ```
 
-Ou à mão: acrescente `tts` a `COMPOSE_PROFILES` no `.env` e rode `docker compose up -d --build`. Sem o
-serviço, ainda dá para montar o vídeo desmarcando a narração.
+Or by hand: add `tts` to `COMPOSE_PROFILES` in `.env` and run `docker compose up -d --build`. Without the
+service you can still build the video by unchecking narration.
 
-Licenças: o modelo de voz (Kokoro-82M) é Apache 2.0 e o `kokoro-onnx` é MIT. A pronúncia usa o `espeak-ng`
-(GPL-3), instalado dentro da imagem do `tts`: vale para quem redistribuir essa imagem, não para os áudios
-gerados.
+Licenses: the voice model (Kokoro-82M) is Apache 2.0 and `kokoro-onnx` is MIT. Pronunciation uses `espeak-ng`
+(GPL-3), installed inside the `tts` image: it matters to whoever redistributes that image, not to the generated
+audio.
 
 ## Ebook
 
-- **Audiolivro**: precisa do serviço `tts` (`./scripts/install.sh --tts`) e o admin libera o formato `audiobook`
-  junto dos outros. Uma voz para o livro todo; fala o título, o autor e o título de cada capítulo. A capa aprovada
-  vai dentro do arquivo. Roda na fila, na CPU: enquanto narra um livro longo, vídeos e imagens esperam.
+- **Audiobook**: needs the `tts` service (`./scripts/install.sh --tts`) and the admin must enable the `audiobook`
+  format along with the others. One voice for the whole book; it speaks the title, the author and each chapter
+  title. The approved cover goes inside the file. It runs in the queue, on CPU: while it narrates a long book,
+  videos and images wait.
   API: `POST .../book/audiobook` `{format?: "m4b"|"mp3", voice?}`.
-- O admin libera, em **Admin > Configurações Globais**, se editores geram ebooks e quais formatos existem.
-- Entram no arquivo os capítulos que têm texto e só as ilustrações **aprovadas**. A última página avisa que
-  o conteúdo foi criado com IA e quais modelos de imagem foram usados.
-- A escrita usa o modelo de chat escolhido. Testado com `qwen2.5:7b`: serve como rascunho, mas revise
-  (erros de concordância e detalhes inventados aparecem).
-- As fontes do PDF cobrem português, inglês e espanhol; outros alfabetos não saem no PDF (use EPUB/HTML).
+- In **Admin > Global settings**, the admin decides whether editors can create ebooks and which formats exist.
+- The file includes the chapters that have text and only the **approved** illustrations. The last page states that
+  the content was created with AI and which image models were used.
+- Writing uses the chosen chat model. Tested with `qwen2.5:7b`: good as a draft, but review it
+  (agreement errors and made-up details show up).
+- The PDF fonts cover Portuguese, English and Spanish; other alphabets do not come out in the PDF (use EPUB/HTML).
 - API: `POST /api/create/projects/<id>/book/outline` `{count?, instruction?, model_id?, replace?}`,
   `.../book/chapters/<cid>/write` `{words?, instruction?, model_id?}`,
-  `GET .../book/export/{pdf,epub,html}`; liberação em `GET/PATCH /api/create/ebook`.
+  `GET .../book/export/{pdf,epub,html}`; enabling at `GET/PATCH /api/create/ebook`.
 
-## Geração de imagens
+## Image generation
 
-Precisa de NVIDIA com 12 GB (medido numa RTX 3060), 12 GB de RAM ou mais e cerca de 65 GB de disco
-(imagem do serviço ~14 GB, modelos ~35 GB para imagem e ~18 GB para animação). Ligar:
+Needs an NVIDIA card with 12 GB (measured on an RTX 3060), 12 GB of RAM or more and about 65 GB of disk
+(service image ~14 GB, models ~35 GB for images and ~18 GB for animation). Enable:
 
 ```bash
 ./scripts/install.sh --preset nvidia-12gb --imagegen
 ```
 
-Ou à mão: acrescente `imagegen` a `COMPOSE_PROFILES` no `.env` e rode:
+Or by hand: add `imagegen` to `COMPOSE_PROFILES` in `.env` and run:
 
 ```bash
 docker compose up -d --build
 docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b
 ```
 
-Cada modelo é opcional depois do primeiro: só `flux2_klein_4b` (~12 GB) já cria e edita imagens; `wan22_5b`
-só é preciso para animar cenas. O serviço é o ComfyUI, usado apenas
-como motor: não publica porta e o app monta os fluxos.
+Every model is optional after the first one: `flux2_klein_4b` (~12 GB) alone already creates and edits images;
+`wan22_5b` is only needed to animate scenes. The service is ComfyUI, used only as an engine: it publishes no port
+and the app builds the workflows.
 
-| Modelo | Licença | Tempo por imagem (1024 px, RTX 3060) | Observação |
+| Model | License | Time per image (1024 px, RTX 3060) | Note |
 |---|---|---|---|
-| FLUX.2 Klein 4B (padrão) | Apache 2.0 | 9–38 s | cria e edita |
-| Qwen-Image-Edit 2511 (GGUF Q4) | Apache 2.0 | 80–130 s | só edita; usa muita RAM (com 12 GB, encheu o swap) |
+| FLUX.2 Klein 4B (default) | Apache 2.0 | 9–38 s | creates and edits |
+| Qwen-Image-Edit 2511 (GGUF Q4) | Apache 2.0 | 80–130 s | edits only; uses a lot of RAM (with 12 GB, it filled the swap) |
 
-Como funciona:
+How it works:
 
-- O pedido é traduzido para inglês pelo `OLLAMA_TRANSLATE_MODEL` antes de gerar (em português, "Fusca"
-  virava outro carro). Se o Ollama não responder, vai o texto original.
-- Uma imagem por vez, no mesmo worker dos vídeos: enquanto um vídeo é processado, as imagens esperam.
-- Os arquivos ficam no volume do banco (`/data/create/<item>/`); apagar o item apaga as imagens.
+- The request is translated into English by `OLLAMA_TRANSLATE_MODEL` before generating (in Portuguese, "Fusca"
+  turned into a different car). If Ollama does not answer, the original text is sent.
+- One image at a time, in the same worker as the videos: while a video is being processed, images wait.
+- Files are kept in the database volume (`/data/create/<item>/`); deleting the item deletes the images.
 
-Limites observados na prova: ajustes podem mudar também algo que não foi pedido (cor da barba); numa cena
-com vários elementos um detalhe pode se perder (estampa da roupa); com três pessoas/objetos já
-referenciados, o ambiente entra só pela descrição.
+Limits seen in the trial: adjustments may also change something that was not requested (beard color); in a scene
+with several elements a detail may get lost (the print on clothing); with three people/objects already
+referenced, the environment comes in only through the description.
 
-## Instalação
+## Installation
 
-O roteiro não precisa de nada novo (as imagens, sim: ver abaixo). Atualize e reconstrua:
+The script feature needs nothing new (images do: see above). Update and rebuild:
 
 ```bash
 git pull && docker compose up -d --build web indexer
 ```
 
-O roteiro usa os mesmos modelos de chat do assistente (**Admin > Modelos de IA**). Sem modelo
-cadastrado dá para criar elementos, projetos e cenas à mão.
+The script uses the same chat models as the assistant (**Admin > AI models**). With no model registered you can
+still create elements, projects and scenes by hand.
 
-## Quem pode usar
+## Who can use it
 
-Só administradores, até um deles ligar **Permitir que editores criem vídeos e ebooks** em **Admin > Configurações Globais**.
-Cada pessoa vê apenas o que criou ou o que foi compartilhado com ela (**pode usar**: ver e duplicar;
-**pode editar**: também alterar). Quem recebe um projeto vê os elementos anexados a ele.
+Only administrators, until one of them turns on **Allow editors to create videos and ebooks** in
+**Admin > Global settings**.
+Each person sees only what they created or what was shared with them (**can use**: view and duplicate;
+**can edit**: also change). Whoever receives a project sees the elements attached to it.
 
-## Versões
+## Versions
 
-Toda gravação que muda algo gera uma versão, inclusive o roteiro da IA. Restaurar cria uma versão nova.
+Every save that changes something creates a version, including the AI script. Restoring creates a new version.
 
 ## API
 
-`GET /api/create/video/options`, `POST /api/create/projects/<id>/video` `{voice?, narration?, subtitles?, transition?, music?}`, a trilha em
-`GET/POST/DELETE /api/create/projects/<id>/music` e, para
-animar uma cena, `POST /api/create/projects/<id>/images` com `{target: "clip", scene_id, instruction?}`.
-O resultado aparece em `GET .../images`; baixe com `/api/create/images/<id>/file?download=1`.
+`GET /api/create/video/options`, `POST /api/create/projects/<id>/video` `{voice?, narration?, subtitles?, transition?, music?}`, the music at
+`GET/POST/DELETE /api/create/projects/<id>/music` and, to
+animate a scene, `POST /api/create/projects/<id>/images` with `{target: "clip", scene_id, instruction?}`.
+The result appears in `GET .../images`; download it with `/api/create/images/<id>/file?download=1`.
 
 
-`/api/create/elements` e `/api/create/projects` (CRUD, `duplicate`, `versions`, `restore/<v>`, `shares`),
-`POST /api/create/projects/<id>/script` `{count?, instruction?, model_id?, replace_approved?}` e
+`/api/create/elements` and `/api/create/projects` (CRUD, `duplicate`, `versions`, `restore/<v>`, `shares`),
+`POST /api/create/projects/<id>/script` `{count?, instruction?, model_id?, replace_approved?}` and
 `POST /api/create/projects/<id>/scenes/<sid>/rewrite` `{instruction?, model_id?}`.
 
-## Usar vídeos do acervo
+## Using videos from the archive
 
-Não precisa de placa nem de serviço extra: usa o ffmpeg do `web` e do `indexer`.
+No card or extra service needed: it uses the ffmpeg of `web` and `indexer`.
 
-- **Quadro do acervo** (elemento, cena ou capítulo): busque pelo nome do vídeo ou pelo que aparece na
-  cena, pare o player no momento e use o quadro. Ele entra como uma imagem a aprovar, igual a uma foto
-  enviada (até Full HD).
-- **Trecho do acervo** (cena): marque início e fim (0,5 a 60 s). O corte entra na fila; depois de
-  aprovado, entra inteiro na montagem, com o som original (mais baixo quando há narração). As bordas são
-  recortadas ao formato do projeto.
-- **Origem**: cada quadro e trecho guarda o vídeo e o instante, mostrados no cartão com link. O que for
-  gerado a partir deles e o vídeo montado levam a mesma referência. Se o vídeo for apagado, o nome fica.
-  O original nunca é alterado.
+- **Archive frame** (element, scene or chapter): search by the video name or by what appears in the
+  scene, pause the player at the moment and use the frame. It comes in as an image to approve, like an uploaded
+  photo (up to Full HD).
+- **Archive excerpt** (scene): mark start and end (0.5 to 60 s). The cut goes into the queue; once
+  approved, it goes whole into the video, with the original sound (lower when there is narration). The edges are
+  cropped to the project's aspect ratio.
+- **Source**: each frame and excerpt stores the video and the instant, shown on the card with a link. What is
+  generated from them and the assembled video carry the same reference. If the video is deleted, the name stays.
+  The original is never changed.
 
-## Fila, tempos e tokens
+## Queue, times and tokens
 
-As gerações aparecem no painel **Jobs** e em Admin > Fila de processamento, junto com os jobs do acervo.
-Jobs, etapas, gerações e downloads mostram início, término, tempo total e tokens. Só há tokens onde um
-modelo de texto é chamado (tradução, descrição de cenas, tradução do pedido de imagem); transcrição,
-ffmpeg e geração de imagem não usam tokens (`—`). Roteiro, livro e edição por IA ficam em Admin >
-Medições de IA. O que rodou antes desta versão não tem tokens registrados.
+Generations appear in the **Jobs** panel and in Admin > Processing queue, together with the archive jobs.
+Jobs, steps, generations and downloads show start, end, total time and tokens. There are tokens only where a
+text model is called (translation, scene descriptions, translation of the image request); transcription,
+ffmpeg and image generation use no tokens (`—`). Script, book and AI editing are under Admin >
+AI metrics. What ran before this version has no tokens recorded.
 
 
-## Continuar uma cena
+## Continuing a scene
 
-Em uma animação pronta, **Continuar desta cena** cria a cena seguinte com o último quadro dela já aprovado como ponto de partida (`POST /api/create/images/<id>/continue`). A animação fica aprovada, câmera e elementos são copiados e a duração da cena anterior é reduzida à da animação, para o vídeo não congelar na emenda. Escreva o que acontece, toque em **Animar cena**, repita e, no passo Vídeo, **monte** tudo. Cada emenda parte de um quadro já gerado, então em sequências longas a aparência pode se desviar; quando isso acontecer, gere um quadro novo para a cena.
+On a finished animation, **Continue from this scene** creates the next scene with its last frame already approved as the starting point (`POST /api/create/images/<id>/continue`). The animation stays approved, camera and elements are copied, and the previous scene's duration is reduced to the animation's, so the video does not freeze at the joint. Write what happens, tap **Animate scene**, repeat and, in the Video step, **build** everything. Each joint starts from an already generated frame, so in long sequences the look may drift; when that happens, generate a new frame for the scene.

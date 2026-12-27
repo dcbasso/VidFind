@@ -1,21 +1,21 @@
-# Frontend — Documento de Design (SDD)
+# Frontend — Design Document (SDD)
 
-> Leia junto com `CLAUDE.md`. Este arquivo descreve a arquitetura do frontend e serve como fonte de verdade para futuras modificações de UI.
+> Read together with `CLAUDE.md`. This file describes the frontend architecture and is the source of truth for future UI changes.
 
 ---
 
-## 1. Páginas
+## 1. Pages
 
-| Rota | Template | Função |
+| Route | Template | Purpose |
 |------|----------|--------|
-| `/` | `index.html` | Busca, cenas, listagem de vídeos (abas) |
-| `/video?path=&t=` | `video.html` | Detalhe de vídeo: player + legenda + cenas |
+| `/` | `index.html` | Search, scenes, video listing (tabs) |
+| `/video?path=&t=` | `video.html` | Video detail: player + subtitles + scenes |
 
 ---
 
-## 2. Configuração injetável (`web/config.json`)
+## 2. Injectable configuration (`web/config.json`)
 
-Permite que quem usa o projeto personalize a identidade visual **sem alterar código**.
+Lets whoever uses the project customize the visual identity **without changing code**.
 
 ```json
 {
@@ -27,329 +27,330 @@ Permite que quem usa o projeto personalize a identidade visual **sem alterar có
 }
 ```
 
-| Campo | Tipo | Descrição |
+| Field | Type | Description |
 |-------|------|-----------|
-| `logo_url` | string ou null | URL/path da logo. Vazio (padrão) mostra o logo em texto. |
-| `title` | string ou null | Nome exibido no menu lateral (no lugar do logo em texto) e na aba do navegador. |
-| `theme` | `"auto"` \| `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` \| `"estudio"` \| `"contraste"` \| `"sepia"` \| `"papel"` | Tema padrão (pode ser sobrescrito pelo usuário nas Configurações rápidas). |
-| `lang` | `"pt"` \| `"en"` \| `"es"` | Idioma padrão da **interface** (pode ser sobrescrito pelo usuário nas Configurações rápidas). |
-| `resolutions` | string[] | Tokens de resolução para o menu de download, em ordem de exibição. Ver §4.3. |
+| `logo_url` | string or null | Logo URL/path. Empty (default) shows the text logo. |
+| `title` | string or null | Name shown in the side menu (instead of the text logo) and in the browser tab. |
+| `theme` | `"auto"` \| `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` \| `"estudio"` \| `"contraste"` \| `"sepia"` \| `"papel"` | Default theme (the user can override it in Quick settings). |
+| `lang` | `"pt"` \| `"en"` \| `"es"` | Default **interface** language (the user can override it in Quick settings). |
+| `resolutions` | string[] | Resolution tokens for the download menu, in display order. See §4.3. |
 
-O frontend carrega via `GET /api/config`. Falhas silenciosas — o sistema funciona sem o arquivo.
+The frontend loads it through `GET /api/config`. Failures are silent: the system works without the file.
 
-### Regra de prioridade de tema
-1. `localStorage.getItem("vf-theme")` (escolha do usuário)
+### Theme priority rule
+1. `localStorage.getItem("vf-theme")` (user's choice)
 2. `config.json > theme`
 3. Fallback: `"grafite"`
 
-Nomes antigos salvos no navegador ou no `config.json` viram o mais próximo: `nocturne` e `onedark` → `grafite`, `ocean` → `lago`, `palenight` → `ameixa`.
+Old names saved in the browser or in `config.json` map to the closest one: `nocturne` and `onedark` → `grafite`, `ocean` → `lago`, `palenight` → `ameixa`.
 
 ---
 
-## 3. Sistema de temas
+## 3. Theme system
 
-Temas são controlados pelo atributo `data-theme` na tag `<html>`. Nunca hardcode cores — use sempre variáveis CSS.
+Themes are controlled by the `data-theme` attribute on the `<html>` tag. Never hardcode colors; always use CSS variables.
 
-Cada tema define **apenas 5 roles**; todas as rampas de cor (100–900), o divider e as
-sombras **derivam por fórmula** (`color-mix`) desses 5 valores. Assim um tema novo só
-precisa dessas 5 linhas.
+Each theme defines **only 5 roles**; all color ramps (100–900), the divider and the
+shadows **are derived by formula** (`color-mix`) from those 5 values. So a new theme
+only needs those 5 lines.
 
-Os tokens ficam **só em `web/static/theme.css`** (nenhuma página redefine cores). Temas: `grafite` (padrão),
-`lago`, `ameixa`, `claro`, `estudio` (cinza sem matiz, para avaliar cor), `contraste` (alto contraste, linhas e
-textos secundários reforçados), `sepia` e `papel`. Nos claros (`claro`, `papel`) a rampa do destaque é invertida.
-`auto` é só uma escolha: `data-theme` recebe `claro` ou `grafite` conforme o sistema. O id não muda se o nome na tela mudar.
-Nomes na tela: Core, Data Hub, Linhagem, Staging, Baseline, Validação, Legado e Dicionário (ids na mesma ordem).
+The tokens live **only in `web/static/theme.css`** (no page redefines colors). Themes: `grafite` (default),
+`lago`, `ameixa`, `claro`, `estudio` (hueless gray, for judging color), `contraste` (high contrast, stronger lines and
+secondary text), `sepia` and `papel`. In the light ones (`claro`, `papel`) the accent ramp is inverted.
+`auto` is only a choice: `data-theme` receives `claro` or `grafite` according to the system. The id does not change if
+the on-screen name changes.
+On-screen names (English): Core, Data Hub, Lineage, Staging, Baseline, Validation, Legacy and Dictionary (same order as the ids).
 
-### Roles (definidos por tema) + rampas derivadas
+### Roles (defined per theme) + derived ramps
 
-| Variável | Uso |
+| Variable | Use |
 |----------|-----|
-| `--color-bg` | Fundo da página |
-| `--color-surface` | Fundo de cards/painéis |
-| `--color-text` | Texto principal |
-| `--color-accent` / `--color-accent-2` | Destaque (linhas, texto ativo, botão primário, `<mark>`) |
-| `--color-accent-100..900` | Rampa do accent (derivada) |
-| `--color-neutral-100..900` | Rampa neutra derivada de text↔bg (labels, bordas, muted) |
-| `--color-divider` | Divisórias (`text 16%` transparente) |
-| `--shadow-sm/md/lg` | Sombras (contorno + drop shadow) |
+| `--color-bg` | Page background |
+| `--color-surface` | Card/panel background |
+| `--color-text` | Main text |
+| `--color-accent` / `--color-accent-2` | Highlight (lines, active text, primary button, `<mark>`) |
+| `--color-accent-100..900` | Accent ramp (derived) |
+| `--color-neutral-100..900` | Neutral ramp derived from text↔bg (labels, borders, muted) |
+| `--color-divider` | Dividers (`text 16%` transparent) |
+| `--shadow-sm/md/lg` | Shadows (outline + drop shadow) |
 
-`<mark>` de busca usa `--color-accent-800` (fundo) + `--color-accent-100` (texto).
+The search `<mark>` uses `--color-accent-800` (background) + `--color-accent-100` (text).
 
-Tema, idioma e o balão do assistente ficam nas **Configurações rápidas** (engrenagem na barra superior; no login, só
-o idioma), em `static/shell.js`, que expõe `VFTheme.set(id, lembrar)`; o tema vai em
-`data-theme` e persiste em `localStorage["vf-theme"]`.
-Tema e idioma também ficam na conta (`PATCH /api/me/prefs` `{theme, lang}`): a conta vale mais que o navegador, e
-quem só tinha a escolha local a leva para a conta no primeiro acesso.
+Theme, language and the assistant bubble live in **Quick settings** (gear in the top bar; on the login screen, only
+the language), in `static/shell.js`, which exposes `VFTheme.set(id, remember)`; the theme goes into
+`data-theme` and persists in `localStorage["vf-theme"]`.
+Theme and language are also stored in the account (`PATCH /api/me/prefs` `{theme, lang}`): the account wins over the
+browser, and whoever only had the local choice carries it to the account on first access.
 
-> **`video.html`** usa uma camada de *aliases* (`--bg`, `--surface`, `--border`,
-> `--accent`, etc. → tokens `--color-*`) para reaproveitar seu CSS existente. Em
-> código novo, prefira os tokens `--color-*` diretamente.
+> **`video.html`** uses an *alias* layer (`--bg`, `--surface`, `--border`,
+> `--accent`, etc. → `--color-*` tokens) to reuse its existing CSS. In
+> new code, prefer the `--color-*` tokens directly.
 
 ---
 
-## 4. Tipografia
+## 4. Typography
 
-Fonte única: **Schibsted Grotesk** (Google Fonts), exposta como `--font-heading` e `--font-body`.
+Single font: **Schibsted Grotesk** (Google Fonts), exposed as `--font-heading` and `--font-body`.
 
-| Peso | Uso |
+| Weight | Use |
 |------|-----|
-| `500` (às vezes 600) | Títulos, labels, botões, contadores, timestamps |
-| `400` | Texto corrido, cards, UI geral |
+| `500` (sometimes 600) | Titles, labels, buttons, counters, timestamps |
+| `400` | Body text, cards, general UI |
 
-- **Tamanho base**: `15px` (body)
+- **Base size**: `15px` (body)
 - **Labels**: `11px` uppercase + `letter-spacing: .06em`
-- **Texto de resultado**: `14px`
+- **Result text**: `14px`
 
-## 4.1 Ícones
+## 4.1 Icons
 
-Ícones são **SVG inline self-hosted** (sem CDN — o app roda offline/LAN). No
-`index.html` há um mapa `ICONS` (markup de cada ícone) e um helper `icon(name, cls)`
-que devolve o `<svg viewBox="0 0 24 24">`. Para adicionar um ícone, inclua a entrada
-em `ICONS` e use `icon("nome")`. `video.html` usa glyphs unicode simples.
+Icons are **self-hosted inline SVG** (no CDN: the app runs offline/LAN). In
+`index.html` there is an `ICONS` map (markup of each icon) and an `icon(name, cls)` helper
+that returns the `<svg viewBox="0 0 24 24">`. To add an icon, include the entry
+in `ICONS` and use `icon("name")`. `video.html` uses simple unicode glyphs.
 
-## 4.2 Internacionalização (i18n) — só a interface
+## 4.2 Internationalization (i18n) — interface only
 
-A i18n cobre **apenas os textos da interface**, não o conteúdo indexado (falas/cenas
-seguem no idioma do acervo). Módulo compartilhado: [`web/static/i18n.js`](web/static/i18n.js),
-carregado por `index.html` e `video.html` via `<script src="/static/i18n.js">`. Sem
-build, sem dependência.
+i18n covers **only the interface texts**, not the indexed content (speech/scenes
+stay in the archive's language). Shared module: [`web/static/i18n.js`](web/static/i18n.js),
+loaded by `index.html` and `video.html` via `<script src="/static/i18n.js">`. No
+build, no dependency.
 
 API (`window.VFI18N` + global `t`):
 
-| Chamada | Uso |
+| Call | Use |
 |---------|-----|
-| `VFI18N.init(configLang?)` | Uma vez, cedo. Define o idioma: `localStorage["vf-lang"]` → `config.lang` → `"pt"` |
-| `t("chave", { var })` | Traduz, com interpolação `{var}` |
-| `VFI18N.applyStatic(root?)` | Preenche `[data-i18n]` (textContent), `[data-i18n-ph]` (placeholder), `[data-i18n-title]` (title) |
-| `VFI18N.setLang("en")` | Troca idioma: persiste, seta `<html lang>`, aplica estáticos e dispara `onChange` |
-| `VFI18N.onChange(fn)` | Callback de re-render ao trocar idioma |
-| `VFI18N.langs` / `VFI18N.lang` | Idiomas disponíveis `[{id,label}]` / idioma atual |
+| `VFI18N.init(configLang?)` | Once, early. Sets the language: `localStorage["vf-lang"]` → `config.lang` → `"pt"` |
+| `t("key", { var })` | Translates, with `{var}` interpolation |
+| `VFI18N.applyStatic(root?)` | Fills `[data-i18n]` (textContent), `[data-i18n-ph]` (placeholder), `[data-i18n-title]` (title) |
+| `VFI18N.setLang("en")` | Changes language: persists, sets `<html lang>`, applies static texts and fires `onChange` |
+| `VFI18N.onChange(fn)` | Re-render callback on language change |
+| `VFI18N.langs` / `VFI18N.lang` | Available languages `[{id,label}]` / current language |
 
-**Dois tipos de string:**
-- **Estáticas no HTML** → marcadas com `data-i18n="chave"` (ou `-ph`/`-title`); traduzidas por `applyStatic()`.
-- **Geradas por JS** (render de resultados, cards, diálogos) → usam `t("chave")` direto; a
-  troca de idioma re-renderiza (via `refreshI18n()` em index.html / `onChange` em video.html).
+**Two kinds of strings:**
+- **Static in HTML** → marked with `data-i18n="key"` (or `-ph`/`-title`); translated by `applyStatic()`.
+- **Generated by JS** (result rendering, cards, dialogs) → use `t("key")` directly; a
+  language change re-renders them (via `refreshI18n()` in index.html / `onChange` in video.html).
 
-**Nunca** ponha `data-i18n` em elemento cujo texto é dado dinâmico (ex.: `#detail-name`
-recebe o nome do vídeo) — o `applyStatic()` sobrescreveria o dado.
+**Never** put `data-i18n` on an element whose text is dynamic data (for example, `#detail-name`
+receives the video name): `applyStatic()` would overwrite the data.
 
-Seletor de idioma: `<select id="ui-lang">` na barra superior (criado pelo `shell.js`) e no login. Formatação de
-número/data segue o idioma (`pt-BR`/`en-US`). `data-i18n-aria` preenche o `aria-label`.
+Language selector: `<select id="ui-lang">` in the top bar (created by `shell.js`) and on the login screen. Number/date
+formatting follows the language (`pt-BR`/`en-US`). `data-i18n-aria` fills `aria-label`.
 
-### Regra de prioridade de idioma
-1. `localStorage.getItem("vf-lang")` (escolha do usuário)
+### Language priority rule
+1. `localStorage.getItem("vf-lang")` (user's choice)
 2. `config.json > lang`
 3. Fallback: `"pt"`
 
 ---
 
-## 4.3 Download por resolução
+## 4.3 Download by resolution
 
-O botão **VÍDEO** (resultados de busca e cards de vídeo) baixa o arquivo. Quando o
-acervo tem o mesmo vídeo em várias resoluções, o botão vira um **menu** para o
-usuário escolher qual baixar (label + tamanho do arquivo).
+The **VIDEO** button (search results and video cards) downloads the file. When the
+archive has the same video in several resolutions, the button becomes a **menu** so the
+user can choose which one to download (label + file size).
 
-**Convenção de acervo (pasta + sufixo espelhados):** a resolução aparece **tanto**
-no primeiro segmento de pasta sob `VIDEOS_PATH` **quanto** como sufixo `_<token>` no
-nome do arquivo. Só o `1080p` é indexado; as demais são derivadas dele:
+**Archive convention (mirrored folder + suffix):** the resolution appears **both**
+in the first folder segment under `VIDEOS_PATH` **and** as a `_<token>` suffix in the
+file name. Only `1080p` is indexed; the others are derived from it:
 
 ```
-1080p/STUDIO HEXATA/SINDUSCON/C0214_169_1080p.mp4   ← indexado
-   4k/STUDIO HEXATA/SINDUSCON/C0214_169_4k.mp4      ← derivado (troca pasta + sufixo)
+1080p/STUDIO HEXATA/SINDUSCON/C0214_169_1080p.mp4   ← indexed
+   4k/STUDIO HEXATA/SINDUSCON/C0214_169_4k.mp4      ← derived (swap folder + suffix)
  720p/STUDIO HEXATA/SINDUSCON/C0214_169_720p.mp4
 ```
 
-**Fluxo:**
-1. O front (só conhece o path do `1080p`) chama `GET /api/resolutions?video_path=`.
-2. O backend deriva os candidatos para cada token de `config.json > resolutions`,
-   **checa `os.path.exists`** e retorna só os que existem em disco
-   (`{ token, label, path, size }`), na ordem do config.
-3. **0 ou 1 variante** → baixa direto o original (botão simples, sem menu).
-   **2+** → abre o menu `.dl-menu` (label do backend + `fmtBytes(size)`); cada item
-   dispara `GET /api/video?path=<variante>&download=1`. Fecha por clique-fora ou `Esc`.
+**Flow:**
+1. The front end (which only knows the `1080p` path) calls `GET /api/resolutions?video_path=`.
+2. The back end derives the candidates for each token in `config.json > resolutions`,
+   **checks `os.path.exists`** and returns only those present on disk
+   (`{ token, label, path, size }`), in config order.
+3. **0 or 1 variant** → downloads the original directly (plain button, no menu).
+   **2+** → opens the `.dl-menu` menu (back end label + `fmtBytes(size)`); each item
+   triggers `GET /api/video?path=<variant>&download=1`. Closes on outside click or `Esc`.
 
-Config-driven e existence-checked: enquanto o acervo tiver só uma resolução, o botão
-não muda; ao adicionar os arquivos espelhados (4K/720p), o menu surge sozinho — sem
-tocar no código. Tokens não-reconhecidos no 1º segmento de pasta ou paths fora de
-`VIDEOS_PATH` retornam lista vazia (fallback seguro para download único).
-
----
-
-## 5. Estrutura e componentes (`index.html`)
-
-### Base comum (`static/shell.js` + `theme.css`)
-
-Toda tela inclui `<script src="/static/shell.js" data-page="…">` como primeiro elemento do `<body>`. Ele cria o
-menu lateral (`#vf-side`, com `#nav-list`) e a barra superior (`#vf-top`: engrenagem das Configurações rápidas, usuário,
-Sair). Página nova não desenha cabeçalho próprio; o que for só dela vai em `#vf-page-tools`. `data-page="login"` e
-`?embed=1` aplicam apenas o tema.
-
-- Itens que são abas do `index.html` têm `.nav-item[data-tab]` e apontam para `/?tab=<id>`; o `index` intercepta o
-  clique e troca de aba sem recarregar. Os demais são `.vf-link`.
-- Até `820px` o menu vira gaveta (botão **Menu**, fecha com Esc ou clique fora).
-- Acessibilidade: um `h1` e uma região principal por tela, foco visível, `aria-current` no item ativo, rótulo em
-  todo campo, "reduzir movimento" respeitado.
-
-Layout do `index.html`: barra superior do shell, `.stats-btn` em `#vf-page-tools`, conteúdo e rodapé.
-
-### `.filter-bar` — Barra de filtros (topo do `main`)
-Não aparece na aba Vídeos (o Acervo tem filtros próprios). Campo de busca (`.field.grow`) + `<select>` de coleção
-(`.field.folder`, `#folder-select`, reconstruído por aba em `buildFolderSelect()`).
-
-### Estado vazio (`.empty`) — Legendas/Cenas sem query
-4 `.stat-card` (legendas, cenas, vídeos, pastas) + `.chips` de **buscas recentes**
-(`localStorage["vf-recent"]`, dedupe, até 8; clique preenche a busca) + hint.
-
-### `.card.rcard` — Resultado de busca
-Linha: coluna de timestamp + tag (LEGENDA/CENA) | corpo (path/câmera + texto com
-`<mark>` + ações). Botões variam: Legenda → VER VÍDEO/SRT/TXT/VÍDEO/COPIAR;
-Cena → VER VÍDEO/VÍDEO/COPIAR (sem SRT/TXT).
-
-### Acervo (aba Vídeos): `static/library.js` + `library.css`
-`<section id="library">`, separado de `#content` para os campos não perderem o foco. O `index` chama
-`VFLibrary.init(el, {icon, escHtml, fmtBytes, play, download})` **antes** do primeiro `setTab` (a URL traz os
-filtros) e depois `show()`, `hide()`, `relabel()` (troca de idioma) e `focusSearch()` (tecla `/`).
-
-- Filtros, ordenação e páginas vêm de `/api/library`; as opções mostram a contagem (`facets`). O estado fica na URL.
-- Visões **Grade** (`.lib-card`, prévia sem som ao passar o mouse, desligada com "reduzir movimento" ou sem mouse)
-  e **Tabela técnica** (`.lib-table`, rola sozinha em tela estreita); a escolha fica em `localStorage["vf-lib-view"]`.
-- Marcar vídeos abre a barra de mudança de coleção; a seleção vale entre páginas.
-
-### `.btn` — Botão/link de ação
-Variantes: `.btn-primary` (accent), `.btn-secondary` (borda neutra),
-`.btn-ghost` (sem borda), `.btn-icon`, `.copied` (feedback de clipboard).
-
-### Diálogos e modal
-`.dialog-backdrop` + `.dialog` para **Sobre** (`#about-dialog`, estático) e
-**Dados do sistema** (`#system-dialog`, populado por `/api/system` com fallback).
-`.dialog-backdrop.vm` (`#video-modal`) é o **modal de player**: abre pelo botão
-VER VÍDEO, faz `currentTime = start` no `loadedmetadata`, mostra "saltou para
-HH:MM:SS" e link "abrir página completa" → `/video`. Fecha por X, clique fora e `Esc`.
-
-### Atalhos de teclado
-`/` foca a busca; `1`–`6` trocam de tela (seção 5.1); `Esc` fecha modal/diálogo/popover.
-Ignorados quando o foco está num campo (exceto `Esc`).
+Config-driven and existence-checked: while the archive has a single resolution, the button
+does not change; when the mirrored files are added (4K/720p), the menu appears by itself,
+without touching the code. Unrecognized tokens in the first folder segment or paths outside
+`VIDEOS_PATH` return an empty list (safe fallback to a single download).
 
 ---
 
-## 5.1 Início e busca (`/`)
+## 5. Structure and components (`index.html`)
 
-- `?tab=inicio` (padrão): `static/home.js` + `home.css`, dados de `GET /api/home`; o botão "Dados do sistema" fica aqui
-- Busca: campo único na barra do topo (`#vf-q`, criado por `shell.js`). Na Busca procura ao digitar; nas outras telas, Enter abre a Busca. `/` foca o campo (no Acervo, o filtro por nome)
-- A URL guarda `q` e `type` (voltar do vídeo restaura os resultados)
-- Resultados agrupados por vídeo, na ordem do melhor trecho; 3 trechos visíveis e "Mostrar mais"
-- Atalhos 1–6: Início, Busca, Vídeos, Assistente, Criar, Adicionar
-- Abaixo da Busca, "Encontrado nos campos" (`#field-hits`, `GET /api/fields/search`)
+### Common base (`static/shell.js` + `theme.css`)
 
-## 5.2 Adicionar (`/upload`) e Admin
+Every screen includes `<script src="/static/shell.js" data-page="…">` as the first element of `<body>`. It creates the
+side menu (`#vf-side`, with `#nav-list`) and the top bar (`#vf-top`: Quick settings gear, user,
+Sign out). A new page does not draw its own header; anything specific to it goes in `#vf-page-tools`.
+`data-page="login"` and `?embed=1` apply only the theme.
 
-- `/upload?src=file|link|folder`: enviar arquivo (no próprio template), de um link (`static/add_link.js`) e pasta de rede (`static/add_folder.js`); estilo em `add.css`. `/?tab=downloader` e `/admin#inbox` redirecionam
-- **Fila** é tela própria (`/queue`, mesmo template do Admin; `/admin#queue` redireciona). Menu: "Admin" só para administradores; "Fila" e "Área criativa" conforme `access` de `/api/auth/me` (editor sem Área criativa vê "Receitas" no menu principal)
-- Admin em três grupos (`.adm-nav`): Acervo (Coleções, Tags, Campos); IA (Modelos, Medições, Skills); Sistema (Usuários, API Keys, Configurações)
-- Campos personalizados: `static/fields.js` + `fields.css` (`VFFields.video`, `.manager`, `.showHits`). Sugestão da IA nunca é gravada sem a pessoa salvar
+- Items that are `index.html` tabs have `.nav-item[data-tab]` and point to `/?tab=<id>`; `index` intercepts the
+  click and switches tabs without reloading. The others are `.vf-link`.
+- Up to `820px` the menu becomes a drawer (**Menu** button, closes with Esc or outside click).
+- Accessibility: one `h1` and one main region per screen, visible focus, `aria-current` on the active item, a label on
+  every field, "reduce motion" respected.
+
+`index.html` layout: shell top bar, `.stats-btn` in `#vf-page-tools`, content and footer.
+
+### `.filter-bar` — Filter bar (top of `main`)
+Not shown on the Videos tab (the Library has its own filters). Search field (`.field.grow`) + collection `<select>`
+(`.field.folder`, `#folder-select`, rebuilt per tab in `buildFolderSelect()`).
+
+### Empty state (`.empty`) — Subtitles/Scenes without a query
+4 `.stat-card` (subtitles, scenes, videos, folders) + `.chips` with **recent searches**
+(`localStorage["vf-recent"]`, deduplicated, up to 8; clicking fills the search) + hint.
+
+### `.card.rcard` — Search result
+Row: timestamp column + tag (SUBTITLE/SCENE) | body (path/camera + text with
+`<mark>` + actions). Buttons vary: Subtitle → WATCH VIDEO/SRT/TXT/VIDEO/COPY;
+Scene → WATCH VIDEO/VIDEO/COPY (no SRT/TXT).
+
+### Library (Videos tab): `static/library.js` + `library.css`
+`<section id="library">`, separate from `#content` so the fields do not lose focus. `index` calls
+`VFLibrary.init(el, {icon, escHtml, fmtBytes, play, download})` **before** the first `setTab` (the URL carries the
+filters) and then `show()`, `hide()`, `relabel()` (language change) and `focusSearch()` (`/` key).
+
+- Filters, sorting and pages come from `/api/library`; options show counts (`facets`). State is kept in the URL.
+- **Grid** view (`.lib-card`, muted preview on hover, off with "reduce motion" or without a mouse)
+  and **Technical table** (`.lib-table`, scrolls on its own on narrow screens); the choice is kept in `localStorage["vf-lib-view"]`.
+- Checking videos opens the change-collection bar; the selection persists across pages.
+
+### `.btn` — Action button/link
+Variants: `.btn-primary` (accent), `.btn-secondary` (neutral border),
+`.btn-ghost` (no border), `.btn-icon`, `.copied` (clipboard feedback).
+
+### Dialogs and modal
+`.dialog-backdrop` + `.dialog` for **About** (`#about-dialog`, static) and
+**System data** (`#system-dialog`, filled by `/api/system` with fallback).
+`.dialog-backdrop.vm` (`#video-modal`) is the **player modal**: opened by the
+WATCH VIDEO button, sets `currentTime = start` on `loadedmetadata`, shows "jumped to
+HH:MM:SS" and an "open full page" link → `/video`. Closes with X, outside click and `Esc`.
+
+### Keyboard shortcuts
+`/` focuses the search; `1`–`6` switch screens (section 5.1); `Esc` closes modal/dialog/popover.
+Ignored when focus is in a field (except `Esc`).
 
 ---
 
-## 6. Página de detalhe de vídeo (`/video`)
+## 5.1 Home and search (`/`)
 
-### Parâmetros de URL
-- `path` (obrigatório): caminho do vídeo codificado com `encodeURIComponent`
-- `t` (opcional): timestamp em segundos para iniciar o seek
+- `?tab=inicio` (default): `static/home.js` + `home.css`, data from `GET /api/home`; the "System data" button lives here
+- Search: single field in the top bar (`#vf-q`, created by `shell.js`). In Search it searches as you type; on other screens, Enter opens Search. `/` focuses the field (in the Library, the name filter)
+- The URL keeps `q` and `type` (going back from a video restores the results)
+- Results grouped by video, ordered by the best excerpt; 3 excerpts visible and "Show more"
+- Shortcuts 1–6: Home, Search, Videos, Assistant, Create, Add
+- Below Search, "Found in fields" (`#field-hits`, `GET /api/fields/search`)
+
+## 5.2 Add (`/upload`) and Admin
+
+- `/upload?src=file|link|folder`: upload a file (in the template itself), from a link (`static/add_link.js`) and from a network folder (`static/add_folder.js`); styles in `add.css`. `/?tab=downloader` and `/admin#inbox` redirect
+- **Queue** is its own screen (`/queue`, same template as Admin; `/admin#queue` redirects). Menu: "Admin" only for administrators; "Queue" and "Creative area" according to `access` from `/api/auth/me` (an editor without the Creative area sees "Recipes" in the main menu)
+- Admin in three groups (`.adm-nav`): Archive (Collections, Tags, Fields); AI (Models, Metrics, Skills); System (Users, API Keys, Settings)
+- Custom fields: `static/fields.js` + `fields.css` (`VFFields.video`, `.manager`, `.showHits`). An AI suggestion is never saved without the person saving it
+
+---
+
+## 6. Video detail page (`/video`)
+
+### URL parameters
+- `path` (required): video path encoded with `encodeURIComponent`
+- `t` (optional): timestamp in seconds to seek to
 
 ### Layout (`web/static/video.css`)
-Duas colunas quando o conteúdo tem 900 px ou mais (container query: conta o menu e o assistente aberto):
-à esquerda player, linha do tempo, nome/ficha resumida, **Gerenciar** e o andamento do job; à direita o painel com
-abas Transcrição, Cenas, Detalhes, Cortes e Comentários (botão "Ampliar painel"). Abaixo disso vira uma coluna que rola.
+Two columns when the content is 900 px or wider (container query: the menu and an open assistant count):
+on the left the player, timeline, name/short info, **Manage** and job progress; on the right the panel with
+Transcript, Scenes, Details, Cuts and Comments tabs ("Widen panel" button). Below that it becomes one scrolling column.
 
-### Comportamento
-- Legenda no player: `<track kind="captions">` de `/api/subtitle?...&format=vtt`, no idioma escolhido; liga/desliga em `localStorage["vf-captions"]`
-- Falas e cenas são botões (`.sub-row`); a linha atual leva `aria-current` e o painel acompanha, sem puxar quem está com mouse ou foco nele
-- Linha do tempo: `role="slider"`; ← → 5 s, Page Up/Down fala seguinte/anterior, Home/End
-- Detalhes: `GET /api/video/tech` (todas as faixas) + versões com `/api/metadata` sob demanda
-- Gerenciar (`<dialog>`): SRT, TXT, cenas, versões do vídeo, coleção, miniatura, tags e apagar
-- Com mais de um idioma, abre no idioma original do vídeo
-- Comentários (`static/comments.js`, `/api/video/comments`): lista na ordem do vídeo (gerais no fim), respostas em um nível, resolver, "Criar corte daqui"; marcadores na quarta trilha da linha do tempo (só abertos); começar a escrever pausa o vídeo; Ctrl+Enter envia; o foco volta ao botão usado
-- Revisão: `<select>` no título (`PUT /api/video/review`), com cor **e** texto; no Acervo vira filtro e selo
-- Download de cenas → `GET /api/scenes/txt?video_path=...`
-- Botão voltar: `history.back()` se `document.referrer` for a mesma origem, senão `/`
+### Behavior
+- Player captions: `<track kind="captions">` from `/api/subtitle?...&format=vtt`, in the chosen language; on/off in `localStorage["vf-captions"]`
+- Speech lines and scenes are buttons (`.sub-row`); the current line gets `aria-current` and the panel follows, without pulling away from someone with mouse or focus on it
+- Timeline: `role="slider"`; ← → 5 s, Page Up/Down next/previous line, Home/End
+- Details: `GET /api/video/tech` (all tracks) + versions with `/api/metadata` on demand
+- Manage (`<dialog>`): SRT, TXT, scenes, video versions, collection, thumbnail, tags and delete
+- With more than one language, opens in the video's original language
+- Comments (`static/comments.js`, `/api/video/comments`): listed in video order (general ones at the end), one level of replies, resolve, "Create cut from here"; markers on the fourth track of the timeline (open ones only); starting to type pauses the video; Ctrl+Enter sends; focus returns to the button used
+- Review: `<select>` in the title (`PUT /api/video/review`), with color **and** text; in the Library it becomes a filter and a badge
+- Scene download → `GET /api/scenes/txt?video_path=...`
+- Back button: `history.back()` if `document.referrer` has the same origin, otherwise `/`
 
 ---
 
-## 7. APIs consumidas pelo frontend
+## 7. APIs consumed by the frontend
 
-| Método | Rota | Usado em |
+| Method | Route | Used in |
 |--------|------|----------|
-| `GET` | `/api/config` | Toda página — logo, título, tema |
-| `GET/POST/PATCH/DELETE` | `/api/video/comments[/<id>]`, `PUT /api/video/review` | Página do vídeo: comentários e status de revisão |
-| `GET` | `/api/stats` | Header — contagem de legendas/cenas |
-| `GET` | `/api/system` | Diálogo "Dados do sistema" (pastas, vídeos, legendas, cenas, última indexação, espaço) |
-| `GET` | `/api/search/all` | Aba Busca geral (falas + cenas, `mode`) |
-| `GET` | `/api/languages` | `<select id=content-lang-select>` (idioma do conteúdo nas abas de busca; `localStorage["vf-content-lang"]`, padrão = idioma da UI se existir no acervo) |
-| `GET` | `/api/folders` | Valores para o filtro de coleção (Legendas/Cenas) |
-| `GET/POST/PATCH/DELETE` | `/api/collections[/<id>]` | Nomes das coleções (`web/static/collections.js`: rótulo, lista de escolha e cadastro em Admin > Coleções) |
-| `GET` | `/api/search?q=&folder=&limit=` | Aba Legendas |
-| `GET` | `/api/search/scenes?q=&folder=&limit=` | Aba Cenas |
-| `GET` | `/api/library` | Aba Vídeos (Acervo): filtros, ordenação, páginas e contagens |
-| `GET` | `/api/videos` | Contagem de vídeos; Perguntar, Receitas e Área criativa |
-| `GET` | `/api/ai/models` | Assistente: seletor de modelo (Local/Remoto) |
-| `POST` | `/api/ask` | Assistente: sempre `agent:true`, com `video_path` do vídeo aberto; SSE (`meta`/`tool`/`token`/`done`/`error`), citações `[n]` e link para o Acervo filtrado (`sources` com `type:"library"`; em perguntas "quais", `videos: [{name,path}]` com a lista completa) |
-| `GET` | `/api/ai/conversations/<id>/stream` | Assistente: reata a resposta em andamento depois de trocar de tela (a conversa traz `running`) |
-| `GET/DELETE` | `/api/ai/conversations[/<id>]` | Assistente: lista de conversas por usuário |
-| `GET/PATCH` | `/api/me/prefs` (`assistant`) | Perfil: liga/desliga o balão |
-| `POST` | `/api/edits/plan`, `/api/edits/<id>/approve` | Receitas → "Aplicar a um vídeo": mostra o plano proposto, só enfileira ao aprovar; "Minhas edições" (`GET /api/edits`, atualiza sozinha enquanto há job ativo) com Assistir/Baixar (`/api/edits/<id>/download`) |
-| `GET/POST/PATCH/DELETE` | `/api/recipes[/<id>]` | Aba Receitas (tecla `6`): lista (minhas + compartilhadas), editor com 7 campos, versões (`/versions`, `/restore/<v>`), cópia (`/duplicate`), compartilhar (`/shares`, `/people`), Markdown (`?format=md`) |
-| `GET/POST/DELETE` | `/api/downloads[/<id>]`, `/<id>/cancel`, `/<id>/retry` | Aba Downloader (tecla `7`): links, qualidade, pasta; lista "Meus downloads" atualiza sozinha (2 s) enquanto há item ativo. Últimas opções em `localStorage["vf-dl-form"]` |
-| `GET/POST/PATCH/DELETE` | `/api/conversion-profiles[/<id>]`, `/<id>/duplicate` | `web/static/conversion.js`: `VFConv.picker(el, {rawSafe})` (Downloader, Upload, importação; última escolha em `localStorage["vf-conv"]`) e `VFConv.manager(el)` (`/profile#conversion`) |
-| `GET/PUT/DELETE` | `/api/downloads/cookies` | `/admin` > Configurações Globais: envia/remove o `cookies.txt` (a API devolve só os domínios) |
-| `GET` | `/api/transcript?video_path=` | Modal de legenda (index), aba Legenda (video.html) |
-| `GET` | `/api/scenes?video_path=` | Aba Cenas (video.html) |
-| `GET` | `/api/subtitle?video_path=` | Download SRT; `&format=vtt` é a legenda do player |
-| `GET` | `/api/transcript/txt?video_path=` | Download TXT |
-| `GET` | `/api/scenes/txt?video_path=` | Download descrição de cenas |
-| `GET` | `/api/video?path=&download=1` | Download de vídeo |
-| `GET` | `/api/video?path=` | Streaming para `<video>` |
-| `GET` | `/api/resolutions?video_path=` | Variantes de resolução em disco (menu de download) |
+| `GET` | `/api/config` | Every page: logo, title, theme |
+| `GET/POST/PATCH/DELETE` | `/api/video/comments[/<id>]`, `PUT /api/video/review` | Video page: comments and review status |
+| `GET` | `/api/stats` | Header: subtitle/scene counts |
+| `GET` | `/api/system` | "System data" dialog (folders, videos, subtitles, scenes, last indexing, disk space) |
+| `GET` | `/api/search/all` | Search all tab (speech + scenes, `mode`) |
+| `GET` | `/api/languages` | `<select id=content-lang-select>` (content language in the search tabs; `localStorage["vf-content-lang"]`, default = UI language if present in the archive) |
+| `GET` | `/api/folders` | Values for the collection filter (Subtitles/Scenes) |
+| `GET/POST/PATCH/DELETE` | `/api/collections[/<id>]` | Collection names (`web/static/collections.js`: label, pick list and registry in Admin > Collections) |
+| `GET` | `/api/search?q=&folder=&limit=` | Subtitles tab |
+| `GET` | `/api/search/scenes?q=&folder=&limit=` | Scenes tab |
+| `GET` | `/api/library` | Videos tab (Library): filters, sorting, pages and counts |
+| `GET` | `/api/videos` | Video count; Ask, Recipes and Creative area |
+| `GET` | `/api/ai/models` | Assistant: model selector (Local/Remote) |
+| `POST` | `/api/ask` | Assistant: always `agent:true`, with the `video_path` of the open video; SSE (`meta`/`tool`/`token`/`done`/`error`), `[n]` citations and a link to the filtered Library (`sources` with `type:"library"`; for "which" questions, `videos: [{name,path}]` with the full list) |
+| `GET` | `/api/ai/conversations/<id>/stream` | Assistant: reattaches the answer in progress after changing screens (the conversation carries `running`) |
+| `GET/DELETE` | `/api/ai/conversations[/<id>]` | Assistant: per-user conversation list |
+| `GET/PATCH` | `/api/me/prefs` (`assistant`) | Profile: turns the bubble on/off |
+| `POST` | `/api/edits/plan`, `/api/edits/<id>/approve` | Recipes → "Apply to a video": shows the proposed plan, only queues on approval; "My edits" (`GET /api/edits`, refreshes itself while a job is active) with Watch/Download (`/api/edits/<id>/download`) |
+| `GET/POST/PATCH/DELETE` | `/api/recipes[/<id>]` | Recipes tab (key `6`): list (mine + shared), editor with 7 fields, versions (`/versions`, `/restore/<v>`), copy (`/duplicate`), share (`/shares`, `/people`), Markdown (`?format=md`) |
+| `GET/POST/DELETE` | `/api/downloads[/<id>]`, `/<id>/cancel`, `/<id>/retry` | Downloader tab (key `7`): links, quality, folder; the "My downloads" list refreshes itself (2 s) while an item is active. Last options in `localStorage["vf-dl-form"]` |
+| `GET/POST/PATCH/DELETE` | `/api/conversion-profiles[/<id>]`, `/<id>/duplicate` | `web/static/conversion.js`: `VFConv.picker(el, {rawSafe})` (Downloader, Upload, import; last choice in `localStorage["vf-conv"]`) and `VFConv.manager(el)` (`/profile#conversion`) |
+| `GET/PUT/DELETE` | `/api/downloads/cookies` | `/admin` > Global settings: uploads/removes `cookies.txt` (the API returns only the domains) |
+| `GET` | `/api/transcript?video_path=` | Subtitle modal (index), Subtitle tab (video.html) |
+| `GET` | `/api/scenes?video_path=` | Scenes tab (video.html) |
+| `GET` | `/api/subtitle?video_path=` | SRT download; `&format=vtt` is the player captions |
+| `GET` | `/api/transcript/txt?video_path=` | TXT download |
+| `GET` | `/api/scenes/txt?video_path=` | Scene description download |
+| `GET` | `/api/video?path=&download=1` | Video download |
+| `GET` | `/api/video?path=` | Streaming for `<video>` |
+| `GET` | `/api/resolutions?video_path=` | Resolution variants on disk (download menu) |
 
 ---
 
 ## 8. State management (index.html)
 
-Todo estado vive em variáveis module-level no `<script>`:
+All state lives in module-level variables in the `<script>`:
 
-| Variável | Tipo | Descrição |
+| Variable | Type | Description |
 |----------|------|-----------|
-| `activeTab` | string | Aba ativa (`geral`/`legendas`/`cenas`/`videos`/`perguntar`/`receitas`/`downloader`; padrão `geral`) |
-| `searchMode` | string | `hybrid`/`keyword`/`semantic`, `<select id=mode-select>`, persistido em `localStorage["vf-search-mode"]` |
-| `folderByTab` | object | Pasta ativa por aba `{ geral, legendas, cenas, videos, perguntar, receitas, downloader }` |
-| `foldersCaptions` | array | Pastas de `/api/folders` (Legendas/Cenas) |
-| `allVideos` | array | Cache de todos os vídeos (filtro client-side) |
-| `videosLoaded` | bool | Lazy load da aba Vídeos |
-| `statsData` | object | `{ captions, scenes, videos, folders }` (contadores) |
-| `lastResults` / `lastVideos` | array | Últimos itens renderizados (referenciados por `data-idx` no play/copy) |
+| `activeTab` | string | Active tab (`geral`/`legendas`/`cenas`/`videos`/`perguntar`/`receitas`/`downloader`; default `geral`) |
+| `searchMode` | string | `hybrid`/`keyword`/`semantic`, `<select id=mode-select>`, persisted in `localStorage["vf-search-mode"]` |
+| `folderByTab` | object | Active folder per tab `{ geral, legendas, cenas, videos, perguntar, receitas, downloader }` |
+| `foldersCaptions` | array | Folders from `/api/folders` (Subtitles/Scenes) |
+| `allVideos` | array | Cache of all videos (client-side filter) |
+| `videosLoaded` | bool | Lazy load of the Videos tab |
+| `statsData` | object | `{ captions, scenes, videos, folders }` (counters) |
+| `lastResults` / `lastVideos` | array | Last rendered items (referenced by `data-idx` in play/copy) |
 
 ---
 
-## 9. Regras de extensão
+## 9. Extension rules
 
-- **Novo tema**: adicionar `[data-theme="nome"] { --color-bg/surface/text/accent/accent-2 }`
-  (só 5 roles — as rampas caem por fórmula) + incluir em `THEMES` de
-  `web/static/shell.js` e o nome `theme.<id>` nos três idiomas do `i18n.js`.
-- **Texto novo**: entra em `pt`, `en` e `es`; com marcação própria use `data-i18n-html`
-- **Novo idioma**: adicionar uma entrada em `TRANSLATIONS` e em `LANGS` no
-  `web/static/i18n.js` (traduzindo todas as chaves existentes). Nada mais a mudar.
-- **Nova string de UI**: adicionar a chave em `TRANSLATIONS` (pt **e** en) e usar
-  `t("chave")` (JS) ou `data-i18n="chave"` (HTML estático).
-- **Novo ícone**: adicionar entrada em `ICONS` e usar `icon("nome")`.
-- **Novo campo no config.json**: ler em `fetch("/api/config").then(...)` e aplicar. Manter retrocompatibilidade (campos opcionais).
-- **Nova aba em index.html**: adicionar o item em `static/shell.js` (`tab(id, chave)`), tratar em `setTab()`/`render()`, e um `TAB_DEFS`.
-- **Novo botão de ação**: usar classe `.btn`. Adicionar `data-action="..."` e tratar no listener de delegação de `#content`.
-- **Novos campos de vídeo no detalhe**: adicionar na response de `/api/videos` e renderizar em `renderVideos()`.
+- **New theme**: add `[data-theme="name"] { --color-bg/surface/text/accent/accent-2 }`
+  (only 5 roles; the ramps come from the formula) + include it in `THEMES` in
+  `web/static/shell.js` and the `theme.<id>` name in all three languages of `i18n.js`.
+- **New text**: goes into `pt`, `en` and `es`; with its own markup use `data-i18n-html`
+- **New language**: add an entry to `TRANSLATIONS` and to `LANGS` in
+  `web/static/i18n.js` (translating all existing keys). Nothing else to change.
+- **New UI string**: add the key to `TRANSLATIONS` (`pt`, `en` **and** `es`) and use
+  `t("key")` (JS) or `data-i18n="key"` (static HTML).
+- **New icon**: add an entry to `ICONS` and use `icon("name")`.
+- **New config.json field**: read it in `fetch("/api/config").then(...)` and apply it. Keep it backward compatible (optional fields).
+- **New tab in index.html**: add the item in `static/shell.js` (`tab(id, key)`), handle it in `setTab()`/`render()`, and add a `TAB_DEFS`.
+- **New action button**: use the `.btn` class. Add `data-action="..."` and handle it in the `#content` delegation listener.
+- **New video fields in the detail view**: add them to the `/api/videos` response and render them in `renderVideos()`.
 
-## Assistente (`web/static/assistant.js` + `assistant.css`)
+## Assistant (`web/static/assistant.js` + `assistant.css`)
 
-Um componente só (`.vfa`), movido entre a gaveta (balão em todas as telas) e a aba Perguntar (`VFAssistant.page(el)` /
-`leavePage()`). Tela nova precisa incluir os dois arquivos depois de `i18n.js`. Estado em `localStorage["vf-assistant"]`
-(conversa aberta, gaveta aberta) e rascunho em `sessionStorage`. Minimizar (`–`, Esc) mantém a conversa; fechar (`×`)
-começa outra. Ctrl+J abre e fecha. Acima de 1100px a gaveta fica ao lado do conteúdo (`body.vfa-docked`); abaixo de
-600px ocupa a tela. Não abre junto com o painel de jobs. A espera é uma linha com as palavras de `asst.words`; leitor de
-tela ouve só "está pensando" e a resposta pronta.
+A single component (`.vfa`), moved between the drawer (bubble on every screen) and the Ask tab (`VFAssistant.page(el)` /
+`leavePage()`). A new screen must include both files after `i18n.js`. State in `localStorage["vf-assistant"]`
+(open conversation, open drawer) and the draft in `sessionStorage`. Minimizing (`–`, Esc) keeps the conversation; closing
+(`×`) starts another. Ctrl+J opens and closes. Above 1100px the drawer sits beside the content (`body.vfa-docked`); below
+600px it takes the whole screen. It does not open together with the jobs panel. Waiting is one line with the words from
+`asst.words`; a screen reader hears only "is thinking" and the finished answer.
