@@ -7,6 +7,7 @@ O original nunca muda: cada conversão gera um arquivo novo em `VIDEOS_PATH/.con
 
 from __future__ import annotations
 
+import glob
 import re
 from pathlib import Path
 
@@ -35,6 +36,15 @@ LANGS = {"pt": "por", "en": "eng", "es": "spa", "und": "und"}
 MAX_TRACKS = 8
 MAX_DELAY_MS = 10000
 MAX_PER_REQUEST = 10
+MAX_BATCH = 50                                          # arquivos num lote
+SUBS = ("none", "embed", "burn")                        # sem legenda, ligável no player, gravada na imagem
+SUB_SIZES = {"small": 12, "medium": 16, "large": 22}    # o libass escala pela altura (base 288)
+SUB_COLORS = {"white": "&H00FFFFFF", "yellow": "&H0000FFFF"}
+SUB_BACKGROUNDS = ("outline", "box")
+SUB_POSITIONS = {"bottom": 2, "top": 6}                 # alinhamento no padrão antigo do SSA (6 = topo, centro)
+_SUB_SRC = re.compile(r"all|orig|auto|t:(main|[a-z]{2}(-[A-Z]{2})?)|o[0-9]{1,2}")
+_TEXT_SUBS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")
+_SUB_CODEC = {"mp4": "mov_text", "mov": "mov_text", "mkv": "srt", "webm": "webvtt"}
 
 KINDS = ("video", "audio", "image")
 AUDIO_FORMATS = tuple(audio_edit.FORMATS)              # wav, wav24, flac, mp3, m4a, opus
@@ -51,7 +61,9 @@ IMAGE_BASE = {"kind": "image", "fmt": "jpg", "res": "orig", "w": 1920, "h": 1080
               "meta": "keep", "bg": "white"}
 
 BASE = {"kind": "video", "cont": "mp4", "vcodec": "h264", "res": "orig", "w": 1280, "h": 720, "fps": "orig", "rate": "balanced",
-        "acodec": "orig", "abr": "192", "ch": "orig", "sr": "orig"}
+        "acodec": "orig", "abr": "192", "ch": "orig", "sr": "orig",
+        "subs": "none", "sub_src": "all", "sub_size": "medium", "sub_color": "white", "sub_bg": "outline",
+        "sub_pos": "bottom"}
 PRESETS = {
     "web": {**BASE, "res": "720", "acodec": "aac", "abr": "128"},
     "mobile": {**BASE, "res": "480", "rate": "economy", "acodec": "aac", "abr": "96", "ch": "2"},
@@ -91,7 +103,27 @@ def source_info(path: str) -> dict:
         raise ConvertError("source_without_video")
     return {"kind": "video", "ext": file.suffix.lower().lstrip("."), "vcodec": video["codec"], "width": video["width"],
             "height": video["height"], "fps": video["fps"], "duration": info["container"]["duration"] or 0.0,
-            "size": file.stat().st_size, "tracks": _tracks_of(info)}
+            "size": file.stat().st_size, "tracks": _tracks_of(info),
+            "subs": [{"n": n, "codec": s["codec"], "language": s["language"], "text": s["codec"] in _TEXT_SUBS}
+                     for n, s in enumerate(info["subtitles"], 1)],
+            "transcripts": {}}
+
+
+def transcripts(videos_path: str, srt_path: str, video: dict) -> dict[str, str]:
+    """{idioma: arquivo .srt} que o VidFind gerou para o item. `main` é o idioma principal (arquivo sem sufixo)."""
+    for candidate in (video.get("play_path"), video["raw_path"]):
+        if not candidate:
+            continue
+        path, base = Path(candidate).resolve(), Path(videos_path).resolve()
+        rel = path.relative_to(base) if base in path.parents else Path(path.name)
+        folder, stem, found = Path(srt_path) / rel.parent, rel.stem, {}
+        for file in sorted(folder.glob(glob.escape(stem) + "*.srt")):
+            match = re.fullmatch(re.escape(stem) + r"(?:\.([a-z]{2}(?:-[A-Z]{2})?))?\.srt", file.name)
+            if match and file.stat().st_size:
+                found[match.group(1) or "main"] = str(file)
+        if found:
+            return found
+    return {}
 
 
 def _tracks_of(info: dict) -> list[dict]:
@@ -169,7 +201,16 @@ def clean_spec(raw) -> dict:
             "res": _pick(raw, "res", RESOLUTIONS), "fps": _pick(raw, "fps", FPS),
             "rate": _pick(raw, "rate", QUALITY + BITRATES),
             "acodec": _pick(raw, "acodec", ("orig", "none", *_ENCODERS)), "abr": _pick(raw, "abr", AUDIO_KBPS),
-            "ch": _pick(raw, "ch", CHANNELS), "sr": _pick(raw, "sr", SAMPLE_RATES)}
+            "ch": _pick(raw, "ch", CHANNELS), "sr": _pick(raw, "sr", SAMPLE_RATES),
+            "subs": _pick(raw, "subs", SUBS), "sub_size": _pick(raw, "sub_size", tuple(SUB_SIZES)),
+            "sub_color": _pick(raw, "sub_color", tuple(SUB_COLORS)), "sub_bg": _pick(raw, "sub_bg", SUB_BACKGROUNDS),
+            "sub_pos": _pick(raw, "sub_pos", tuple(SUB_POSITIONS)), "sub_src": str(raw.get("sub_src") or "all")}
+    if not _SUB_SRC.fullmatch(spec["sub_src"]):
+        raise ConvertError("sub_src_invalid")
+    if spec["subs"] == "burn" and spec["sub_src"] == "all":
+        spec["sub_src"] = "auto"                                # só dá para gravar uma
+    elif spec["subs"] == "embed" and spec["sub_src"] == "auto":
+        spec["sub_src"] = "all"
     for key, low, high in (("w", 64, 7680), ("h", 64, 4320)):
         try:
             value = int(raw.get(key, BASE[key]))
@@ -241,6 +282,8 @@ def profile_spec(raw) -> dict:
     spec = clean_spec(raw)
     if spec["kind"] == "audio":
         spec.update(track=1, start=None, end=None, fade_in=0, fade_out=0)
+    elif spec["kind"] == "video" and spec["sub_src"].startswith("o") and spec["sub_src"] != "orig":
+        spec["sub_src"] = "auto" if spec["subs"] == "burn" else "all"     # a faixa n é de um arquivo só
     return spec
 
 
@@ -314,6 +357,38 @@ def clean_tracks(raw, src: dict, externals: dict[int, dict]) -> list[dict]:
     return out
 
 
+def subtitles_of(spec: dict, src: dict) -> list[dict]:
+    """Quais legendas entram nesta saída: `{"ref": "t:<idioma>" | "o<n>", "lang", "path"?, "n"?, "codec"?}`."""
+    if spec.get("subs", "none") == "none":
+        return []
+    primary = str(src.get("primary_lang") or "")
+    own = [{"ref": f"t:{key}", "lang": primary if key == "main" else key, "path": path}
+           for key, path in sorted(src.get("transcripts", {}).items(), key=lambda kv: (kv[0] != "main", kv[0]))]
+    original = [{"ref": f"o{s['n']}", "lang": s["language"] or "", "n": s["n"], "codec": s["codec"], "text": s["text"]}
+                for s in src.get("subs", [])]
+    want = spec["sub_src"]
+    if spec["subs"] == "burn":
+        texts = [s for s in original if s["text"]]
+        if want == "auto":
+            chosen = (own or texts)[:1]
+        elif want == "orig":
+            chosen = texts[:1]
+        else:
+            chosen = [s for s in own + original if s["ref"] == want]
+        if (chosen and not chosen[0].get("text", True)) or (not chosen and original and not texts and want in ("auto", "orig")):
+            raise ConvertError("sub_bitmap")                    # legenda em imagem (DVD, Blu-ray) não passa pelo libass
+    else:
+        chosen = {"all": original + own, "orig": original}.get(want, [s for s in original + own if s["ref"] == want])
+        if spec["cont"] != "mkv":                               # só o MKV guarda legenda em imagem
+            usable = [s for s in chosen if s.get("text", True)]
+            if chosen and not usable:
+                raise ConvertError("sub_bitmap")
+            chosen = usable
+    if not chosen:
+        raise ConvertError("no_subtitles")
+    return chosen
+
+
 def validate(raw_spec, raw_tracks, src: dict, externals: dict[int, dict] | None = None) -> tuple[dict, list[dict]]:
     """Perfil + faixas contra este original. Recusa o que o contêiner não aceita e o que não muda nada."""
     externals = externals or {}
@@ -334,7 +409,12 @@ def validate(raw_spec, raw_tracks, src: dict, externals: dict[int, dict] | None 
             raise ConvertError("copy_audio_not_in_container")
     if spec["acodec"] != "none" and not tracks and (src["tracks"] or raw_tracks is not None):
         raise ConvertError("no_tracks")
-    same = (spec["cont"] == src["ext"] and spec["vcodec"] == "orig"
+    if spec["subs"] == "burn" and spec["vcodec"] == "orig":
+        raise ConvertError("burn_needs_encoding")
+    subs = subtitles_of(spec, src)
+    originals = [f"o{s['n']}" for s in src.get("subs", [])]
+    same_subs = spec["subs"] != "burn" and [s["ref"] for s in subs] == originals
+    same = (same_subs and spec["cont"] == src["ext"] and spec["vcodec"] == "orig"
             and (not src["tracks"] if spec["acodec"] == "none" else spec["acodec"] == "orig" and tracks == original_tracks(src)))
     if same:
         raise ConvertError("nothing_changes")
@@ -421,7 +501,17 @@ def build_audio_command(source: str, dst: str, spec: dict, src: dict) -> list[st
     return ["ffmpeg", "-y", "-nostdin", "-hide_banner", *args[:-1], *extra, "-progress", "pipe:1", "-nostats", args[-1]]
 
 
-def _video_args(spec: dict, src: dict, device: str) -> list[str]:
+def _burn_filter(spec: dict, path: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_./-]+", path):             # caminho que o próprio worker gera
+        raise ConvertError("srt_path_unsafe")
+    style = [f"FontSize={SUB_SIZES[spec['sub_size']]}", f"PrimaryColour={SUB_COLORS[spec['sub_color']]}",
+             f"Alignment={SUB_POSITIONS[spec['sub_pos']]}", "MarginV=24"]
+    style += ["BorderStyle=3", "OutlineColour=&H60000000", "Outline=2", "Shadow=0"] if spec["sub_bg"] == "box" \
+        else ["BorderStyle=1", "Outline=1"]
+    return f"subtitles=filename={path}:force_style='{','.join(style)}'"
+
+
+def _video_args(spec: dict, src: dict, device: str, burn: str | None = None) -> list[str]:
     codec = spec["vcodec"]
     if codec == "orig":
         tag = ["-tag:v", "hvc1"] if src["vcodec"] == "hevc" and spec["cont"] in ("mp4", "mov") else []
@@ -435,6 +525,8 @@ def _video_args(spec: dict, src: dict, device: str) -> list[str]:
         filters.append(f"scale=-2:{spec['res']}:flags=lanczos")
     if spec["fps"] != "orig":
         filters.append(f"fps={spec['fps']}")
+    if burn:                                                  # depois do tamanho final, para o texto sair nítido
+        filters.append(_burn_filter(spec, burn))
     out = ["-vf", ",".join(filters)]
     if codec == "prores":
         return out + ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"]
@@ -458,7 +550,8 @@ def _video_args(spec: dict, src: dict, device: str) -> list[str]:
 
 
 def build_command(source: str, dst: str, spec: dict, tracks: list[dict], src: dict,
-                  externals: dict[int, dict] | None = None, device: str = "cpu") -> list[str]:
+                  externals: dict[int, dict] | None = None, device: str = "cpu",
+                  burn: str | None = None) -> list[str]:
     externals = externals or {}
     inputs, maps, per_track = ["-i", source], [], []
     used, external = 1, False
@@ -488,6 +581,20 @@ def build_command(source: str, dst: str, spec: dict, tracks: list[dict], src: di
             per_track += [f"-filter:a:{i}", ",".join(filters)]
         per_track += [f"-metadata:s:a:{i}", f"language={LANGS[track['lang']]}",
                       f"-disposition:a:{i}", "default" if i == 0 else "0"]
+    subtitles = []
+    if spec["subs"] == "embed":
+        for i, item in enumerate(subtitles_of(spec, src)):
+            if "path" in item:
+                inputs += ["-i", item["path"]]
+                maps += ["-map", f"{used}:0"]
+                used += 1
+            else:
+                maps += ["-map", f"0:s:{item['n'] - 1}"]
+            codec = _SUB_CODEC[spec["cont"]]
+            if spec["cont"] == "mkv" and "path" not in item:
+                codec = "copy" if item["codec"] != "mov_text" else "srt"
+            lang = LANGS.get(item["lang"][:2], item["lang"] if len(item["lang"]) == 3 else "und")
+            subtitles += [f"-c:s:{i}", codec, f"-metadata:s:s:{i}", f"language={lang}", f"-disposition:s:{i}", "0"]
     audio = []
     if not tracks:
         audio = ["-an"]
@@ -507,4 +614,4 @@ def build_command(source: str, dst: str, spec: dict, tracks: list[dict], src: di
     if spec["cont"] in ("mp4", "mov"):
         tail += ["-movflags", "+faststart"]
     return ["ffmpeg", "-y", "-nostdin", *inputs, "-map", "0:V:0", *maps, "-map_metadata", "0",
-            *_video_args(spec, src, device), *audio, *per_track, *tail, "-progress", "pipe:1", "-nostats", dst]
+            *_video_args(spec, src, device, burn), *audio, *per_track, *subtitles, *tail, "-progress", "pipe:1", "-nostats", dst]

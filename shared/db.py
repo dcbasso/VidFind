@@ -574,7 +574,8 @@ CREATE TABLE IF NOT EXISTS conversions (
     output_path TEXT,
     size_bytes INTEGER,
     device TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    batch TEXT NOT NULL DEFAULT ''                             -- conversões pedidas juntas, para vários arquivos
 );
 CREATE INDEX IF NOT EXISTS idx_conversions_video ON conversions(video_id);
 CREATE INDEX IF NOT EXISTS idx_conversions_user ON conversions(user_id, id);
@@ -688,6 +689,8 @@ def init_db(db_path: str | None = None) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
         if "script_files" not in cols:        # bancos criados antes do passo 8
             conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
+        if "batch" not in {r["name"] for r in conn.execute("PRAGMA table_info(conversions)").fetchall()}:
+            conn.execute("ALTER TABLE conversions ADD COLUMN batch TEXT NOT NULL DEFAULT ''")
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(video_files)").fetchall()}
         for name, kind in (("device", "TEXT"), ("seconds", "REAL")):
             if name not in cols:
@@ -3283,14 +3286,14 @@ _CONVERSIONS = (
 
 
 def create_conversion(video_id: int, user_id: int, name: str, preset: str | None, spec: dict, tracks: list,
-                      playable: bool, estimate_bytes: int, db_path: str | None = None) -> int:
+                      playable: bool, estimate_bytes: int, batch: str = "", db_path: str | None = None) -> int:
     conn = get_db(db_path)
     try:
         return conn.execute(
             "INSERT INTO conversions (video_id, user_id, name, preset, spec_json, tracks_json, playable, estimate_bytes, "
-            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_at, batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (video_id, user_id, name, preset, json.dumps(spec), json.dumps(tracks), int(playable), estimate_bytes,
-             utc_now())).lastrowid
+             utc_now(), batch)).lastrowid
     finally:
         conn.close()
 
@@ -3321,13 +3324,16 @@ def get_conversion(cid: int, db_path: str | None = None) -> dict | None:
         conn.close()
 
 
-def list_conversions(video_id: int | None = None, user_id: int | None = None, limit: int = 100,
+def list_conversions(video_id: int | None = None, user_id: int | None = None, limit: int = 100, batch: str = "",
                      db_path: str | None = None) -> list[dict]:
     """Do item (de todos, o acervo é compartilhado) ou da pessoa."""
     where, arg = ("c.video_id = ?", video_id) if video_id is not None else ("c.user_id = ?", user_id)
+    args = [arg]
+    if batch:
+        where, args = where + " AND c.batch = ?", args + [batch]
     conn = get_db(db_path)
     try:
-        rows = conn.execute(f"{_CONVERSIONS}WHERE {where} ORDER BY c.id DESC LIMIT ?", (arg, limit)).fetchall()
+        rows = conn.execute(f"{_CONVERSIONS}WHERE {where} ORDER BY c.id DESC LIMIT ?", (*args, limit)).fetchall()
         return [_conversion_dict(r) for r in rows]
     finally:
         conn.close()

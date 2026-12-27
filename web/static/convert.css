@@ -60,3 +60,7 @@
 .cv-item input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--color-accent); }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .cv-cols .btn, .cv-item .btn, .cv-steps button { min-height: 36px; }
+.cv-multi { margin-top: 10px; }
+.cv-pick[aria-pressed="true"] { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface)); }
+.cv-files { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; margin-top: 10px; }
+.cv-files li { display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; min-width: 0; }

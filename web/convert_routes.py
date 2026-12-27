@@ -30,6 +30,8 @@ from auth import load_current_user, login_required, scope_required
 bp = Blueprint("convert", __name__)
 
 VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
+SRT_PATH = os.environ.get("SRT_PATH", "/srt")
+BATCH = re.compile(r"[a-z0-9]{8,32}")
 PRESET_NAMES = {"web": "Web 720p", "mobile": "Celular", "fhd": "Full HD", "archive": "Arquivar", "edit": "Edição",
                 "a_mp3": "MP3", "a_podcast": "Podcast", "a_aac": "AAC", "a_flac": "FLAC", "a_tv": "Transmissão",
                 "i_web": "Web", "i_share": "Compartilhar", "i_jpg": "JPEG alta", "i_master": "TIFF"}
@@ -69,7 +71,11 @@ def _source(video: dict) -> dict:
             return images.source_info(Path(path))
         except (OSError, images.ImageError):
             raise convert.ConvertError("source_unreadable") from None
-    return convert.audio_source_info(path) if kind == "audio" else convert.source_info(path)
+    if kind == "audio":
+        return convert.audio_source_info(path)
+    src = convert.source_info(path)
+    src.update(transcripts=convert.transcripts(VIDEOS_PATH, SRT_PATH, video), primary_lang=video.get("primary_lang"))
+    return src
 
 
 def _externals(tracks) -> dict[int, dict]:
@@ -102,7 +108,7 @@ def _public(row: dict) -> dict:
     else:
         state = "running" if step == "running" else "queued"
     me = load_current_user()
-    keys = ("id", "name", "preset", "spec", "tracks", "job_id", "video_name", "play_path", "size_bytes",
+    keys = ("id", "name", "preset", "spec", "tracks", "job_id", "batch", "video_name", "play_path", "size_bytes",
             "estimate_bytes", "device", "created_at", "started_at", "finished_at")
     return {**{k: row.get(k) for k in keys}, "state": state, "progress": row.get("progress_pct") or 0,
             "playable": bool(row["playable"]), "error": row.get("error_message") if state == "failed" else None,
@@ -135,8 +141,12 @@ def source():
         except convert.ConvertError as exc:
             entry["error"] = str(exc)
         presets.append(entry)
+    public = dict(src)
+    if kind == "video":            # sem os caminhos do servidor
+        public["transcripts"] = [{"key": k, "lang": (video.get("primary_lang") or "") if k == "main" else k}
+                                 for k in sorted(src["transcripts"], key=lambda k: (k != "main", k))]
     data = {"video": {"name": video["name"], "play_path": video["play_path"]}, "kind": kind, "outputs": outputs,
-            "source": src, "presets": presets, "max_items": convert.MAX_PER_REQUEST,
+            "source": public, "presets": presets, "max_items": convert.MAX_PER_REQUEST,
             "bases": {"video": convert.BASE, "audio": convert.AUDIO_BASE, "image": convert.IMAGE_BASE}}
     if kind == "video":
         # `copy`: em quais contêineres o áudio entra sem recodificar (sem ficha ainda, o servidor confere no pedido)
@@ -180,6 +190,50 @@ def check():
                     "copy_video": spec.get("vcodec") == "orig"})
 
 
+@bp.post("/api/convert/plan")
+@scope_required("read")
+def plan():
+    """Lote: o que cada saída gera em cada arquivo, e o que fica de fora e por quê. Não cria nada."""
+    b = _body()
+    paths, items = b.get("video_paths"), b.get("items") or []
+    if not isinstance(paths, list) or not 1 <= len(paths) <= convert.MAX_BATCH:
+        return _error("batch_size")
+    if not isinstance(items, list) or len(items) > convert.MAX_PER_REQUEST:
+        return _error("items_invalid")
+    videos = [v for v in (_item(str(p)) for p in dict.fromkeys(map(str, paths))) if v]
+    if not videos:
+        return _error("not_found", 404)
+    # a forma é conferida uma vez; erro aqui é do pedido, não de um arquivo
+    totals = []
+    for item in items:
+        preset = item.get("preset") if isinstance(item, dict) else None
+        raw = convert.PRESETS.get(preset) if preset else item.get("spec") if isinstance(item, dict) else None
+        totals.append({"spec": convert.clean_spec(raw), "fits": 0, "estimate_bytes": 0, "errors": {}})
+    out = []
+    for video in videos:
+        entry = {"video_path": video["play_path"], "name": video["name"], "kind": _kind(video), "errors": []}
+        src, broken = None, None
+        if items:
+            try:
+                src = _source(video)
+            except convert.ConvertError as exc:
+                broken = str(exc)
+        for item, total in zip(items, totals):
+            error = broken
+            if src:
+                try:
+                    _, spec, tracks, _ = _resolve({**item, "tracks": None}, src)
+                    total["fits"] += 1
+                    total["estimate_bytes"] += convert.estimate(spec, tracks, src)
+                except convert.ConvertError as exc:
+                    error = str(exc)
+            if error:
+                total["errors"][error] = total["errors"].get(error, 0) + 1
+            entry["errors"].append(error)
+        out.append(entry)
+    return jsonify({"videos": out, "items": totals, "max": convert.MAX_BATCH})
+
+
 @bp.post("/api/convert")
 @scope_required("write")
 def create():
@@ -190,6 +244,9 @@ def create():
     items = b.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= convert.MAX_PER_REQUEST:
         return _error("items_invalid")
+    batch = str(b.get("batch") or "")
+    if batch and not BATCH.fullmatch(batch):
+        return _error("batch_invalid")
     src = _source(video)
     # valida tudo antes de gravar qualquer coisa
     plans = []
@@ -199,7 +256,7 @@ def create():
         plans.append((name, preset, spec, tracks))
     user = load_current_user()
     ids = [create_conversion(video["id"], user["id"], name, preset, spec, tracks, convert.playable(spec, src),
-                             convert.estimate(spec, tracks, src)) for name, preset, spec, tracks in plans]
+                             convert.estimate(spec, tracks, src), batch) for name, preset, spec, tracks in plans]
     if src["kind"] == "image":            # leva menos de um segundo: não espera atrás da fila
         return _convert_images(video, ids, [spec for _, _, spec, _ in plans])
     names = [name or PRESET_NAMES.get(preset, "Personalizado") for name, preset, _, _ in plans]
@@ -238,8 +295,10 @@ def _invalid_name(exc):
 @scope_required("read")
 def listing():
     """Com `video_path`, tudo o que já foi gerado daquele item; sem ele, o que a pessoa pediu."""
-    path = request.args.get("video_path", "").strip()
-    if path:
+    path, batch = request.args.get("video_path", "").strip(), request.args.get("batch", "").strip()
+    if batch:
+        rows = list_conversions(user_id=load_current_user()["id"], batch=batch, limit=convert.MAX_BATCH * convert.MAX_PER_REQUEST)
+    elif path:
         video = _item(path)
         if not video:
             return jsonify({"conversions": []})

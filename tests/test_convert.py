@@ -325,3 +325,109 @@ def test_broken_image_leaves_nothing_behind(env, tmp_path):
     assert r.status_code in (400, 422), r.get_json()
     assert c.get("/api/convert").get_json()["conversions"] == []
     assert not list((tmp_path / "videos").glob(".converted/*/*"))
+
+
+def _subs(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "s", "-show_streams", "-of", "json", str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    return [(s["codec_name"], (s.get("tags") or {}).get("language")) for s in json.loads(out)["streams"]]
+
+
+def _transcribe(tmp_path, *langs):
+    for folder in (tmp_path / "RAW", tmp_path / "srt" / "RAW"):     # web e worker; em produção é o mesmo /srt
+        folder.mkdir(parents=True, exist_ok=True)
+        for lang in langs:
+            (folder / f"filme{lang}.srt").write_text("1\n00:00:00,000 --> 00:00:02,000\nOLA MUNDO\n", encoding="utf-8")
+
+
+def _changed_pixels(a, b):
+    """Pixels bem diferentes na parte de baixo do quadro em 1 s (onde a legenda é gravada)."""
+    frame = lambda path: subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(path), "-frames:v", "1", "-vf",
+                                         "crop=iw:ih/4:0:ih*3/4", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                                        capture_output=True, check=True).stdout
+    return sum(1 for x, y in zip(frame(a), frame(b)) if abs(x - y) > 60)
+
+
+def test_subtitle_rules(env, tmp_path):
+    client, _, _, video, _ = env
+    c = client("ana")
+    check = lambda **kw: c.post("/api/convert/check", json={"video_path": video["play_path"], "spec": _spec(**kw)}).get_json()
+    assert check(subs="embed")["error"] == "no_subtitles"
+    assert check(subs="burn")["error"] == "no_subtitles"
+    _transcribe(tmp_path, "", ".en")
+    src = c.get("/api/convert/source", query_string={"video_path": video["play_path"]}).get_json()["source"]
+    assert src["transcripts"] == [{"key": "main", "lang": "pt-BR"}, {"key": "en", "lang": "en"}]
+    assert str(tmp_path) not in json.dumps(src)                         # caminhos do servidor não saem
+    assert check(subs="embed", vcodec="orig")["spec"]["sub_src"] == "all"     # só embutir não é "nada muda"
+    assert check(subs="burn")["spec"]["sub_src"] == "auto"
+    assert check(subs="burn", vcodec="orig")["error"] == "burn_needs_encoding"
+    assert check(subs="embed", sub_src="t:es")["error"] == "no_subtitles"
+    assert check(subs="embed", sub_src="../x")["error"] == "sub_src_invalid"
+    assert check(subs="burn", sub_size="huge")["error"] == "sub_size_invalid"
+    from shared.convert import profile_spec
+    assert profile_spec(_spec(subs="burn", sub_src="o2"))["sub_src"] == "auto"
+    assert profile_spec(_spec(subs="embed", sub_src="o2"))["sub_src"] == "all"
+
+
+def test_subtitles_embedded_burned_and_from_the_original(env, tmp_path):
+    client, db, idx, video, _ = env
+    c = client("ana")
+    _transcribe(tmp_path, "", ".en")
+    r = _convert(c, video, [
+        {"spec": _spec(subs="embed", vcodec="orig")},
+        {"spec": _spec(subs="embed", cont="mkv", sub_src="t:en")},
+        {"spec": _spec(subs="embed", cont="webm", vcodec="vp9", acodec="opus")},
+        {"spec": _spec(subs="burn", sub_size="large")},
+        {"spec": _spec(subs="none", cont="mov")},
+    ])
+    assert r.status_code == 201, r.get_json()
+    job = _run(db, idx, r.get_json()["job_id"])
+    assert job["status"] == "completed", [s["error_message"] for s in job["steps"]]
+    out = [db.get_conversion(i)["output_path"] for i in r.get_json()["ids"]]
+    assert _subs(out[0]) == [("mov_text", "por"), ("mov_text", "eng")]
+    assert _subs(out[1]) == [("subrip", "eng")]
+    assert _subs(out[2]) == [("webvtt", "por"), ("webvtt", "eng")]
+    assert _subs(out[3]) == [] and _subs(out[4]) == []
+    assert _changed_pixels(out[3], out[4]) > 300                       # o texto está mesmo na imagem
+
+    # legendas que já vêm no original: manter, gravar, e tirar passa a ser uma mudança
+    mkv = tmp_path / "videos" / "RAW" / "legendado.mkv"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video["play_path"], "-i", str(tmp_path / "RAW" / "filme.srt"),
+                    "-map", "0", "-map", "1", "-c", "copy", "-c:s", "srt", "-metadata:s:s:0", "language=spa", str(mkv)],
+                   check=True)
+    item = db.upsert_video(raw_path=str(mkv), play_path=str(mkv), folder="RAW", name="legendado", duration=2.0)
+    keep = _spec(cont="mkv", vcodec="orig", subs="embed", sub_src="orig")
+    check = lambda spec: c.post("/api/convert/check", json={"video_path": item["play_path"], "spec": spec}).get_json()
+    assert check(keep)["error"] == "nothing_changes"
+    assert "error" not in check({**keep, "subs": "none"})
+    r = _convert(c, item, [{"spec": {**keep, "cont": "mp4"}}, {"spec": _spec(subs="burn", sub_pos="bottom", sub_bg="box")}])
+    assert r.status_code == 201, r.get_json()
+    job = _run(db, idx, r.get_json()["job_id"])
+    assert job["status"] == "completed", [s["error_message"] for s in job["steps"]]
+    first, second = (db.get_conversion(i)["output_path"] for i in r.get_json()["ids"])
+    assert _subs(first) == [("mov_text", "spa")] and _changed_pixels(second, out[4]) > 300
+
+
+def test_batch_plan_skips_what_does_not_fit_and_groups_results(env, tmp_path):
+    client, db, idx, video, audio = env
+    c = client("ana")
+    other = tmp_path / "videos" / "RAW" / "outro.mp4"
+    shutil.copy(video["play_path"], other)
+    second = db.upsert_video(raw_path=str(other), play_path=str(other), folder="RAW", name="outro", duration=2.0)
+    _transcribe(tmp_path, "")                                           # só "filme" tem legenda
+    paths = [video["play_path"], second["play_path"]]
+    plan = c.post("/api/convert/plan", json={"video_paths": paths, "items": [{"preset": "web"}, {"spec": _spec(subs="burn")}]}).get_json()
+    assert [i["fits"] for i in plan["items"]] == [2, 1] and plan["items"][1]["errors"] == {"no_subtitles": 1}
+    assert [v["errors"] for v in plan["videos"]] == [[None, None], [None, "no_subtitles"]]
+    assert plan["items"][0]["estimate_bytes"] > 0
+    assert c.post("/api/convert/plan", json={"video_paths": paths * 40 and []}).get_json()["error"] == "batch_size"
+    assert c.post("/api/convert/plan", json={"video_paths": paths, "items": [{"spec": {"cont": "x"}}]}).status_code == 400
+
+    send = lambda path, **kw: c.post("/api/convert", json={"video_path": path, "items": [{"preset": "web"}], **kw})
+    assert send(paths[0], batch="../..").get_json()["error"] == "batch_invalid"
+    for path in paths:
+        assert send(path, batch="lote0001abc").status_code == 201
+    assert send(paths[0]).status_code == 201                             # fora do lote
+    rows = c.get("/api/convert", query_string={"batch": "lote0001abc"}).get_json()["conversions"]
+    assert sorted(r["video_name"] for r in rows) == ["filme", "outro"] and {r["batch"] for r in rows} == {"lote0001abc"}
+    assert client("bia").get("/api/convert", query_string={"batch": "lote0001abc"}).get_json()["conversions"] == []

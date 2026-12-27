@@ -653,8 +653,9 @@ personalizados, várias faixas de áudio.
 - [x] **Fase 2 — áudio** na mesma tela: formatos, corte, fade, volume, faixa; a exportação da aba Arquivos passou para
       a fila (branch `redesign-dec-2026-converter-2-3`)
 - [x] **Fase 3 — imagens**: formato, tamanho máximo, qualidade, metadados e GPS (mesma branch)
-- [ ] **Fase 4 — lote** (responde o "A decidir" da seção 9)
-- [ ] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original
+- [x] **Fase 4 — lote**: até 50 arquivos do mesmo tipo, pelo conversor ou pelo Acervo; o que não serve é pulado com o
+      motivo; acompanhamento e cancelamento do lote (branch `redesign-dec-2026-converter-4-5`)
+- [x] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original (mesma branch)
 
 ### 11.7 Edição de áudio (nível Audacity)
 
@@ -666,7 +667,7 @@ personalizados, várias faixas de áudio.
 
 - [ ] Enviar vários arquivos de uma vez (hoje o envio pela tela é um por vez; a pasta de rede já importa vários)
 - [ ] Processar em lote: selecionar no Acervo e converter, reprocessar, extrair áudio, mover ou marcar
-- [ ] Acompanhar o lote como um todo na Fila de processamento
+- [ ] Acompanhar o lote como um todo na Fila de processamento (hoje é na tela do lote, no conversor)
 
 ### 11.9 Upload sem conversão
 

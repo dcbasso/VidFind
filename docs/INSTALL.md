@@ -105,11 +105,19 @@ conversion. The original never changes. Ready-made profiles or **Custom**, which
   sample rate, track, start and end, fade in and out, loudness (-23, -16 or -14 LUFS).
 - **Image**: JPEG, PNG, WebP, TIFF or AVIF; maximum size (never enlarges); quality; keep the metadata, remove the
   location, or remove everything. TIFF keeps only the basic camera data, without GPS. Animated images keep the first frame.
+- **Subtitles** (video only): none, **embedded** as tracks you can turn on in players such as VLC, or **burned** into the
+  picture (size, color, background, top or bottom). They come from the VidFind transcripts (every language) or from the
+  subtitle streams already in the original. Image-based subtitles (DVD, Blu-ray) can only be kept, embedded in MKV.
+  Burning re-encodes the video. To take subtitles out as a file, use the **Files** tab.
+- **Batch**: up to 50 items of the same type. Pick them with **Select several** in step 1, or mark them in the archive
+  lists and press **Convert**. The outputs are chosen once; what does not fit an item (for instance, burning subtitles
+  on a video without any) is skipped and the screen says why before you start. The batch page shows the overall
+  progress, downloads the ready files and cancels the rest. Outside audio tracks are not available in a batch.
 - Video and audio run on the `indexer` worker, on the same queue as everything else (H.264/H.265 use the NVIDIA card
   when conversion by GPU is enabled). Images are converted at once by the `web` container.
 - Files go to `VIDEOS_PATH/.converted/<item id>/` (hidden folder, not indexed). Deleting the item deletes them too.
-- Limits: embedded subtitles are not copied; video upscaling here uses Lanczos, without AI; size estimates are rough;
-  AV1, VP9 and ProRes are encoded on the CPU and can take much longer than the video. No batch conversion yet.
+- Limits: video upscaling here uses Lanczos, without AI; size estimates are rough;
+  AV1, VP9 and ProRes are encoded on the CPU and can take much longer than the video.
 - Update with `docker compose build web indexer && docker compose up -d web indexer`.
 
 ## Comments and review status (new interface)

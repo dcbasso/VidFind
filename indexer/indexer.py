@@ -806,6 +806,8 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         probe = run_ffprobe(Path(audio["raw_path"])) or {}
         codec = next((s.get("codec_name") for s in probe.get("streams", []) if s.get("codec_type") == "audio"), None)
         externals[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
+    video = get_video_by_id(job["video_id"])
+    src.update(transcripts=convert.transcripts(VIDEOS_PATH, SRT_PATH, video), primary_lang=video.get("primary_lang"))
     spec, tracks = convert.validate(row["spec"], None if row["spec"]["acodec"] == "none" else row["tracks"], src, externals)
 
     out_path = convert.output_path(VIDEOS_PATH, job["video_id"], source, row["id"], spec["cont"])
@@ -813,19 +815,21 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
     tmp_path = out_path.with_suffix(f".tmp.{spec['cont']}")
     device = _device_for("auto", spec["vcodec"])[0] if spec["vcodec"] in ("h264", "h265") else "cpu"
 
-    def encode(dev: str) -> None:
-        cmd = convert.build_command(source, str(tmp_path), spec, tracks, src, externals, dev)
+    def encode(dev: str, burn: str | None) -> None:
+        cmd = convert.build_command(source, str(tmp_path), spec, tracks, src, externals, dev, burn)
         _run_ffmpeg(job, step, cmd, step["label"], worker_id)
 
+    work = tempfile.TemporaryDirectory()
     try:
+        burn = _burn_source(source, spec, src, Path(work.name)) if spec["subs"] == "burn" else None
         try:
-            encode(device)
+            encode(device, burn)
         except RuntimeError as exc:
             if device != "nvidia":
                 raise
             print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
             device = "cpu"
-            encode(device)
+            encode(device, burn)
         # original que não decodifica deixa o ffmpeg sair com sucesso e um arquivo sem nada dentro
         made = run_ffprobe(tmp_path) or {}
         if not any(s.get("codec_type") == "video" for s in made.get("streams", [])):
@@ -833,9 +837,23 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         os.replace(tmp_path, out_path)
     finally:
         tmp_path.unlink(missing_ok=True)
+        work.cleanup()
     size = out_path.stat().st_size
     set_conversion_output(row["id"], str(out_path), size, "" if spec["vcodec"] == "orig" else device)
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
+
+
+def _burn_source(source: str, spec: dict, src: dict, work: Path) -> str:
+    """A legenda escolhida num .srt com caminho seguro para o filtro do ffmpeg."""
+    item, dest = convert.subtitles_of(spec, src)[0], work / "sub.srt"
+    if "path" in item:
+        shutil.copyfile(item["path"], dest)
+    else:
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", source, "-map", f"0:s:{item['n'] - 1}",
+                        str(dest)], check=True, capture_output=True, timeout=600)
+    if not dest.stat().st_size:
+        raise RuntimeError("a legenda escolhida está vazia")
+    return str(dest)
 
 
 def _run_audio_conv(job: dict, step: dict, row: dict, source: str, worker_id: str) -> None:

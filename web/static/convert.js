@@ -1,5 +1,6 @@
 /* VidFind — Conversor (vídeo, áudio e imagem). Passos: mídia → saídas → conversão. A URL guarda onde a pessoa está:
-   /convert (minhas conversões) · ?new&kind=video|audio|image (escolher) · ?path=… (saídas) · ?path=…&view=files (resultados). */
+   /convert (minhas conversões) · ?new&kind=video|audio|image (escolher) · ?path=… (saídas) · ?path=…&view=files (resultados).
+   Lote (vários arquivos do mesmo tipo): ?batch=new (saídas; os arquivos vêm de sessionStorage) · ?batch=<id> (resultados). */
 (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,10 +13,12 @@
   const KINDS = { video: "cv.video", audio: "cv.audio", image: "cv.image" };
   const kindOf = (spec) => spec.kind || "video";          // perfis antigos são de vídeo
   const fmtOf = (spec) => ({ audio: AFMT[spec.fmt], image: IFMT[spec.fmt] })[kindOf(spec)] || spec.cont.toUpperCase();
+  const BATCH_KEY = "vf-cv-batch", MAX_BATCH = 50;
+  const chosenPaths = () => { try { return JSON.parse(sessionStorage.getItem(BATCH_KEY)) || []; } catch (e) { return []; } };
   const RES = { 4320: "8K", 2160: "4K", 1440: "1440p", 1080: "1080p", 720: "720p", 480: "480p" };
 
   let S = { page: "home" };
-  let poll = null, checkTimer = null, checkSeq = 0, dragFrom = null;
+  let poll = null, checkTimer = null, checkSeq = 0, planSeq = 0, dragFrom = null;
 
   function size(n) {
     if (n == null) return "";
@@ -54,6 +57,7 @@
       if (tracks && tracks.length) out.push(t(tracks.length === 1 ? "cv.oneTrack" : "cv.nTracks", { n: tracks.length }) +
         " (" + tracks.map((x) => (x.lang === "und" ? "?" : x.lang.toUpperCase())).join(", ") + ")");
     }
+    if (spec.subs && spec.subs !== "none") out.push(t("cv.subsAs." + spec.subs));
     return out.join(" · ");
   }
   function describeAudio(spec) {
@@ -86,9 +90,18 @@
 
   async function route() {
     clearTimeout(poll); clearMsg();
-    const q = new URLSearchParams(location.search), path = q.get("path");
+    const q = new URLSearchParams(location.search), path = q.get("path"), batch = q.get("batch");
     try {
-      if (path) {
+      if (batch === "new") {
+        if (!S.batch || S.batch.id) {
+          $("cv-body").innerHTML = `<p class="muted">${t("common.loading")}</p>`;
+          if (!(await openBatch(chosenPaths()))) return;
+        }
+        S.page = "outputs";
+      } else if (batch) {
+        S = { page: "results", batch: { id: batch }, selected: new Set(), viewer: null, notice: S.notice };
+        await loadResults();
+      } else if (path) {
         const view = q.get("view") === "files" ? "results" : "outputs";
         if (!S.info || S.path !== path) {
           S = { page: view, path, queue: [], form: null, selected: new Set(), viewer: null, out: null };
@@ -101,7 +114,8 @@
         S.page = view;
         if (view === "results") await loadResults();
       } else if (q.has("new")) {
-        S = { page: "pick", kind: KINDS[q.get("kind")] ? q.get("kind") : "video", search: "", next: 1, videos: [] };
+        S = { page: "pick", kind: KINDS[q.get("kind")] ? q.get("kind") : "video", search: "", next: 1, videos: [],
+          multi: q.has("multi"), chosen: new Set(q.has("multi") ? chosenPaths() : []) };
         await loadVideos();
       } else {
         S = { page: "home" };
@@ -113,9 +127,46 @@
   }
   const active = (r) => r.state === "queued" || r.state === "running";
 
+  // ── lote ──
+  const plan = (items, paths) => api("/api/convert/plan", "POST", { video_paths: paths || S.batch.videos.map((v) => v.video_path), items });
+  const queueItems = () => S.queue.map((q) => q.preset ? { preset: q.preset } : { spec: q.spec, name: q.name });
+
+  async function openBatch(paths) {
+    S = { page: "outputs", queue: [], form: null };
+    if (!paths.length) { go({ new: "", multi: "" }, true); return false; }
+    const found = (await api("/api/convert/plan", "POST", { video_paths: paths.slice(0, MAX_BATCH) })).videos;
+    if (new Set(found.map((v) => v.kind)).size > 1) throw new Error("mixed_kinds");
+    // a tela usa o primeiro arquivo legível como referência de formatos; cada arquivo é conferido no plano
+    let info = null, first = null, error = null;
+    for (const v of found) {
+      try { info = await api("/api/convert/source?video_path=" + encodeURIComponent(v.video_path)); first = v.video_path; break; }
+      catch (e) { error = e; }
+    }
+    if (!info) throw error;
+    info.original_tracks = [];
+    if (info.audios) info.source = { ...info.source, subs: [], transcripts: [] };
+    const profiles = (await api("/api/convert/profiles")).profiles;
+    S = { page: "outputs", batch: { videos: found }, path: first, queue: [], form: null, out: info.kind, info, profiles, plan: null };
+    await describeProfiles();
+    return true;
+  }
+
+  async function replan() {
+    if (!S.batch) return;
+    const mine = ++planSeq, state = S;
+    state.plan = null;
+    if (!state.queue.length) return;
+    try {
+      const p = await plan(queueItems());
+      if (mine === planSeq && state === S) { S.plan = p; render(); }
+    } catch (e) { fail(e); }
+  }
+  const skips = (errors) => Object.entries(errors).map(([code, n]) => t("cv.skipped", { n, why: errText(code) })).join(" ");
+
   // cada perfil salvo pode ou não valer para este original: o servidor diz
   async function describeProfiles() {
     const fits = S.profiles.filter((p) => S.info.outputs.includes(kindOf(p.spec)));
+    if (S.batch) { S.mine = fits; return; }          // no lote, o plano diz o que vale para cada arquivo
     S.mine = await Promise.all(fits.map(async (p) => {
       try { const c = await api("/api/convert/check", "POST", { video_path: S.path, spec: p.spec }); return { ...p, estimate: c.estimate_bytes }; }
       catch (e) { return { ...p, error: e.message }; }
@@ -131,8 +182,10 @@
 
   async function loadResults() {
     // o pedido mais recente primeiro; dentro dele, na ordem em que foi montado
-    S.rows = (await api("/api/convert?video_path=" + encodeURIComponent(S.path))).conversions
-      .sort((a, b) => ((b.job_id || 0) - (a.job_id || 0)) || String(b.created_at).localeCompare(String(a.created_at)) || (a.id - b.id));
+    // no lote, na ordem em que os arquivos foram escolhidos
+    S.rows = S.batch ? (await api("/api/convert?batch=" + encodeURIComponent(S.batch.id))).conversions.sort((a, b) => a.id - b.id)
+      : (await api("/api/convert?video_path=" + encodeURIComponent(S.path))).conversions
+        .sort((a, b) => ((b.job_id || 0) - (a.job_id || 0)) || String(b.created_at).localeCompare(String(a.created_at)) || (a.id - b.id));
     S.selected.forEach((id) => { if (!S.rows.some((r) => r.id === id && r.state === "ready")) S.selected.delete(id); });
     clearTimeout(poll);
     if (S.rows.some(active)) poll = setTimeout(async () => {
@@ -145,8 +198,9 @@
     // ao redesenhar, o foco volta para o mesmo controle
     const key = document.activeElement && document.activeElement.dataset.k;
     const head = { home: ["cv.home", "cv.homeHelp"], pick: ["cv.pick", "cv.pickHelp"], outputs: ["cv.outputs", "cv.outputsHelp"], results: ["cv.results", "cv.resultsHelp"] }[S.page];
-    $("cv-title").textContent = S.info && S.page === "results" ? S.info.video.name : t(head[0]);
-    $("cv-help").textContent = t(head[1]);
+    $("cv-title").textContent = S.batch && S.page !== "pick" ? t(S.page === "results" ? "cv.batch" : "cv.batchOutputs")
+      : S.info && S.page === "results" ? S.info.video.name : t(head[0]);
+    $("cv-help").textContent = t(S.batch && S.page !== "pick" ? (S.page === "results" ? "cv.batchHelp" : "cv.batchOutputsHelp") : head[1]);
     $("cv-head-actions").innerHTML = S.page === "home"
       ? `<button type="button" class="btn btn-primary" data-act="new" data-k="new">${t("cv.new")}</button>`
       : `<button type="button" class="btn" data-act="home" data-k="home">${t("cv.backHome")}</button>`;
@@ -161,27 +215,33 @@
     $("cv-steps").classList.toggle("hidden", !n);
     if (!n) return;
     $("cv-steps").innerHTML = ["cv.stepMedia", "cv.stepOutputs", "cv.stepRun"].map((label, i) => `<li class="${i < n ? "done" : ""}">
-      <button type="button" data-act="step" data-n="${i + 1}" data-k="step${i}" ${i + 1 === n ? 'aria-current="step"' : ""} ${i === 0 || (i === 1 && S.path) || (i === 2 && S.path) ? "" : "disabled"}>${i + 1}. ${t(label)}</button></li>`).join("");
+      <button type="button" data-act="step" data-n="${i + 1}" data-k="step${i}" ${i + 1 === n ? 'aria-current="step"' : ""} ${i === 0 || (i === 1 && (S.path || S.batch)) || (i === 2 && (S.batch ? S.batch.id : S.path)) || i + 1 === n ? "" : "disabled"}>${i + 1}. ${t(label)}</button></li>`).join("");
   }
 
   function homeHtml() {
     const groups = new Map();
-    S.rows.forEach((r) => { if (!groups.has(r.play_path)) groups.set(r.play_path, []); groups.get(r.play_path).push(r); });
+    S.rows.forEach((r) => { const key = r.batch ? "#" + r.batch : r.play_path; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(r); });
     if (!groups.size) return `<p class="cv-empty muted">${t("cv.homeEmpty")}</p>`;
     return `<ul class="cv-list">${[...groups].map(([path, rows]) => {
       const run = rows.filter(active).length, ready = rows.filter((r) => r.state === "ready").length;
-      return `<li class="cv-item"><div class="cv-name"><b>${esc(rows[0].video_name)}</b><span>${esc(t("cv.counts", { ready, running: run }))}</span></div>
-        <button type="button" class="btn" data-act="open" data-path="${esc(path)}" data-k="open${esc(path)}">${t("cv.open")}</button></li>`;
+      const batch = rows[0].batch;
+      const name = batch ? t("cv.batchName", { n: new Set(rows.map((r) => r.play_path)).size, date: new Date(rows[0].created_at).toLocaleString(VFI18N.locale(), { dateStyle: "short", timeStyle: "short" }) }) : rows[0].video_name;
+      return `<li class="cv-item"><div class="cv-name"><b>${esc(name)}</b><span>${esc(t("cv.counts", { ready, running: run }))}</span></div>
+        <button type="button" class="btn" data-act="open" ${batch ? `data-batch="${esc(batch)}"` : `data-path="${esc(path)}"`} data-k="open${esc(path)}">${t("cv.open")}</button></li>`;
     }).join("")}</ul>`;
   }
 
   function pickHtml() {
     const kinds = `<div class="cv-chips" role="group" aria-label="${esc(t("cv.mediaType"))}">${Object.entries(KINDS).map(([k, label]) =>
       `<button type="button" class="btn" data-act="kind" data-kind="${k}" data-k="kind${k}" aria-pressed="${k === S.kind}">${t(label)}</button>`).join("")}</div>`;
-    return `${kinds}<form id="cv-search" role="search"><input type="search" class="input" id="cv-q" data-k="q" value="${esc(S.search)}" placeholder="${esc(t("cv.search"))}" aria-label="${esc(t("cv.search"))}"></form>
-      <div class="cv-grid">${S.videos.map((v) => `<button type="button" class="cv-pick" data-act="open-new" data-path="${esc(v.video_path)}" data-k="v${esc(v.video_path)}">
+    const multi = `<div class="cv-bar cv-multi"><button type="button" class="btn" data-act="multi" data-k="multi" aria-pressed="${S.multi}">${t("cv.multi")}</button>
+      ${S.multi ? `<span role="status">${esc(t("cv.chosen", { n: S.chosen.size, max: MAX_BATCH }))}</span>
+        <span class="cv-chips"><button type="button" class="btn" data-act="all" data-k="all">${t("cv.selectShown")}</button>
+        <button type="button" class="btn btn-primary" data-act="batch" data-k="batch" ${S.chosen.size ? "" : "disabled"}>${t("cv.next")}</button></span>` : ""}</div>`;
+    return `${kinds}${multi}<form id="cv-search" role="search"><input type="search" class="input" id="cv-q" data-k="q" value="${esc(S.search)}" placeholder="${esc(t("cv.search"))}" aria-label="${esc(t("cv.search"))}"></form>
+      <div class="cv-grid">${S.videos.map((v) => `<button type="button" class="cv-pick" data-act="${S.multi ? "choose" : "open-new"}" ${S.multi ? `aria-pressed="${S.chosen.has(v.video_path)}"` : ""} data-path="${esc(v.video_path)}" data-k="v${esc(v.video_path)}">
         ${S.kind === "audio" ? "" : `<span class="cv-thumb"><img loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(v.video_path)}" onerror="this.remove()"></span>`}
-        <b>${esc(v.video_name)}</b></button>`).join("")}</div>
+        <b>${S.multi && S.chosen.has(v.video_path) ? "✓ " : ""}${esc(v.video_name)}</b></button>`).join("")}</div>
       ${S.videos.length ? "" : `<p class="cv-empty muted">${t("cv.noItems")}</p>`}
       ${S.next ? `<p><button type="button" class="btn" data-act="more" data-k="more">${t("cv.more")}</button></p>` : ""}`;
   }
@@ -191,8 +251,23 @@
     if (src.kind === "image") return [["cv.format", src.ext.toUpperCase()], ["cv.dimensions", `${src.width}×${src.height}`],
       ["cv.location", t(src.gps ? "cv.hasGps" : "cv.noGps")], ["cv.size", size(src.size)]];
     const video = src.kind === "video" ? [["cv.video", `${codec(src.vcodec)} · ${src.width}×${src.height}${src.fps ? " · " + src.fps + " fps" : ""}`]] : [];
+    const subs = src.kind === "video" ? [["cv.subs", subSources().map((x) => x[1]).join(", ") || t("cv.noSubsShort")]] : [];
     return [["cv.container", src.ext.toUpperCase()], ...video, ["cv.audio", src.tracks.length ? tracks() : t("cv.noAudio")],
-      ["cv.duration", clock(src.duration)], ["cv.size", size(src.size)]];
+      ...subs, ["cv.duration", clock(src.duration)], ["cv.size", size(src.size)]];
+  }
+
+  // legendas disponíveis: as que o VidFind transcreveu e as que já vêm no arquivo
+  function subSources(burn) {
+    const src = S.info.source;
+    return [...(src.transcripts || []).map((x) => ["t:" + x.key, t("cv.subTranscript", { lang: x.lang || "?" })]),
+      ...(src.subs || []).filter((x) => !burn || x.text).map((x) => ["o" + x.n, t("cv.subOriginal", { n: x.n, lang: x.language || "?" })])];
+  }
+
+  function filesHtml() {
+    return `<section class="card box cv-orig" aria-labelledby="cv-orig-title">
+      <h2 class="section-title" id="cv-orig-title">${esc(t("cv.batchFiles", { n: S.batch.videos.length }))}</h2>
+      <ul class="cv-files">${S.batch.videos.map((v, i) => `<li><span>${esc(v.name)}</span>
+        <button type="button" class="btn" data-act="unfile" data-i="${i}" data-k="unfile${i}" aria-label="${esc(t("cv.remove", { name: v.name }))}" ${S.batch.videos.length > 1 ? "" : "disabled"}>✕</button></li>`).join("")}</ul></section>`;
   }
 
   function originalHtml() {
@@ -215,21 +290,27 @@
     const toggle = S.info.outputs.length > 1 ? `<div class="cv-chips" role="group" aria-label="${esc(t("cv.outputKind"))}">${S.info.outputs.map((k) =>
       `<button type="button" class="btn" data-act="out" data-kind="${k}" data-k="out${k}" aria-pressed="${k === S.out}">${t(k === "video" ? "cv.video" : "cv.audioOnly")}</button>`).join("")}</div>` : "";
     const presets = S.info.presets.filter((p) => kindOf(p.spec) === S.out).map((p) => `<button type="button" class="btn" data-act="preset" data-key="${p.key}" data-k="preset${p.key}"
-      ${p.error || inQueue(p.key) ? "disabled" : ""} title="${esc(p.error ? errText(p.error) : describe(p.spec, p.spec.acodec === "none" ? [] : S.info.original_tracks))}">+ ${t("cv.preset." + p.key)}</button>`).join("");
+      ${(p.error && !S.batch) || inQueue(p.key) ? "disabled" : ""} title="${esc(p.error && !S.batch ? errText(p.error) : describe(p.spec, p.spec.acodec === "none" ? [] : S.info.original_tracks))}">+ ${t("cv.preset." + p.key)}</button>`).join("");
     const saved = S.mine.filter((p) => kindOf(p.spec) === S.out);
     const mine = saved.length ? `<h3 class="cv-note">${t("cv.mine")}</h3><ul class="cv-list">${saved.map((p) => `<li class="cv-item">
-      <div class="cv-name"><b>${esc(p.name)}</b><span class="${p.error ? "cv-warn" : ""}">${esc(p.error ? errText(p.error) : describe(p.spec) + " · ~" + size(p.estimate))}</span></div>
+      <div class="cv-name"><b>${esc(p.name)}</b><span class="${p.error ? "cv-warn" : ""}">${esc(p.error ? errText(p.error) : describe(p.spec) + (S.batch ? "" : " · ~" + size(p.estimate)))}</span></div>
       <button type="button" class="btn" data-act="use" data-id="${p.id}" data-k="use${p.id}" ${p.error ? "disabled" : ""}>+ ${t("cv.use")}</button>
       <button type="button" class="btn" data-act="edit" data-id="${p.id}" data-k="edit${p.id}">${t("common.edit")}</button>
       <button type="button" class="btn btn-danger" data-act="drop" data-id="${p.id}" data-k="drop${p.id}">${t("common.delete")}</button></li>`).join("")}</ul>` : "";
     const queue = S.queue.map((q, i) => `<li class="cv-item" draggable="true" data-i="${i}">
       <span aria-hidden="true">≡</span><b>${i + 1}</b>
-      <div class="cv-name"><b>${esc(itemName(q))}</b><span>${esc(describe(q.spec, q.spec.acodec === "none" ? [] : q.tracks || S.info.original_tracks))} · ~${size(q.estimate)}</span></div>
+      <div class="cv-name"><b>${esc(itemName(q))}</b><span>${esc(describe(q.spec, q.spec.acodec === "none" ? [] : q.tracks || S.info.original_tracks))}${S.batch ? "" : " · ~" + size(q.estimate)}</span>
+        ${S.batch && S.plan && S.plan.items[i] ? `<span>${esc(t("cv.fits", { n: S.plan.items[i].fits, total: S.batch.videos.length, size: size(S.plan.items[i].estimate_bytes) }))}</span>
+          <span class="cv-warn">${esc(skips(S.plan.items[i].errors))}</span>` : ""}</div>
       <button type="button" class="btn" data-act="up" data-i="${i}" data-k="up${i}" aria-label="${esc(t("cv.moveUp", { name: itemName(q) }))}" ${i ? "" : "disabled"}>↑</button>
       <button type="button" class="btn" data-act="down" data-i="${i}" data-k="down${i}" aria-label="${esc(t("cv.moveDown", { name: itemName(q) }))}" ${i < S.queue.length - 1 ? "" : "disabled"}>↓</button>
       <button type="button" class="btn" data-act="remove" data-i="${i}" data-k="remove${i}" aria-label="${esc(t("cv.remove", { name: itemName(q) }))}">✕</button></li>`).join("");
-    const total = S.queue.reduce((a, q) => a + q.estimate, 0);
-    return `<div class="cv-cols">${originalHtml()}
+    const planned = S.plan ? S.plan.items : [];
+    const total = S.batch ? planned.reduce((a, x) => a + x.estimate_bytes, 0) : S.queue.reduce((a, q) => a + q.estimate, 0);
+    const files = S.batch ? planned.reduce((a, x) => a + x.fits, 0) : S.queue.length;
+    const summary = !S.queue.length ? t("cv.keeps") : !S.batch ? t("cv.total", { size: size(total) })
+      : S.sending || (S.plan ? t("cv.batchTotal", { n: files, size: size(total) }) : t("cv.checking"));
+    return `<div class="cv-cols">${S.batch ? filesHtml() : originalHtml()}
       <section class="cv-out" aria-labelledby="cv-out-title"><h2 class="section-title" id="cv-out-title">${t("cv.toMake")}</h2>
         ${toggle}
         <div class="cv-chips">${presets}
@@ -237,8 +318,8 @@
         ${mine}
         ${S.form ? { video: formHtml, audio: audioFormHtml, image: imageFormHtml }[S.out]() : ""}
         ${S.queue.length ? `<ol class="cv-list" aria-label="${esc(t("cv.order"))}">${queue}</ol>` : `<p class="cv-empty muted">${t("cv.queueEmpty")}</p>`}
-        <div class="cv-bar"><span class="muted">${esc(S.queue.length ? t("cv.total", { size: size(total) }) : t("cv.keeps"))}</span>
-          <button type="button" class="btn btn-primary" data-act="start" data-k="start" ${S.queue.length && !S.busy ? "" : "disabled"}>${t("cv.start")}</button></div>
+        <div class="cv-bar"><span class="muted" role="status">${esc(summary)}</span>
+          <button type="button" class="btn btn-primary" data-act="start" data-k="start" ${S.queue.length && files && !S.busy ? "" : "disabled"}>${t("cv.start")}</button></div>
       </section></div>`;
   }
 
@@ -273,7 +354,7 @@
     const x = S.form.spec, src = S.info.source, { sel, num, time } = fields();
     const lossy = !LOSSLESS.includes(x.fmt);
     const output = sel("fmt", t("cv.format"), Object.entries(AFMT))
-      + (src.tracks.length > 1 ? sel("track", t("cv.sourceTrack"), src.tracks.map((a, i) => [i + 1, `${i + 1} · ${a.language || codec(a.codec)}`])) : "")
+      + (src.tracks.length > 1 && !S.batch ? sel("track", t("cv.sourceTrack"), src.tracks.map((a, i) => [i + 1, `${i + 1} · ${a.language || codec(a.codec)}`])) : "")
       + sel("abr", t("cv.abr"), ["96", "128", "192", "256", "320"].map((v) => [v, v + " kbps"]), !lossy)
       + sel("ch", t("cv.ch"), [["orig", t("cv.asOriginal")], ["2", t("cv.stereo")], ["1", "Mono"]])
       + sel("sr", t("cv.sr"), [["orig", t("cv.asOriginal")], ["44.1", "44.1 kHz"], ["48", "48 kHz"], ["96", "96 kHz", x.fmt === "mp3"]], x.fmt === "opus");
@@ -298,8 +379,10 @@
     const f = S.form, x = f.spec, src = S.info.source, ok = S.info.compat[x.cont], { sel, num } = fields();
     const fits = (list, v, label) => [v, list.includes(v) ? label : label + " — " + t("cv.notIn", { cont: x.cont.toUpperCase() }), !list.includes(v)];
     const copy = x.vcodec === "orig", mute = x.acodec === "none", keep = x.acodec === "orig";
-    const video = sel("vcodec", t("cv.vcodec"), ["orig", "h264", "h265", "av1", "vp9", "prores"].map((c) => fits(ok.video, c, c === "orig" ? t("cv.keepCodec", { codec: codec(src.vcodec) }) : codec(c))))
-      + sel("res", t("cv.res"), [["orig", t("cv.keepRes", { h: src.height })], ...["4320", "2160", "1440", "1080", "720", "480"].map((r) => [r, RES[r]]), ["custom", t("cv.otherRes")]], copy)
+    const burn = x.subs === "burn";
+    const video = sel("vcodec", t("cv.vcodec"), ["orig", "h264", "h265", "av1", "vp9", "prores"].map((c) => fits(burn ? ok.video.filter((v) => v !== "orig") : ok.video, c,
+        c === "orig" ? (S.batch ? t("cv.copyVideo") : t("cv.keepCodec", { codec: codec(src.vcodec) })) : codec(c))))
+      + sel("res", t("cv.res"), [["orig", S.batch ? t("cv.origSize") : t("cv.keepRes", { h: src.height })], ...["4320", "2160", "1440", "1080", "720", "480"].map((r) => [r, RES[r]]), ["custom", t("cv.otherRes")]], copy)
       + (!copy && x.res === "custom" ? num("w", t("cv.width")) + num("h", t("cv.height")) : "")
       + sel("fps", t("cv.fps"), [["orig", t("cv.asOriginal")], ...["24", "25", "30", "50", "60"].map((v) => [v, v])], copy)
       + sel("rate", t("cv.rate"), [["high", t("cv.q.high")], ["balanced", t("cv.q.balanced")], ["economy", t("cv.q.economy")], ...["4", "8", "16", "50"].map((v) => [v, v + " Mbps"])], copy || x.vcodec === "prores");
@@ -307,7 +390,7 @@
       + sel("abr", t("cv.abr"), ["96", "128", "192", "256", "320"].map((v) => [v, v + " kbps"]), keep || mute || x.acodec === "flac" || x.acodec === "pcm")
       + sel("ch", t("cv.ch"), [["orig", t("cv.asOriginal")], ["2", t("cv.stereo")], ["1", "Mono"]], keep || mute)
       + sel("sr", t("cv.sr"), [["orig", t("cv.asOriginal")], ["44.1", "44.1 kHz"], ["48", "48 kHz"], ["96", "96 kHz"]], keep || mute || x.acodec === "opus");
-    const sources = [...src.tracks.map((a, i) => ["o" + a.n, t("cv.fromOriginal", { n: i + 1 })]), ...S.info.audios.map((a) => ["a" + a.id, t("cv.fromArchive", { name: a.name })])];
+    const sources = S.batch ? [] : [...src.tracks.map((a, i) => ["o" + a.n, t("cv.fromOriginal", { n: i + 1 })]), ...S.info.audios.map((a) => ["a" + a.id, t("cv.fromArchive", { name: a.name })])];
     const langs = ["pt", "en", "es", "und"];
     const list = tracksNow();
     const tracks = mute || !sources.length ? "" : `<fieldset><legend>${t("cv.tracks")}</legend>
@@ -322,7 +405,21 @@
       <button type="button" class="btn" data-act="tadd" data-k="tadd" ${list.length >= S.info.max_tracks ? "disabled" : ""}>+ ${t("cv.addTrack")}</button>
       <p class="cv-note">${t("cv.tracksHelp")}</p></fieldset>`;
     return customBox(group(t("cv.output"), sel("cont", t("cv.container"), ["mp4", "mkv", "mov", "webm"].map((c) => [c, c.toUpperCase()])))
-      + group(t("cv.video"), video) + group(t("cv.audio"), audio) + tracks);
+      + group(t("cv.video"), video) + group(t("cv.audio"), audio) + tracks + subsHtml());
+  }
+
+  function subsHtml() {
+    const x = S.form.spec, { sel } = fields(), burn = x.subs === "burn", list = subSources(burn), src = S.info.source;
+    const general = burn ? [["auto", t("cv.subAuto")]] : [["all", t("cv.subAll")]];
+    if (S.batch || (src.subs || []).length) general.push(["orig", t(burn ? "cv.subFirstOriginal" : "cv.subOnlyOriginal")]);
+    const none = !S.batch && !subSources().length;
+    let body = sel("subs", t("cv.subsMode"), [["none", t("cv.subs.none")], ["embed", t("cv.subs.embed"), none], ["burn", t("cv.subs.burn"), none]]);
+    if (x.subs !== "none") body += sel("sub_src", t("cv.subSrc"), [...general, ...list]);
+    if (burn) body += sel("sub_size", t("cv.subSize"), ["small", "medium", "large"].map((v) => [v, t("cv.size." + v)]))
+      + sel("sub_color", t("cv.subColor"), [["white", t("cv.white")], ["yellow", t("cv.yellow")]])
+      + sel("sub_bg", t("cv.subBg"), [["outline", t("cv.outline")], ["box", t("cv.box")]])
+      + sel("sub_pos", t("cv.subPos"), [["bottom", t("cv.bottom")], ["top", t("cv.top")]]);
+    return group(t("cv.subs"), body) + `<p class="cv-note">${t(none ? "cv.noSubsHelp" : S.batch ? "cv.subBatchHelp" : "cv.subHelp")}</p>`;
   }
 
   // o perfil guarda só a forma; "nada muda" neste original não impede de salvar
@@ -332,19 +429,27 @@
     const f = S.form, c = f.check;
     if (!c) return `<p class="cv-note">${t("cv.checking")}</p>`;
     if (c.error) return `<p class="cv-warn">${esc(errText(c.error))}</p>`;
+    if (S.batch) {
+      return `<p>${esc(describe(c.spec))} · ${esc(t("cv.fits", { n: c.fits, total: S.batch.videos.length, size: size(c.estimate_bytes) }))}</p>
+        <p class="cv-warn">${esc(skips(c.errors))}</p>`;
+    }
     if (S.out !== "video") {
       return `<p>${esc(t("cv.willMake", { what: describe(c.spec), size: size(c.estimate_bytes) }))}</p>
         <p class="cv-note">${esc([c.playable ? "" : t("cv.n.download"), S.info.source.animated ? t("cv.n.animated") : "",
           c.spec.fmt === "tiff" && c.spec.meta !== "none" ? t("cv.n.tiffMeta") : ""].filter(Boolean).join(" "))}</p>`;
     }
-    const notes = [c.copy_video ? t("cv.n.copy") : "", c.upscale ? t("cv.n.upscale") : "", c.playable ? "" : t("cv.n.download"),
+    const notes = [c.copy_video ? t("cv.n.copy") : "", c.spec.subs === "embed" ? t("cv.n.embed") : c.spec.subs === "burn" ? t("cv.n.burn") : "", c.upscale ? t("cv.n.upscale") : "", c.playable ? "" : t("cv.n.download"),
       f.spec.acodec !== "none" && tracksNow().length > 1 ? t("cv.n.tracks") : ""].filter(Boolean).join(" ");
     return `<p>${esc(t("cv.willMake", { what: describe(c.spec, c.spec.acodec === "none" ? [] : tracksNow()), size: size(c.estimate_bytes) }))}</p><p class="cv-note">${esc(notes)}</p>`;
   }
 
   function changed() {       // corrige o que o contêiner não aceita e pergunta ao servidor
     const f = S.form, x = f.spec;
-    if (S.out === "video") fixVideo(x);
+    if (S.out === "video") {
+      if (x.subs === "burn" && x.sub_src === "all") x.sub_src = "auto";
+      if (x.subs === "embed" && x.sub_src === "auto") x.sub_src = "all";
+      fixVideo(x);
+    }
     if (x.fmt === "mp3" && x.sr === "96") x.sr = "orig";
     f.check = null;
     render();
@@ -352,14 +457,19 @@
     const seq = ++checkSeq;
     checkTimer = setTimeout(async () => {
       let res;
-      try { res = await api("/api/convert/check", "POST", { video_path: S.path, spec: x, tracks: f.tracks }); }
+      try {
+        if (S.batch) {                               // conferido em todos os arquivos
+          const item = (await plan([{ spec: x }])).items[0];
+          res = item.fits ? item : { error: Object.keys(item.errors)[0] };
+        } else res = await api("/api/convert/check", "POST", { video_path: S.path, spec: x, tracks: f.tracks });
+      }
       catch (e) { res = { error: e.message }; }
       if (seq === checkSeq && S.form === f) { f.check = res; render(); }
     }, 250);
   }
   function fixVideo(x) {
     const ok = S.info.compat[x.cont];
-    if (!ok.video.includes(x.vcodec)) x.vcodec = ok.video.find((c) => c !== "orig");
+    if (!ok.video.includes(x.vcodec) || (x.subs === "burn" && x.vcodec === "orig")) x.vcodec = ok.video.find((c) => c !== "orig");
     if (x.acodec !== "none" && x.acodec !== "orig" && !ok.audio.includes(x.acodec)) x.acodec = ok.audio.find((c) => c !== "orig");
     // copiar o áudio não serve se alguma faixa (do original ou do acervo) não cabe no contêiner
     const external = tracksNow().some((tr) => { const a = S.info.audios.find((y) => "a" + y.id === tr.src); return a && !a.copy.includes(x.cont); });
@@ -369,12 +479,19 @@
 
   // ── resultados ─────────────────────────────────────────────
   function renderResults() {
-    if (!$("cv-rows")) $("cv-body").innerHTML = `<p class="muted" id="cv-status" role="status"></p><div id="cv-viewer"></div><ul class="cv-list" id="cv-rows"></ul><p class="cv-chips" id="cv-actions" style="margin-top:12px"></p>`;
+    if (!$("cv-rows")) $("cv-body").innerHTML = `<p class="muted" id="cv-status" role="status"></p><progress class="cv-progress hidden" id="cv-total" max="100"></progress><div id="cv-viewer"></div><ul class="cv-list" id="cv-rows"></ul><p class="cv-chips" id="cv-actions" style="margin-top:12px"></p>`;
     const running = S.rows.some(active);
-    $("cv-status").textContent = !S.rows.length ? t("cv.noResults") : t(running ? "cv.running" : "cv.allDone");
+    const count = (state) => S.rows.filter((r) => r.state === state).length;
+    $("cv-status").textContent = !S.rows.length ? t("cv.noResults") : S.batch
+      ? [t("cv.batchCount", { n: count("ready"), total: S.rows.length }), count("failed") ? t("cv.batchFailed", { n: count("failed") }) : "", S.notice || ""].filter(Boolean).join(" · ")
+      : t(running ? "cv.running" : "cv.allDone");
+    const bar = $("cv-total");
+    bar.classList.toggle("hidden", !(S.batch && running));
+    bar.value = S.rows.reduce((a, r) => a + (r.state === "ready" ? 100 : r.state === "running" ? r.progress : 0), 0) / (S.rows.length || 1);
+    bar.setAttribute("aria-label", t("cv.batchProgress"));
     const file = (r, dl) => `/api/convert/${r.id}/file${dl ? "?download=1" : ""}`;
     $("cv-rows").innerHTML = S.rows.map((r) => {
-      const name = itemName(r), ready = r.state === "ready";
+      const name = S.batch ? r.video_name + " — " + itemName(r) : itemName(r), ready = r.state === "ready";
       return `<li class="cv-item">
         <input type="checkbox" data-sel="${r.id}" data-k="sel${r.id}" aria-label="${esc(t("cv.select", { name }))}" ${S.selected.has(r.id) ? "checked" : ""} ${ready ? "" : "disabled"}>
         <div class="cv-name"><b>${esc(name)}</b><span>${esc(describe(r.spec, r.tracks))} · ${ready ? size(r.size_bytes) : "~" + size(r.estimate_bytes)}</span>
@@ -386,7 +503,9 @@
         ${r.can_delete && r.state !== "running" ? `<button type="button" class="btn btn-danger" data-act="del" data-id="${r.id}" data-k="del${r.id}" aria-label="${esc(t("common.delete") + " " + name)}">${t("common.delete")}</button>` : ""}</li>`;
     }).join("");
     $("cv-actions").innerHTML = `<button type="button" class="btn" data-act="dlsel" data-k="dlsel" ${S.selected.size ? "" : "disabled"}>${t("cv.downloadSel", { n: S.selected.size })}</button>
-      <button type="button" class="btn" data-act="another" data-k="another">${t("cv.addOutputs")}</button>`;
+      ${S.batch ? `<button type="button" class="btn" data-act="selready" data-k="selready" ${count("ready") ? "" : "disabled"}>${t("cv.selectReady")}</button>
+        <button type="button" class="btn btn-danger" data-act="stop" data-k="stop" ${running ? "" : "disabled"}>${t("cv.cancelRest")}</button>`
+      : `<button type="button" class="btn" data-act="another" data-k="another">${t("cv.addOutputs")}</button>`}`;
     // a prévia fica fora da lista: a atualização do progresso não reinicia o vídeo
     const box = $("cv-viewer"), row = S.rows.find((r) => r.id === S.viewer);
     if (!row) box.innerHTML = "";
@@ -407,13 +526,35 @@
     kind: (el) => go({ new: "", kind: el.dataset.kind }, true),
     out: (el) => { S.out = el.dataset.kind; S.form = null; render(); },
     home: () => go({}),
-    step: (el) => go(el.dataset.n === "1" ? { new: "", kind: S.info ? S.info.kind : S.kind } : el.dataset.n === "2" ? { path: S.path } : { path: S.path, view: "files" }),
-    open: (el) => go({ path: el.dataset.path, view: "files" }),
+    step: (el) => go(el.dataset.n === "1" ? { new: "", kind: S.info ? S.info.kind : S.kind || "video", ...(S.batch ? { multi: "" } : {}) }
+      : S.batch ? { batch: el.dataset.n === "2" ? "new" : S.batch.id }
+      : el.dataset.n === "2" ? { path: S.path } : { path: S.path, view: "files" }),
+    open: (el) => go(el.dataset.batch ? { batch: el.dataset.batch } : { path: el.dataset.path, view: "files" }),
+    multi: () => { S.multi = !S.multi; S.chosen.clear(); render(); },
+    choose: (el) => {
+      const path = el.dataset.path;
+      if (S.chosen.has(path)) S.chosen.delete(path); else if (S.chosen.size < MAX_BATCH) S.chosen.add(path);
+      render();
+    },
+    all: () => { S.videos.forEach((v) => { if (S.chosen.size < MAX_BATCH) S.chosen.add(v.video_path); }); render(); },
+    batch: () => { sessionStorage.setItem(BATCH_KEY, JSON.stringify([...S.chosen])); S = { page: "home" }; go({ batch: "new" }); },
+    unfile: async (el) => {
+      S.batch.videos.splice(Number(el.dataset.i), 1);
+      sessionStorage.setItem(BATCH_KEY, JSON.stringify(S.batch.videos.map((v) => v.video_path)));
+      render(); await replan(); if (S.form) changed();
+    },
+    selready: () => { S.rows.forEach((r) => { if (r.state === "ready") S.selected.add(r.id); }); renderResults(); },
+    stop: async () => {
+      if (!confirm(t("cv.confirmCancel"))) return;
+      const jobs = [...new Set(S.rows.filter((r) => active(r) && r.job_id).map((r) => r.job_id))];
+      for (const id of jobs) await fetch(`/api/jobs/${id}/cancel`, { method: "POST" });
+      await loadResults(); render(); $("cv-title").focus();
+    },
     "open-new": (el) => go({ path: el.dataset.path }),
     more: async () => { await loadVideos(); render(); },
     player: () => { localStorage.setItem("vf-cv-player", localStorage.getItem("vf-cv-player") === "0" ? "1" : "0"); render(); },
-    preset: (el) => { const p = S.info.presets.find((x) => x.key === el.dataset.key); S.queue.push(item({ preset: p.key, spec: p.spec, estimate: p.estimate_bytes })); render(); },
-    use: (el) => { const p = S.mine.find((x) => x.id === Number(el.dataset.id)); S.queue.push(item({ name: p.name, spec: p.spec, estimate: p.estimate })); render(); },
+    preset: (el) => { const p = S.info.presets.find((x) => x.key === el.dataset.key); S.queue.push(item({ preset: p.key, spec: p.spec, estimate: p.estimate_bytes })); render(); return replan(); },
+    use: (el) => { const p = S.mine.find((x) => x.id === Number(el.dataset.id)); S.queue.push(item({ name: p.name, spec: p.spec, estimate: p.estimate })); render(); return replan(); },
     custom: () => { if (S.form) { S.form = null; render(); } else { S.form = { id: null, name: "", spec: { ...S.info.bases[S.out] }, tracks: null }; changed(); } },
     edit: (el) => { const p = S.mine.find((x) => x.id === Number(el.dataset.id)); S.form = { id: p.id, name: p.name, spec: { ...S.info.bases[S.out], ...p.spec }, tracks: null }; changed(); },
     drop: async (el) => {
@@ -422,7 +563,7 @@
       await api("/api/convert/profiles/" + p.id, "DELETE");
       S.profiles = S.profiles.filter((x) => x.id !== p.id); S.mine = S.mine.filter((x) => x.id !== p.id); render();
     },
-    add: () => { const f = S.form; S.queue.push(item({ name: f.name.trim(), spec: f.check.spec, tracks: f.tracks, estimate: f.check.estimate_bytes })); S.form = null; render(); },
+    add: () => { const f = S.form; S.queue.push(item({ name: f.name.trim(), spec: f.check.spec, tracks: f.tracks, estimate: f.check.estimate_bytes })); S.form = null; render(); return replan(); },
     save: async () => {
       const f = S.form;
       await api("/api/convert/profiles" + (f.id ? "/" + f.id : ""), f.id ? "PATCH" : "POST", { name: f.name.trim(), spec: f.spec });
@@ -430,13 +571,14 @@
     },
     up: (el) => move(Number(el.dataset.i), -1),
     down: (el) => move(Number(el.dataset.i), 1),
-    remove: (el) => { S.queue.splice(Number(el.dataset.i), 1); render(); },
+    remove: (el) => { S.queue.splice(Number(el.dataset.i), 1); render(); return replan(); },
     tadd: () => editTracks((l) => l.push({ src: S.info.audios.length ? "a" + S.info.audios[0].id : "o1", lang: "und", delay: 0 })),
     tdel: (el) => editTracks((l) => l.splice(Number(el.dataset.i), 1)),
     tdef: (el) => editTracks((l) => l.unshift(...l.splice(Number(el.dataset.i), 1))),
     tup: (el) => editTracks((l) => { const i = Number(el.dataset.i); [l[i - 1], l[i]] = [l[i], l[i - 1]]; }),
     tdown: (el) => editTracks((l) => { const i = Number(el.dataset.i); [l[i + 1], l[i]] = [l[i], l[i + 1]]; }),
     start: async () => {
+      if (S.batch) return startBatch();
       S.busy = true; render();
       try {
         await api("/api/convert", "POST", { video_path: S.path, items: S.queue.map((q) => q.preset ? { preset: q.preset } : { spec: q.spec, tracks: q.tracks, name: q.name }) });
@@ -456,7 +598,28 @@
       const a = document.createElement("a"); a.href = `/api/convert/${id}/file?download=1`; a.download = ""; document.body.append(a); a.click(); a.remove();
     }, i * 700)),
   };
-  function move(i, step) { const [x] = S.queue.splice(i, 1); S.queue.splice(i + step, 0, x); render(); }
+  function move(i, step) { const [x] = S.queue.splice(i, 1); S.queue.splice(i + step, 0, x); render(); return replan(); }
+
+  // um pedido por arquivo: os que o plano recusou ficam de fora, e uma falha não derruba os outros
+  async function startBatch() {
+    const state = S, id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+    state.busy = true;
+    try {
+      const items = queueItems(), found = await plan(items);
+      const todo = found.videos.map((v) => ({ path: v.video_path, items: items.filter((_, i) => !v.errors[i]) })).filter((v) => v.items.length);
+      let sent = 0, failed = 0, last = null;
+      for (const [i, v] of todo.entries()) {
+        state.sending = t("cv.sending", { n: i + 1, total: todo.length });
+        if (S === state) render();
+        try { await api("/api/convert", "POST", { video_path: v.path, items: v.items, batch: id }); sent++; }
+        catch (e) { failed++; last = e; }
+      }
+      if (!sent) throw last || new Error("no_items");
+      if (S !== state) return;
+      S.notice = failed ? t("cv.notSent", { n: failed, why: errText(last.message) }) : "";
+      go({ batch: id });
+    } finally { state.busy = false; state.sending = ""; if (S === state) render(); }
+  }
 
   const root = document.querySelector(".container");
   root.addEventListener("click", async (e) => {
@@ -495,7 +658,7 @@
     const li = e.target.closest("li[data-i]");
     if (!li || dragFrom === null) return;
     e.preventDefault();
-    const [x] = S.queue.splice(dragFrom, 1); S.queue.splice(Number(li.dataset.i), 0, x); dragFrom = null; render();
+    const [x] = S.queue.splice(dragFrom, 1); S.queue.splice(Number(li.dataset.i), 0, x); dragFrom = null; render(); replan();
   });
   root.addEventListener("dragend", () => { dragFrom = null; });
 

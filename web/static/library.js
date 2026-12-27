@@ -231,6 +231,7 @@
     bar.innerHTML = `<button type="button" class="btn btn-secondary" data-move="all">${t("lib.selectPage")}</button>`
       + (picked.size ? `<span>${t("mv.selected", { n: picked.size })}</span><select class="input" id="move-to" aria-label="${t("mv.to")}"></select>
         <button type="button" class="btn btn-primary" data-move="go">${t("mv.move")}</button>
+        <button type="button" class="btn" data-move="convert">${t("mv.convert")}</button>
         <button type="button" class="btn btn-ghost" data-move="clear">${t("mv.clear")}</button>` : `<span>${t("mv.hint")}</span>`)
       + `<span role="status">${esc(msg || "")}</span>`;
     if (!picked.size) return;
@@ -239,6 +240,11 @@
   }
 
   async function move(what) {
+    if (what === "convert") {           // o conversor confere o tipo e o limite do lote
+      sessionStorage.setItem("vf-cv-batch", JSON.stringify([...picked]));
+      location.href = "/convert?batch=new";
+      return;
+    }
     if (what === "clear") picked.clear();
     if (what === "all") items.forEach((v) => { if (v.video_id) picked.add(v.video_path); });
     if (what !== "go") { results(); return moveBar(); }
