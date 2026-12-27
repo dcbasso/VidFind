@@ -37,10 +37,16 @@ window.VFAudio = (() => {
     button.disabled = false;
   }
 
+  // item de áudio recém-enviado ainda pode estar sem ficha técnica: ele tem ao menos uma faixa
+  function audioTracks() {
+    const tech = ctx.getTech();
+    return tech && tech.status === "ok" ? tech.audio : ctx.isAudio ? [{}] : [];
+  }
+
   function draw() {
     if (!ctx) return;
-    const tech = ctx.getTech(), tracks = (tech && tech.status === "ok" && tech.audio) || [];
-    box.hidden = !tech || tech.status !== "ok" || (!tracks.length && ctx.isAudio);
+    const tracks = audioTracks(), known = ctx.getTech()?.status === "ok";
+    box.hidden = !tracks.length && (ctx.isAudio || !known);
     if (box.hidden) return;
     const exportPart = !tracks.length ? "" : `
       <h3>${t("au.export")}</h3>
@@ -192,7 +198,7 @@ window.VFAudio = (() => {
       if (!r.ok) return;
       data = await r.json();
     } catch (e) { return; }
-    const tech = ctx.getTech(), tracks = (tech && tech.status === "ok" && tech.audio) || [];
+    const tracks = audioTracks();
     const meta = [...Object.entries(data.tags), ...Object.entries(data.ixml).map(([k, v]) => ["iXML " + k, Array.isArray(v) ? v.filter(Boolean).join(", ") : v])];
     const rights = data.rights;
     const field = (key, type = "text") => `<label class="rt-field">${t("rt." + key)}<input type="${type}" name="${key}" maxlength="200" value="${esc(rights[key])}"></label>`;
