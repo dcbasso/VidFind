@@ -73,6 +73,8 @@
     ? `<input type="checkbox" class="lib-pick" data-pick="${i}" title="${t("mv.pick")}" aria-label="${t("mv.pick")}: ${esc(v.video_name)}" ${picked.has(v.video_path) ? "checked" : ""}>` : "";
 
   // ── estrutura fixa (só muda com o idioma): os campos não perdem o foco ao filtrar ──
+  const addLink = () => `<a class="btn btn-primary lib-add" href="/upload${SECTIONS[section].kind ? "?kind=" + SECTIONS[section].kind : ""}">${t("bu.add." + section)}</a>`;
+
   function skeleton() {
     const select = ([key, name]) => SECTIONS[section].hide.includes(key) ? "" : `<label class="lib-field"><span>${t(name)}</span><select class="input" data-filter="${key}"></select></label>`;
     root.innerHTML = `
@@ -86,6 +88,7 @@
         <p class="lib-count" role="status"></p>
         <button type="button" class="btn btn-ghost" data-lib="clear">${t("lib.clear")}</button>
         <span class="lib-spacer"></span>
+        ${addLink()}
         <label class="lib-field lib-inline"><span>${t("lib.sort")}</span>
           <select class="input" id="lib-sort">${SORTS.map((s) => `<option value="${s}">${t("lib.sort." + s)}</option>`).join("")}</select></label>
         <div class="lib-views" role="group" aria-label="${t("lib.view")}">
@@ -204,7 +207,7 @@
   }
 
   function results() {
-    $(".lib-results").innerHTML = !items.length ? `<p class="lib-empty">${t("lib.none." + section)}</p>`
+    $(".lib-results").innerHTML = !items.length ? `<div class="lib-empty"><p>${t("lib.none." + section)}</p>${query().toString().replace(/(^|&)(sort|page)=[^&]*/g, "") ? "" : addLink()}</div>`
       : view === "table" ? table() : `<ul class="lib-grid">${items.map(card).join("")}</ul>`;
   }
 

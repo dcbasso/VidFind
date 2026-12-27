@@ -26,7 +26,8 @@ class ImageError(ValueError):
 def _open(path: Path):
     from PIL import Image
     try:
-        img = Image.open(path, formats=sorted(set(_FORMATS.values()) | {"MPO"}))
+        # MPO (foto de celular com duas imagens) sai do próprio leitor de JPEG: pedir "MPO" aqui quebra PNG e WebP
+        img = Image.open(path, formats=sorted(set(_FORMATS.values())))
     except Exception as e:
         raise ImageError("image_invalid") from e
     if (img.format or "").replace("MPO", "JPEG") != _FORMATS.get(Path(path).suffix.lower()):
