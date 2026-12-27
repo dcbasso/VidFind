@@ -409,9 +409,9 @@
     resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
     let variants = [];
     try { variants = await fetchResolutionVariants(); } catch (e) { /* cai no arquivo do player */ }
-    if (!variants.length) variants = [{ label: t("video.dlVideo"), path: videoPath }];
+    if (!variants.length) variants = [{ label: t(isAudio ? "lib.kind.audio" : "video.dlVideo"), path: videoPath }];
     document.getElementById("dl-versions").innerHTML = variants.map(v =>
-      `<li><a href="${escHtml(downloadHref(v.path))}" download>↓ ${escHtml(variants.length > 1 ? versionName(v) : t("video.dlVideo"))}</a>
+      `<li><a href="${escHtml(downloadHref(v.path))}" download>↓ ${escHtml(variants.length > 1 ? versionName(v) : t(isAudio ? "lib.kind.audio" : "video.dlVideo"))}</a>
        <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></li>`).join("");
   }
   const manageDialog = document.getElementById("manage-dialog");
