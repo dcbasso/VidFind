@@ -41,3 +41,11 @@ def test_speaker_job_does_not_change_item_state_and_names_are_kept(media):
     r = ana.put("/api/audio/speakers/names", json={"video_path": voice, "names": {"1": "Ana", "2": " "}})
     assert [(s["id"], s["name"], s["seconds"]) for s in r.get_json()["speakers"]] == [(1, "Ana", 1.0), (2, "", 2.0)]
     assert ana.put("/api/audio/speakers/names", json={"video_path": film, "names": {"1": "x"}}).status_code == 404
+
+
+def test_lines_are_grouped_by_voice():
+    np = pytest.importorskip("numpy")
+    a, b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+    vectors = np.stack([a, b, a, b, (a * 0.9 + b * 0.436)])
+    assert speakers.assign(vectors, [3, 3, 3, 3, 0.8]) in ([0, 1, 0, 1, 0], [1, 0, 1, 0, 1])   # a curta segue a voz
+    assert len(set(speakers.assign(vectors[:4], [3, 3, 3, 3], count=1))) == 1

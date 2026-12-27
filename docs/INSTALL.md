@@ -172,8 +172,8 @@ record the role and language of each audio track, and the rights (author, holder
 
 In **Manage**, the audio download and *save to library* accept a start and end, fade in/out and loudness normalisation
 (-23, -16 or -14 LUFS, two-pass). In **Details > Who is speaking**, the worker separates the voices of the first track
-and labels the transcript; you name each person. It runs on the CPU with sherpa-onnx and downloads about 35 MB of models
-on first use into the database volume (pyannote segmentation 3.0, MIT; 3D-Speaker CAM++, Apache 2.0), so the worker needs
+and labels the transcript; you name each person. It uses the transcript lines, runs on the CPU with sherpa-onnx and downloads one
+voice model (about 30 MB, 3D-Speaker CAM++, Apache 2.0) on first use into the database volume, so the worker needs
 internet that first time. Update the `indexer` image to get it (`docker compose build indexer && docker compose up -d
 --no-deps indexer`).
 

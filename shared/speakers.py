@@ -2,16 +2,16 @@
 # Copyright (c) 2025 Dante Basso. MIT License.
 """Quem fala: separa a fala por pessoa (diarização) e guarda os nomes dados a cada uma.
 
-Roda no worker, só na CPU, com sherpa-onnx (Apache 2.0). Modelos baixados no primeiro uso, ambos de uso
-comercial: segmentação pyannote 3.0 (MIT) e voz CAM++ da 3D-Speaker (Apache 2.0). Não reconhece ninguém
-pelo nome: diz que o trecho é da "Pessoa 1", e quem dá o nome é a pessoa usuária."""
+Roda no worker, só na CPU, com sherpa-onnx (Apache 2.0) e o modelo de voz CAM++ da 3D-Speaker (Apache 2.0),
+baixado no primeiro uso. Cada linha da transcrição vira uma "impressão de voz" e as parecidas são agrupadas
+(uma linha com duas pessoas fica com uma só). Não reconhece ninguém pelo nome: diz que o trecho é da
+"Pessoa 1", e quem dá o nome é a pessoa usuária."""
 
 from __future__ import annotations
 
 import json
 import os
 import shutil
-import tarfile
 import tempfile
 import urllib.request
 import wave
@@ -19,73 +19,102 @@ from pathlib import Path
 
 from shared.db import get_db, utc_now
 
-RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
-SEGMENTATION = f"{RELEASES}/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
-EMBEDDING = f"{RELEASES}/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+EMBEDDING = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+             "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
 MAX_SECONDS = 3 * 3600
 MAX_SPEAKERS = 20
 MAX_NAME = 60
+SAME_VOICE = 0.65          # semelhança média (cosseno) a partir da qual dois grupos são a mesma pessoa
+SOLID_LINE = 1.5           # linhas mais curtas não formam pessoa: vão para a voz mais parecida
+MIN_LINE = 0.4
+MAX_CLUSTERED = 3000
 
 
 def models_dir() -> Path:
     return Path(os.environ.get("SPEAKER_MODELS_PATH", "/data/models/speakers"))
 
 
-def _fetch(url: str, dest: Path) -> None:
-    fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".part")
-    try:
-        with os.fdopen(fd, "wb") as out, urllib.request.urlopen(url, timeout=120) as r:
-            shutil.copyfileobj(r, out)
-        os.replace(tmp, dest)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
-
-
-def ensure_models() -> tuple[str, str]:
+def ensure_model() -> str:
     folder = models_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    segmentation, embedding = folder / "segmentation.onnx", folder / "embedding.onnx"
-    if not embedding.exists():
-        _fetch(EMBEDDING, embedding)
-    if not segmentation.exists():
-        archive = folder / "segmentation.tar.bz2"
-        _fetch(SEGMENTATION, archive)
-        with tarfile.open(archive) as tar:          # só o arquivo do modelo, com o nome que escolhemos
-            member = next(m for m in tar.getmembers() if m.isfile() and m.name.endswith("/model.onnx"))
-            with tar.extractfile(member) as src, open(segmentation.with_suffix(".part"), "wb") as out:
-                shutil.copyfileobj(src, out)
-        os.replace(segmentation.with_suffix(".part"), segmentation)
-        archive.unlink()
-    return str(segmentation), str(embedding)
+    model = folder / "embedding.onnx"
+    if not model.exists():
+        fd, tmp = tempfile.mkstemp(dir=folder, suffix=".part")
+        try:
+            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(EMBEDDING, timeout=120) as r:
+                shutil.copyfileobj(r, out)
+            os.replace(tmp, model)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    return str(model)
 
 
-def diarize(wav: str, count: int = 0, progress=None) -> list[dict]:
-    """`wav` mono 16 kHz PCM 16 bits. `count` = quantas pessoas, ou 0 para estimar."""
+def cluster(vectors, count: int = 0, threshold: float = SAME_VOICE) -> list[int]:
+    """Agrupamento aglomerativo por semelhança média. `count` força a quantidade de pessoas."""
+    import numpy as np
+
+    n = len(vectors)
+    sims = np.array(vectors @ vectors.T, dtype=np.float64)
+    np.fill_diagonal(sims, -np.inf)
+    size = np.ones(n)
+    labels = list(range(n))
+    groups = n
+    while groups > max(1, count):
+        a, b = divmod(int(np.argmax(sims)), n)
+        if not count and sims[a, b] < threshold:
+            break
+        merged = (size[a] * sims[a] + size[b] * sims[b]) / (size[a] + size[b])
+        sims[a], sims[:, a] = merged, merged
+        sims[a, a] = -np.inf
+        sims[b], sims[:, b] = -np.inf, -np.inf
+        size[a] += size[b]
+        labels = [a if x == b else x for x in labels]
+        groups -= 1
+    return labels
+
+
+def assign(vectors, durations: list[float], count: int = 0) -> list[int]:
+    """Uma pessoa por linha: agrupa as linhas longas e encaixa as curtas no grupo mais parecido."""
+    import numpy as np
+
+    solid = [i for i, d in enumerate(durations) if d >= SOLID_LINE] or list(range(len(durations)))
+    if len(solid) > MAX_CLUSTERED:
+        solid = solid[:: len(solid) // MAX_CLUSTERED + 1]
+    found = cluster(vectors[solid], count)
+    ids = sorted(set(found))
+    centers = np.stack([vectors[[i for i, g in zip(solid, found) if g == k]].mean(axis=0) for k in ids])
+    labels = [int(x) for x in np.argmax(vectors @ centers.T, axis=1)]
+    for i, group in zip(solid, found):
+        labels[i] = ids.index(group)
+    return labels
+
+
+def diarize(wav: str, lines: list[tuple[float, float]], count: int = 0, progress=None) -> list[dict]:
+    """`wav` mono 16 kHz PCM 16 bits; `lines` = (início, fim) de cada linha da transcrição."""
     import numpy as np
     import sherpa_onnx
 
-    segmentation, embedding = ensure_models()
-    threads = min(4, os.cpu_count() or 1)
-    config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=segmentation),
-            num_threads=threads),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=embedding, num_threads=threads),
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=count or -1, threshold=0.7),
-        min_duration_on=0.3, min_duration_off=0.5)
-    if not config.validate():
-        raise RuntimeError("modelos de voz inválidos")
-    engine = sherpa_onnx.OfflineSpeakerDiarization(config)
+    extractor = sherpa_onnx.SpeakerEmbeddingExtractor(sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+        model=ensure_model(), num_threads=min(4, os.cpu_count() or 1)))
     with wave.open(wav, "rb") as f:
         audio = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-
-    def step(done: int, total: int) -> int:
-        if progress and total:
-            progress(done / total)
-        return 0
-
-    result = engine.process(audio, callback=step).sort_by_start_time()
-    return relabel([{"start": round(r.start, 2), "end": round(r.end, 2), "speaker": r.speaker} for r in result])
+    kept, vectors = [], []
+    for n, (start, end) in enumerate(lines):
+        piece = audio[int(start * 16000): int(min(end, start + 30) * 16000)]
+        if len(piece) >= MIN_LINE * 16000:
+            stream = extractor.create_stream()
+            stream.accept_waveform(16000, piece)
+            stream.input_finished()
+            if extractor.is_ready(stream):
+                v = np.array(extractor.compute(stream), dtype=np.float32)
+                vectors.append(v / (np.linalg.norm(v) or 1.0))
+                kept.append((start, end))
+        if progress:
+            progress((n + 1) / len(lines))
+    if not kept:
+        return []
+    labels = assign(np.stack(vectors), [e - s for s, e in kept], count)
+    return relabel([{"start": round(s, 2), "end": round(e, 2), "speaker": g} for (s, e), g in zip(kept, labels)])
 
 
 def relabel(turns: list[dict]) -> list[dict]:

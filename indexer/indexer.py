@@ -793,23 +793,29 @@ def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
         raise RuntimeError("arquivo de origem não encontrado")
     if (job.get("duration") or get_video_duration(src) or 0) > speakers.MAX_SECONDS:
         raise RuntimeError("arquivo longo demais para separar as vozes (máximo 3 horas)")
+    lines = []
+    for cand in (job.get("play_path"), job["raw_path"]):
+        if cand:
+            srt = _srt_dest_for_video(cand, "", is_primary=True)
+            if srt.exists():
+                lines = [(c["start"], c["end"]) for c in parse_srt(srt.read_text(encoding="utf-8", errors="replace"))]
+                break
+    if not lines:
+        raise RuntimeError("sem transcrição: as vozes são separadas a partir das falas")
     last = [0.0]
 
-    def progress(done: float) -> None:          # chamado de dentro da biblioteca: não pode levantar erro
+    def progress(done: float) -> None:
         if time.monotonic() - last[0] >= 2:
             last[0] = time.monotonic()
-            try:
-                update_heartbeat(job["id"], worker_id)
-                update_step(step["id"], progress_pct=5 + 90 * done)
-            except Exception:
-                pass
+            check_interrupt(job["id"])
+            update_heartbeat(job["id"], worker_id)
+            update_step(step["id"], progress_pct=5 + 90 * done)
 
     with tempfile.TemporaryDirectory() as tmp:
         wav = os.path.join(tmp, "voz.wav")
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-ac", "1",
                         "-ar", "16000", "-c:a", "pcm_s16le", wav], check=True, timeout=3600)
-        turns = speakers.diarize(wav, int(job["options"].get("speaker_count") or 0), progress)
-    check_interrupt(job["id"])
+        turns = speakers.diarize(wav, lines, int(job["options"].get("speaker_count") or 0), progress)
     speakers.save(job["video_id"], turns)
     update_step(step["id"], status="completed", progress_pct=100.0)
 
