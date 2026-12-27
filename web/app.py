@@ -31,6 +31,8 @@ from flask import (
     url_for,
 )
 
+from shared import images
+from shared.media import AUDIO_EXTS, AUDIO_MIME, IMAGE_EXTS, IMAGE_MIME, free_name, is_image
 from shared.db import (
     SUPPORTED_LANGUAGES,
     LANG_LABELS,
@@ -91,6 +93,8 @@ from download_routes import bp as downloads_bp
 from delete_routes import bp as delete_bp
 from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
+from image_routes import bp as image_bp
+from audio_routes import bp as audio_bp
 from upscale_routes import bp as upscaling_bp
 from comment_routes import bp as comments_bp
 from field_routes import bp as fields_bp
@@ -111,6 +115,7 @@ INDEX_NAME   = "videos"
 SCENES_INDEX = "video_scenes"
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
+MEDIA_EXTS = VIDEO_EXTS | AUDIO_EXTS | IMAGE_EXTS     # o que se pode enviar e importar
 DEFAULT_CHUNK_SIZE = 16 * 1024 * 1024  # 16 MB
 
 HEADERS = {
@@ -135,6 +140,8 @@ app.register_blueprint(edits_bp)
 app.register_blueprint(delete_bp)
 app.register_blueprint(tags_bp)
 app.register_blueprint(video_bp)
+app.register_blueprint(audio_bp)
+app.register_blueprint(image_bp)
 app.register_blueprint(upscaling_bp)
 app.register_blueprint(comments_bp)
 app.register_blueprint(fields_bp)
@@ -765,7 +772,7 @@ def system_info():
         if base.exists():
             total = 0
             for p in base.rglob("*"):
-                if p.is_file() and p.suffix.lower() in VIDEO_EXTS:
+                if p.is_file() and p.suffix.lower() in MEDIA_EXTS:
                     try:
                         total += p.stat().st_size
                     except Exception:
@@ -978,7 +985,8 @@ def video():
         abort(404)
 
     ext  = video_file.suffix.lower()
-    mime = "video/mp4" if ext == ".mp4" else "video/quicktime" if ext == ".mov" else "application/octet-stream"
+    mime = AUDIO_MIME.get(ext) or IMAGE_MIME.get(ext) or ("video/mp4" if ext == ".mp4" else "video/quicktime" if ext == ".mov"
+                                   else "application/octet-stream")
 
     as_dl = request.args.get("download") == "1"
     if as_dl:
@@ -1186,8 +1194,8 @@ def upload_init():
     data = request.get_json(silent=True) or {}
     filename = _sanitize_filename(data.get("filename", ""))
     ext = Path(filename).suffix.lower()
-    if ext not in VIDEO_EXTS:
-        return jsonify({"error": "unsupported_format", "allowed": sorted(VIDEO_EXTS)}), 400
+    if ext not in MEDIA_EXTS:
+        return jsonify({"error": "unsupported_format", "allowed": sorted(MEDIA_EXTS)}), 400
     total_size = int(data.get("total_size") or 0)
     if total_size <= 0:
         return jsonify({"error": "invalid_size"}), 400
@@ -1291,13 +1299,18 @@ def upload_complete(upload_id: str):
         dest_dir = dest_dir / rec["target_folder"]
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    dest_file = dest_dir / rec["filename"]
-    if dest_file.exists():
-        dest_file = dest_dir / f"{dest_file.stem}_{uuid.uuid4().hex[:6]}{dest_file.suffix}"
+    dest_file = free_name(dest_dir, rec["filename"])
 
     shutil.move(rec["temp_path"], str(dest_file))
 
-    probe = _probe_video(dest_file)
+    still = None
+    if is_image(dest_file.name):
+        try:
+            still = images.probe(dest_file)
+        except images.ImageError as e:
+            dest_file.unlink(missing_ok=True)
+            return jsonify({"error": str(e)}), 400
+    probe = tech.describe(still) if still else _probe_video(dest_file)
     vinfo = (probe.get("video") or {}) if probe else {}
     height = vinfo.get("height")
 
@@ -1315,6 +1328,8 @@ def upload_complete(upload_id: str):
         primary_lang=get_setting("default_language", "pt-BR"),
         created_by=me["id"],
     )
+    if still:
+        images.register(video["id"], dest_file, still)
     complete_upload_record(upload_id, str(dest_file), probe)
 
     return jsonify({
@@ -1341,7 +1356,7 @@ def inbox_list():
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         for fname in sorted(filenames):
             p = Path(dirpath) / fname
-            if p.suffix.lower() not in VIDEO_EXTS:
+            if p.suffix.lower() not in MEDIA_EXTS:
                 continue
             try:
                 st = p.stat()
@@ -1406,12 +1421,11 @@ def inbox_import():
             if sub_parent:
                 dest_dir = dest_dir / sub_parent
             dest_dir.mkdir(parents=True, exist_ok=True)
-            dest_file = dest_dir / _sanitize_filename(src.name)
-            if dest_file.exists():
-                dest_file = dest_dir / f"{dest_file.stem}_{uuid.uuid4().hex[:6]}{dest_file.suffix}"
+            still = images.probe(src) if is_image(src.name) else None     # inválida fica na entrada
+            dest_file = free_name(dest_dir, _sanitize_filename(src.name))
             shutil.move(str(src), str(dest_file))
 
-            probe = _probe_video(dest_file)
+            probe = tech.describe(still) if still else _probe_video(dest_file)
             vinfo = (probe.get("video") or {}) if probe else {}
             height = vinfo.get("height")
             final_res = _ensure_proxy_resolution(req_resolutions, height) if conversions is None else []
@@ -1430,6 +1444,8 @@ def inbox_import():
                 primary_lang=primary_lang,
                 created_by=me["id"],
             )
+            if still:
+                images.register(video["id"], dest_file, still)
             options = {
                 "primary_lang": primary_lang,
                 "extra_langs": extra_langs,

@@ -139,6 +139,50 @@ The queue has its own menu entry, **Processing queue**; **Admin** appears only f
 
 Both rules apply to the new interface only; the old one on port 8080 does not enforce them.
 
+## Audio files (new interface)
+
+**Add > Upload** (and the network folder) also accept WAV, FLAC, MP3, M4A, AAC, OGG and Opus. An audio file gets its
+technical data and a transcription, shows up in search and in **Videos** (filter *Type*), and has collections, tags,
+custom fields, comments and review status like a video. There is no conversion, scene description or cutting. Nothing to
+install. An audio file with the same name as a video in the same collection is renamed, so their subtitles stay apart.
+
+### Audio quality
+
+The worker measures every audio track (audio files and videos, including the ones already in the library) in the
+background, on the CPU: integrated loudness and loudness range (EBU R128), true peak, silences, clipping, dead channel,
+inverted phase and the waveform. The result shows on the item page (**Details**, and a waveform row on the timeline)
+and as the *Audio quality* filter in **Videos**. Nothing to install: it uses the ffmpeg already in the worker, so it
+needs the `indexer` to be updated (`docker compose build indexer && docker compose up -d --no-deps indexer`). On a large
+library the first pass takes a while.
+
+### Extract, convert and replace audio tracks
+
+On the item page, **Manage** can download any audio track as WAV (16 or 24 bit), FLAC, MP3, M4A or Opus, or save it as
+a new library item. On videos it can also add or replace a track with an audio from the library, creating a new video
+(the picture is copied, not re-encoded). Originals are never changed. These run in the `web` container, which already
+has ffmpeg; nothing to install.
+
+### Metadata, track roles and rights
+
+**Details** on the item page shows the tags embedded in the file (ID3, BWF, iXML; the file is never rewritten), lets you
+record the role and language of each audio track, and the rights (author, holder, ISRC, licence, expiry, permitted use).
+**Videos** filters by licence state (expired, expiring within 30 days) and track role. Nothing to install.
+
+### Trim, fade, normalise and who is speaking
+
+In **Manage**, the audio download and *save to library* accept a start and end, fade in/out and loudness normalisation
+(-23, -16 or -14 LUFS, two-pass). In **Details > Who is speaking**, the worker separates the voices of the first track
+and labels the transcript; you name each person. It uses the transcript lines, runs on the CPU with sherpa-onnx and downloads one
+voice model (about 30 MB, 3D-Speaker CAM++, Apache 2.0) on first use into the database volume, so the worker needs
+internet that first time. Update the `indexer` image to get it (`docker compose build indexer && docker compose up -d
+--no-deps indexer`).
+
+## Images (new interface)
+
+Nothing to configure: rebuild the `web` container. Upload JPG, PNG, WebP or GIF on the **Add** screen (or through the network folder). Images skip the processing queue and show up right away under **Images**, with thumbnail, dimensions, the data the camera recorded (date, camera, exposure, GPS), collection, tags, custom fields and rights. SVG, HEIC, TIFF and RAW are not accepted. A file whose content does not match its extension is refused.
+
+Not included yet: finding faces or objects in images, searching by what the picture shows, and comments on images.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
@@ -154,6 +198,11 @@ docker compose build web-next && docker compose up -d --no-deps web-next
 
 To update it: `git -C ../vidfind-next fetch && git -C ../vidfind-next checkout --detach origin/redesign-dec-2026`, then
 run the last command again. Do not rebuild `web` from a folder that already has the new screens.
+The worker is **not** duplicated. Features that need it (audio quality, and later audio steps) require building the
+`indexer` from the new code too: `docker-compose.next.yml` points its build at the same folder, so run
+`docker compose build indexer && docker compose up -d --no-deps indexer`. To go back, remove the `indexer` block from
+that file (or the two `.env` lines) and build the indexer again.
+
 To remove it: `docker compose rm -sf web-next`, then undo the two `.env` lines.
 
 ## Área criativa (vídeos e ebooks)

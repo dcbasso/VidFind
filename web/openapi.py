@@ -84,6 +84,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Lista de vídeos com status do job mais recente"}},
                 }
             },
+            "/api/image/info": {
+                "get": {
+                    "summary": "Ficha de uma imagem: dimensões, formato, dados da câmera e direitos (video_path)",
+                    "responses": {"200": {"description": "Dados da imagem"}},
+                }
+            },
             "/api/library": {
                 "get": {
                     "summary": "Acervo com ficha técnica: filtra, ordena e pagina no servidor",

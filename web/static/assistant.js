@@ -43,7 +43,7 @@
   function sourcesHtml(sources) {
     const list = (sources || []).filter((s) => s.video_path);
     const lib = (sources || []).find((s) => s.type === "library" && s.total);
-    const link = lib ? `<a class="vfa-lib" href="/?tab=videos${lib.query ? "&" + esc(lib.query) : ""}">${esc(t("asst.libLink", { n: lib.total }))}</a>` : "";
+    const link = lib ? `<a class="vfa-lib" href="/?tab=todos${lib.query ? "&" + esc(lib.query) : ""}">${esc(t("asst.libLink", { n: lib.total }))}</a>` : "";
     const names = lib && lib.videos ? `<ul class="vfa-names">` + lib.videos.map((v) =>
       `<li><a href="/video?path=${encodeURIComponent(v.path)}">${esc(v.name)}</a></li>`).join("") + `</ul>` : "";
     if (!list.length) return names + link;

@@ -38,7 +38,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import conversion, imagegen, tech, upscaling, video
+from shared import audio_quality, conversion, imagegen, speakers, tech, upscaling, video
 from shared.media import probe_video
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -786,6 +786,40 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"output": str(out_path)})
 
 
+def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
+    """Separa as vozes do original. Não mexe em legenda nem no índice."""
+    src = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
+    if not Path(src).exists():
+        raise RuntimeError("arquivo de origem não encontrado")
+    if (job.get("duration") or get_video_duration(src) or 0) > speakers.MAX_SECONDS:
+        raise RuntimeError("arquivo longo demais para separar as vozes (máximo 3 horas)")
+    lines = []
+    for cand in (job.get("play_path"), job["raw_path"]):
+        if cand:
+            srt = _srt_dest_for_video(cand, "", is_primary=True)
+            if srt.exists():
+                lines = [(c["start"], c["end"]) for c in parse_srt(srt.read_text(encoding="utf-8", errors="replace"))]
+                break
+    if not lines:
+        raise RuntimeError("sem transcrição: as vozes são separadas a partir das falas")
+    last = [0.0]
+
+    def progress(done: float) -> None:
+        if time.monotonic() - last[0] >= 2:
+            last[0] = time.monotonic()
+            check_interrupt(job["id"])
+            update_heartbeat(job["id"], worker_id)
+            update_step(step["id"], progress_pct=5 + 90 * done)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = os.path.join(tmp, "voz.wav")
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", src, "-map", "0:a:0", "-ac", "1",
+                        "-ar", "16000", "-c:a", "pcm_s16le", wav], check=True, timeout=3600)
+        turns = speakers.diarize(wav, lines, int(job["options"].get("speaker_count") or 0), progress)
+    speakers.save(job["video_id"], turns)
+    update_step(step["id"], status="completed", progress_pct=100.0)
+
+
 # ── Whisper & Translation ────────────────────────────────────────────────────
 
 def _srt_dest_for_video(video_path: str, lang: str, is_primary: bool) -> Path:
@@ -1258,6 +1292,8 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
                 run_translate_sub_step(job, step, arg, sub_index, worker_id)
             elif kind == "scenes":
                 run_scenes_step(job, step, arg, vis_index, worker_id)
+            elif kind == "speakers":
+                run_speakers_step(job, step, worker_id)
             elif kind == "edit":
                 run_edit_step(job, step, arg, worker_id)
             elif kind == "translate_scenes":
@@ -1474,6 +1510,16 @@ def _tech_loop() -> None:
         time.sleep(TECH_SCAN_SECONDS)
 
 
+def _quality_loop() -> None:
+    """Loudness e forma de onda, um arquivo por vez, sem atrapalhar a fila: usa só CPU."""
+    while True:
+        try:
+            audio_quality.scan()
+        except Exception as e:
+            print(f"⚠️ Qualidade do áudio: {e}", flush=True)
+        time.sleep(TECH_SCAN_SECONDS)
+
+
 def main():
     parser = argparse.ArgumentParser(description="VidFind persistent pipeline worker")
     parser.add_argument("--scan-once", action="store_true", help="Enfileira vídeos ainda não catalogados em VIDEOS_PATH e processa a fila uma vez")
@@ -1483,6 +1529,7 @@ def main():
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     detect_nvidia()
     threading.Thread(target=_tech_loop, daemon=True).start()
+    threading.Thread(target=_quality_loop, daemon=True).start()
 
     wait_for_service(f"{MEILI_URL}/health", "Meilisearch")
     wait_for_service(f"{WHISPER_URL}/", "Whisper", retries=5, delay=2)

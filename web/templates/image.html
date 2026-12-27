@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="grafite">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VidFind · Imagem</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <link rel="stylesheet" href="/static/fields.css">
+  <link rel="stylesheet" href="/static/image.css">
+  <script src="/static/fields.js"></script>
+  <script src="/static/assistant.js"></script>
+  <script src="/static/jobs.js"></script>
+  <script src="/static/collections.js"></script>
+</head>
+<body>
+<script src="/static/shell.js" data-page="image"></script>
+<main class="img-page">
+  <p><a href="/?tab=imagens">← <span data-i18n="nav.images"></span></a></p>
+  <p class="alert alert-err" id="img-error" role="alert" hidden></p>
+  <div class="img-grid" id="img-grid" hidden>
+    <figure class="img-view"><a id="img-full" target="_blank" rel="noopener"><img id="img" alt=""></a></figure>
+    <div>
+      <h1 class="page-title" id="img-name"></h1>
+      <p class="muted" id="img-summary"></p>
+      <p class="row"><a class="btn btn-primary" id="img-download" data-i18n="img.download"></a>
+        <button type="button" class="btn btn-danger" id="img-delete" data-i18n="img.delete" hidden></button></p>
+      <section class="card"><h2 data-i18n="img.file"></h2><dl id="img-file"></dl></section>
+      <section class="card"><h2 data-i18n="img.shot"></h2><dl id="img-shot"></dl></section>
+      <section class="card"><h2 data-i18n="img.organize"></h2>
+        <label class="img-field"><span data-i18n="coll.label"></span><select class="input" id="img-coll"></select></label>
+        <div id="img-tags" class="vtags"></div>
+        <form class="row" id="tag-form"><input class="input" id="tag-input" maxlength="40" list="tag-options" data-i18n-ph="img.tagPh" data-i18n-aria="img.tagPh">
+          <datalist id="tag-options"></datalist><button class="btn" data-i18n="img.tagAdd"></button></form>
+        <p class="muted" id="org-msg" role="status"></p>
+      </section>
+      <section class="card" id="fields-box"></section>
+      <section class="card"><h2 data-i18n="rt.title"></h2><p class="muted" id="rt-state"></p>
+        <form id="rt-rights">
+          <label class="img-field"><span data-i18n="rt.author"></span><input class="input" name="author" maxlength="200"></label>
+          <label class="img-field"><span data-i18n="rt.holder"></span><input class="input" name="holder" maxlength="200"></label>
+          <label class="img-field"><span data-i18n="rt.license"></span><input class="input" name="license" maxlength="200"></label>
+          <label class="img-field"><span data-i18n="rt.valid_until"></span><input class="input" type="date" name="valid_until"></label>
+          <label class="img-field"><span data-i18n="rt.usage_notes"></span><textarea class="input" name="usage_notes" rows="3" maxlength="2000"></textarea></label>
+          <input type="hidden" name="isrc">
+          <button class="btn" data-i18n="rt.save"></button> <span class="muted" role="status"></span>
+        </form>
+      </section>
+    </div>
+  </div>
+  <dialog id="del-dialog" aria-labelledby="del-title">
+    <h2 id="del-title"></h2>
+    <p data-i18n="img.delWarn"></p>
+    <p class="muted" id="del-msg" role="status"></p>
+    <div class="row"><button type="button" class="btn" id="del-cancel" data-i18n="img.cancel"></button>
+      <button type="button" class="btn btn-danger" id="del-confirm" data-i18n="img.delete"></button></div>
+  </dialog>
+</main>
+<script src="/static/image.js"></script>
+</body>
+</html>

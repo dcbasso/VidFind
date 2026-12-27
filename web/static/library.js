@@ -1,16 +1,21 @@
-/* VidFind — Acervo (aba Vídeos): filtros pela ficha técnica, grade com prévia e tabela.
+/* VidFind — Acervo (Todos, Vídeos, Áudios e Imagens): filtros pela ficha técnica, grade com prévia e tabela.
    Filtragem e páginas vêm de /api/library. Depende de i18n.js, collections.js e jobs.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
-  const MAIN = [["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
-  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["field", "fld.filter"]];
+  const MAIN = [["kind", "lib.kind"], ["quality", "aq.filter"], ["rights", "rt.filter"], ["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
+  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["role", "rt.role"], ["field", "fld.filter"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
   const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
   const RES = ["4k", "fhd", "hd", "sd", "vertical"];
   const COLUMNS = [["name", "lib.col.name"], [null, "coll.label"], ["duration", "lib.col.duration"], ["resolution", "lib.resolution"],
     [null, "lib.col.codec"], [null, "lib.col.fps"], [null, "lib.col.bitrate"], [null, "lib.audio"], ["size", "lib.col.size"], [null, "lib.status"]];
 
+  // cada menu é o Acervo com o tipo fixo, sem os filtros que não se aplicam a ele
+  const SECTIONS = { todos: { kind: "", hide: [] }, videos: { kind: "video", hide: ["kind"] },
+    audios: { kind: "audio", hide: ["kind", "resolution", "audio", "vcodec", "slang"] },
+    imagens: { kind: "image", hide: ["kind", "quality", "role", "audio", "vcodec", "acodec", "alang", "slang", "lang"] } };
+  let section = "todos";
   let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null, fieldNames = {};
   const state = { q: "", sort: "name", page: 1 };
   const picked = new Set();
@@ -25,6 +30,10 @@
     try { return new Intl.DisplayNames([VFI18N.locale()], { type: "language" }).of(code) || code; } catch (e) { return code; }
   }
   function label(key, value) {
+    if (key === "kind") return t("lib.kind." + value);
+    if (key === "quality") return t("aq.issue." + value);
+    if (key === "rights") return t("rt.state." + value);
+    if (key === "role") return t("rt.role." + value);
     if (key === "folder") return VFColl.label(value);
     if (key === "resolution") return t("lib.res." + value);
     if (key === "audio") return t("lib.audio." + value);
@@ -48,6 +57,10 @@
     ? tech.audio.map((a) => [(a.codec || "?").toUpperCase(), channels(a), a.language || ""].filter(Boolean).join(" ")).join(" · ")
     : t("lib.audio.0");
   const rate = (bps) => (bps ? (bps / 1e6).toLocaleString(VFI18N.locale(), { maximumFractionDigits: 1 }) + " Mb/s" : "");
+  const isAudio = (v) => /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(v.raw_path || v.video_path || "");
+  const isImage = (v) => /\.(jpe?g|png|webp|gif)$/i.test(v.raw_path || v.video_path || "");
+  const WAVE = '<svg class="lib-wave" viewBox="0 0 48 24" aria-hidden="true"><path d="M3 10v4M9 6v12M15 2v20M21 8v8M27 4v16M33 9v6M39 6v12M45 10v4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+  const khz = (a) => (a.sample_rate ? num(a.sample_rate / 1000) + " kHz" : "");
   const href = (v) => "/video?path=" + encodeURIComponent(v.video_path);
   const thumb = (v) => `<img loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(v.video_path)}" onerror="this.remove()">`;
 
@@ -61,7 +74,7 @@
 
   // ── estrutura fixa (só muda com o idioma): os campos não perdem o foco ao filtrar ──
   function skeleton() {
-    const select = ([key, name]) => `<label class="lib-field"><span>${t(name)}</span><select class="input" data-filter="${key}"></select></label>`;
+    const select = ([key, name]) => SECTIONS[section].hide.includes(key) ? "" : `<label class="lib-field"><span>${t(name)}</span><select class="input" data-filter="${key}"></select></label>`;
     root.innerHTML = `
       <div class="lib-filters">
         <label class="lib-field lib-search"><span>${t("lib.search")}</span>
@@ -96,6 +109,7 @@
   function fillFilters() {
     KEYS.forEach((key) => {
       const select = $(`[data-filter="${key}"]`), counts = data.facets[key] || {};
+      if (!select) return;
       const values = Object.keys(counts);
       if (state[key] && !values.includes(state[key])) values.push(state[key]);
       values.sort(key === "resolution" ? (a, b) => RES.indexOf(a) - RES.indexOf(b) : (a, b) => label(key, a).localeCompare(label(key, b)));
@@ -117,11 +131,12 @@
 
   function card(v, i) {
     const tc = v.tech;
-    const facts = tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
+    const facts = tc && isAudio(v) ? tc.audio.slice(0, 1).flatMap((a) => [(a.codec || "?").toUpperCase(), khz(a), channels(a)]).filter(Boolean) : tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
       tc.audio.length === 1 ? t("lib.tracks.one") : tc.audio.length ? t("lib.tracks.many", { n: tc.audio.length }) : t("lib.audio.0")].filter(Boolean) : [t("lib.noTech")];
     const vp = encodeURIComponent(v.video_path);
+    if (isImage(v)) return imageCard(v, i, tc);
     return `<li class="lib-card">
-      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${thumb(v)}
+      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${isAudio(v) ? WAVE + `<span class="lib-badge res">${t("lib.kind.audio")}</span>` : thumb(v)}
         ${tc && tc.resolution ? `<span class="lib-badge res">${t("lib.badge." + tc.resolution)}</span>` : ""}
         ${tc && tc.duration != null ? `<span class="lib-badge time">${clock(tc.duration)}</span>` : ""}</a>
       <div class="lib-body">
@@ -132,10 +147,26 @@
         ${reviewHtml(v)}
         ${statusHtml(v)}
         <div class="lib-actions">
-          <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t("btn.play")}</button>
+          <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t(isAudio(v) ? "btn.listen" : "btn.play")}</button>
           <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>SRT</a>
           <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>TXT</a>
-          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${h.icon("download")}${t("btn.video")}</button>
+          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${h.icon("download")}${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}</button>
+        </div>
+      </div></li>`;
+  }
+
+  function imageCard(v, i, tc) {
+    const facts = tc ? [`${tc.width}×${tc.height}`, String(tc.container || "").toUpperCase(), tc.size && h.fmtBytes(tc.size)].filter(Boolean) : [t("lib.noTech")];
+    return `<li class="lib-card">
+      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true">${thumb(v)}<span class="lib-badge res">${t("lib.kind.image")}</span></a>
+      <div class="lib-body">
+        <div class="lib-titleline">${check(v, i)}<h2><a href="${href(v)}">${esc(v.video_name)}</a></h2></div>
+        <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
+        <p class="lib-facts">${esc(VFColl.label(v.folder))}</p>
+        ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
+        <div class="lib-actions">
+          <a class="btn btn-primary" href="${href(v)}">${t("img.open")}</a>
+          <a class="btn btn-secondary" href="/api/video?path=${encodeURIComponent(v.video_path)}&download=1">${h.icon("download")}${t("img.download")}</a>
         </div>
       </div></li>`;
   }
@@ -154,9 +185,10 @@
       <td>${v.tech ? esc(audioText(tc)) : "—"}</td>
       <td>${tc.size ? h.fmtBytes(tc.size) : "—"}</td>
       <td>${statusHtml(v) || t("lib.st.ready")}${reviewHtml(v)}</td>
-      <td class="lib-rowactions">
-        <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t("btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
-        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t("btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>
+      <td class="lib-rowactions">${isImage(v)
+        ? `<a class="btn btn-secondary" href="/api/video?path=${encodeURIComponent(v.video_path)}&download=1" aria-label="${t("img.download")}: ${esc(v.video_name)}">${h.icon("download")}</a>` : `
+        <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t(isAudio(v) ? "btn.listen" : "btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
+        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>`}
       </td></tr>`;
   }
 
@@ -172,13 +204,13 @@
   }
 
   function results() {
-    $(".lib-results").innerHTML = !items.length ? `<p class="lib-empty">${t("videos.none")}</p>`
+    $(".lib-results").innerHTML = !items.length ? `<p class="lib-empty">${t("lib.none." + section)}</p>`
       : view === "table" ? table() : `<ul class="lib-grid">${items.map(card).join("")}</ul>`;
   }
 
   function paint() {
     fillFilters();
-    $(".lib-count").textContent = `${num(data.total)} ${t(data.total === 1 ? "videos.one" : "videos.many")}`;
+    $(".lib-count").textContent = `${num(data.total)} ${t(`lib.count.${section}.${data.total === 1 ? "one" : "many"}`)}`;
     const note = $(".lib-note");
     note.hidden = !data.without_tech;
     if (data.without_tech) note.textContent = t("lib.pending", { n: data.without_tech });
@@ -228,7 +260,8 @@
   async function load() {
     if (root.hidden) return;
     const mine = ++seq, p = query();
-    history.replaceState(null, "", "/?" + new URLSearchParams([["tab", "videos"], ...p]));
+    history.replaceState(null, "", "/?" + new URLSearchParams([["tab", section], ...p]));
+    if (SECTIONS[section].kind) p.set("kind", SECTIONS[section].kind);
     $(".lib-results").setAttribute("aria-busy", "true");
     const [r, defs] = await Promise.all([fetch("/api/library?" + p).then((res) => (res.ok ? res.json() : null)).catch(() => null),
       fetch("/api/fields").then((res) => (res.ok ? res.json() : null)).catch(() => null), VFColl.load()]);
@@ -246,7 +279,7 @@
   // ── prévia ao passar o mouse (sem som; respeita "reduzir movimento") ──
   function preview(box) {
     const v = items[+box.dataset.preview];
-    if (!v || v.status !== "ready" || box.querySelector("video")) return;
+    if (!v || isAudio(v) || isImage(v) || v.status !== "ready" || box.querySelector("video")) return;
     const video = document.createElement("video");
     Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "metadata", src: "/api/video?path=" + encodeURIComponent(v.video_path) });
     video.addEventListener("loadedmetadata", () => { if (video.duration > 20) video.currentTime = video.duration * 0.1; });
@@ -263,9 +296,10 @@
     root = el;
     h = helpers;
     const q = new URLSearchParams(location.search);
-    if (q.get("tab") === "videos") {
+    if (SECTIONS[q.get("tab")]) {
+      section = q.get("tab");
       state.q = q.get("q") || "";
-      KEYS.forEach((k) => { if (q.get(k)) state[k] = q.get(k); });
+      KEYS.forEach((k) => { if (q.get(k) && !SECTIONS[section].hide.includes(k)) state[k] = q.get(k); });
       if (SORTS.includes(q.get("sort"))) state.sort = q.get("sort");
       state.page = Number(q.get("page")) || 1;
     }
@@ -321,7 +355,19 @@
 
   window.VFLibrary = {
     init,
-    show() { if (root.hidden) { root.hidden = false; } load(); },
+    show(next) {
+      if (next !== section) {             // outro menu: começa sem filtros nem seleção do anterior
+        stopPreview();
+        section = next;
+        KEYS.forEach((k) => { delete state[k]; });
+        Object.assign(state, { q: "", page: 1 });
+        picked.clear();
+        data = null;
+        skeleton();
+      }
+      root.hidden = false;
+      load();
+    },
     hide() { stopPreview(); root.hidden = true; },
     relabel() { skeleton(); if (data && !root.hidden) paint(); },
     focusSearch() { $("#lib-q").focus(); },

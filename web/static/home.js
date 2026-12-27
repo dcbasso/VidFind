@@ -38,7 +38,7 @@ window.VFHome = (() => {
 
   function redraw() {
     if (!root || !data) return;
-    const all = (review) => `<a href="/?tab=videos&review=${review}">${t("rv." + review)} →</a>`;
+    const all = (review) => `<a href="/?tab=todos&review=${review}">${t("rv." + review)} →</a>`;
     root.innerHTML =
       section("home-review", "home.toReview", data.to_review_total, data.to_review,
         `<ul class="home-grid">${data.to_review.map(card).join("")}</ul>`, "home.noReview",
@@ -47,7 +47,7 @@ window.VFHome = (() => {
         `<ul class="home-list">${data.comments.map(comment).join("")}</ul>`, "home.noComments")
       + section("home-recent", "home.recent", 0, data.recent,
         `<ul class="home-grid">${data.recent.map(card).join("")}</ul>`, "home.noRecent",
-        `<a href="/?tab=videos&sort=-created">${t("home.seeAll")}</a>`);
+        `<a href="/?tab=todos&sort=-created">${t("home.seeAll")}</a>`);
   }
 
   async function show() {

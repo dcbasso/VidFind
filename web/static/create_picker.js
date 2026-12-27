@@ -113,7 +113,7 @@
     dialog.addEventListener("close", () => { video.pause(); dialog.remove(); });
     doc.body.appendChild(dialog);
     dialog.showModal();
-    api("/api/videos").then((rows) => { videos = rows; search(); }, (e) => { error.textContent = e.message; });
+    api("/api/videos").then((rows) => { videos = rows.filter((v) => !/\.(wav|flac|mp3|m4a|aac|ogg|opus|jpe?g|png|webp|gif)$/i.test(v.raw_path || v.video_path)); search(); }, (e) => { error.textContent = e.message; });
   }
 
   window.VFPick = { open };

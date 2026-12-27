@@ -15,6 +15,7 @@ import unicodedata
 
 from urllib.parse import parse_qsl, urlencode
 
+from shared.media import is_audio, is_image
 from shared import collections_registry as collections
 from shared import library, rag, skills
 
@@ -67,6 +68,7 @@ TOOLS = [
         "description": "Catálogo do acervo com a ficha técnica: conta e lista vídeos, com filtros. Use só os filtros que a pergunta pede.",
         "parameters": {"type": "object", "properties": {
             "folder": {"type": "string", "description": "Coleção"},
+            "kind": {"type": "string", "enum": ["video", "audio"], "description": "Só vídeos ou só áudios"},
             "name": {"type": "string", "description": "Parte do nome do vídeo ou do valor de um campo personalizado (ex.: nome do cliente)"},
             "resolution": {"type": "string", "enum": ["4k", "fhd", "hd", "sd", "vertical"]},
             "audio_tracks": {"type": "string", "enum": ["0", "1", "2"], "description": "Quantidade de faixas de áudio; 2 = duas ou mais"},
@@ -78,6 +80,11 @@ TOOLS = [
             "review_status": {"type": "string", "enum": ["review", "changes", "approved", "none"],
                               "description": "Revisão: review = em revisão, changes = precisa de ajuste, approved = aprovado, none = sem status"},
             "tag": {"type": "string"},
+            "audio_quality": {"type": "string", "enum": ["ok", "clipping", "true_peak", "silent", "long_silence",
+                                                         "dead_channel", "phase", "low_volume", "loud"],
+                              "description": "Problema de áudio medido; ok = sem problemas"},
+            "license": {"type": "string", "enum": ["expired", "expiring", "valid", "none"],
+                        "description": "Licença: vencida, vencendo em 30 dias, em dia ou não informada"},
             "sort": {"type": "string", "enum": ["name", "-created", "-duration", "-size", "-resolution"]}}}}},
     {"type": "function", "function": {
         "name": "get_transcript",
@@ -139,9 +146,9 @@ def _tool_search(ctx: Context, args: dict) -> str:
 
 
 # nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
-_LIBRARY_ARGS = {"name": "q", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
+_LIBRARY_ARGS = {"name": "q", "kind": "kind", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
                  "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
-                 "status": "status", "review_status": "review", "tag": "tag", "sort": "sort"}
+                 "status": "status", "audio_quality": "quality", "license": "rights", "review_status": "review", "tag": "tag", "sort": "sort"}
 
 
 def _catalog(ctx: Context) -> list[dict]:
@@ -154,12 +161,20 @@ def _catalog(ctx: Context) -> list[dict]:
         return videos
 
 
+_QUALITY_LABEL = {"silent": "sem som", "clipping": "clipping", "true_peak": "pico alto", "long_silence": "silêncio longo",
+                  "dead_channel": "canal mudo", "phase": "fase invertida", "low_volume": "volume baixo",
+                  "loud": "volume alto"}
 _REVIEW_LABEL = {"review": "em revisão", "changes": "precisa de ajuste", "approved": "aprovado"}
 
 
 def describe_video(v: dict) -> str:
     """Uma linha com a ficha técnica, para o modelo ler."""
     info, parts = v.get("tech"), []
+    if is_audio(v.get("raw_path") or v.get("video_path")):
+        parts.append("[áudio]")
+    if is_image(v.get("raw_path") or v.get("video_path")):
+        dims = f" {info['width']}x{info['height']}" if info and info.get("width") else ""
+        return "[imagem]" + dims
     if v.get("status") == "processing":
         parts.append("[em processamento]")
     elif v.get("status") == "failed":
@@ -175,6 +190,14 @@ def describe_video(v: dict) -> str:
         parts.append(f"{len(info['audio'])} faixa(s) de áudio" + (f" ({tracks})" if tracks else ""))
         if info.get("subtitle_languages"):
             parts.append("legendas embutidas: " + ", ".join(info["subtitle_languages"]))
+    if v.get("rights") in ("expired", "expiring"):
+        parts.append("licença vencida" if v["rights"] == "expired" else "licença vencendo")
+    q = v.get("quality")
+    if q:
+        if q.get("lufs") is not None:
+            parts.append(f"loudness {q['lufs']:.1f} LUFS")
+        if q["issues"]:
+            parts.append("problemas de áudio: " + ", ".join(_QUALITY_LABEL.get(i, i) for i in q["issues"]))
     if v.get("review"):
         parts.append("revisão: " + _REVIEW_LABEL[v["review"]])
     if v.get("open_comments"):

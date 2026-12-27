@@ -127,3 +127,27 @@ footer a { color: var(--color-neutral-300); }
 .cm-time:hover, .cm-act:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 6%, transparent); }
 .cm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .cm-reply { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+/* áudio: player baixo e nada que dependa de imagem */
+.vp-audio .player-wrap { background: var(--color-surface); padding: 24px 16px; }
+.vp-audio .player-wrap video { height: 54px; width: 100%; }
+.vp-audio :is(#tab-scenes, #tab-cuts, #tl-scenes, #tl-cuts, #cc-toggle, .tl-label[data-i18n="vp.tl.scenes"], .tl-label[data-i18n="vp.tl.cuts"], [data-act="cut"]) { display: none !important; }
+
+/* forma de onda e qualidade do áudio */
+.tl .wave-row[hidden] { display: none; }
+.tl-track.tl-wave { height: 48px; }
+.tl-wave svg { display: block; width: 100%; height: 100%; }
+.tl-wave path { stroke: var(--color-accent); stroke-width: 1; fill: none; }
+.tl-track.tl-wave i { background: color-mix(in srgb, var(--color-text) 14%, transparent); box-shadow: none; border-radius: 0; }
+.aq-issues { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.aq-issues li { border-left: 3px solid var(--color-err); padding-left: 8px; }
+
+/* função das faixas e direitos */
+.rt-field, .rt-track label { display: grid; gap: 3px; font-size: 12px; color: var(--color-neutral-400); margin-bottom: 8px; }
+.rt-field :is(input, textarea), .rt-track :is(input, select) { width: 100%; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-neutral-700); border-radius: var(--radius-sm); padding: 5px 8px; font: inherit; font-size: 13px; }
+.rt-track { border: 1px solid var(--color-divider); border-radius: var(--radius-sm); padding: 8px 10px 0; margin: 0 0 10px; }
+.rt-track legend { font-size: 12px; padding: 0 4px; }
+.rt-warn { border-left: 3px solid var(--color-err); padding-left: 8px; margin: 6px 0 10px; font-weight: 600; font-size: 13px; }
+
+.sub-who { font-size: 12px; color: var(--color-accent); margin-right: 4px; }
+#meta-box .meta-group h3 { font-size: 13px; margin: 14px 0 4px; }
+.vp-audio :is(#btn-dl-scenes, h3[data-i18n="vp.thumb"], h3[data-i18n="vp.thumb"] + .cut-row) { display: none; }

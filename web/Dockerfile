@@ -9,6 +9,8 @@ RUN pip install --no-cache-dir flask requests litellm reportlab pillow
 
 COPY shared/ shared/
 COPY web/app.py .
+COPY web/audio_routes.py .
+COPY web/image_routes.py .
 COPY web/auth.py .
 COPY web/ai_routes.py .
 COPY web/ask_routes.py .

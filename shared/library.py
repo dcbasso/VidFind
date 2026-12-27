@@ -12,11 +12,12 @@ import json
 import requests
 
 from shared import collections_registry as collections
-from shared import fields, review, tags, tech
+from shared import audio_meta, audio_quality, fields, review, tags, tech
 from shared.db import get_db, list_catalog_videos
+from shared.media import is_audio, is_image
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
-FILTERS = ("folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
+FILTERS = ("kind", "quality", "rights", "role", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
 
@@ -106,11 +107,17 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
         tracks: dict[int, list[dict]] = {}
         for r in conn.execute("SELECT * FROM video_audio_tracks ORDER BY video_id, position"):
             tracks.setdefault(r["video_id"], []).append(
-                {k: r[k] for k in ("codec", "channels", "channel_layout", "language")})
+                {k: r[k] for k in ("codec", "channels", "channel_layout", "sample_rate", "language")})
     finally:
         conn.close()
+    quality = audio_quality.by_video(db_path)
+    rights, roles = audio_meta.rights_by_video(db_path), audio_meta.all_tracks(db_path)
     for v in videos:
         v["status"] = status_of(v.get("job_status"))
+        v["quality"] = quality.get(v.get("video_id"))
+        v["rights"] = rights.get(v.get("video_id"), "none")
+        v["roles"] = sorted({t["role"] for (vid, _), t in roles.items() if vid == v.get("video_id") and t["role"]})
+        informed = {pos: t["language"] for (vid, pos), t in roles.items() if vid == v.get("video_id") and t["language"]}
         row = rows.get(v.get("video_id"))
         if not row or row["error"]:
             v["tech"] = None
@@ -120,7 +127,8 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
             **{k: row[k] for k in ("container", "duration", "bit_rate", "video_codec", "width", "height", "fps",
                                    "resolution", "orientation")},
             "size": row["file_size"],
-            "audio": tracks.get(row["video_id"], []),
+            "audio": [{**a, "language": informed.get(n, a["language"])}     # o que a pessoa informou vale mais
+                      for n, a in enumerate(tracks.get(row["video_id"], []), 1)],
             "subtitle_languages": sorted({s["language"] or "und" for s in subtitles}),
         }
     return videos
@@ -129,6 +137,9 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
 def _values(video: dict, key: str) -> set[str]:
     """Valores que o vídeo tem para um filtro (a mesma regra filtra e conta)."""
     info = video.get("tech")
+    if key == "kind":
+        path = video.get("raw_path") or video.get("video_path")
+        return {"audio" if is_audio(path) else "image" if is_image(path) else "video"}
     if key == "folder":
         return {collections.key_of(video.get("folder")) or "."}
     if key == "tag":
@@ -139,9 +150,18 @@ def _values(video: dict, key: str) -> set[str]:
         return {video.get("review") or "none"}
     if key == "lang":
         return set(video.get("langs") or [])
+    if key == "quality":                    # "ok" ou os problemas; sem análise não entra em nenhum
+        q = video.get("quality")
+        return set() if not q else set(q["issues"]) or {"ok"}
+    if key == "rights":
+        return {video.get("rights") or "none"}
+    if key == "role":
+        return set(video.get("roles") or [])
     if key == "field":                      # só escolha e sim/não viram filtro: "<campo>:<valor>"
         return {f"{f['id']}:{f['value']}" for f in video.get("fields") or [] if f["type"] in ("choice", "boolean")}
     if not info:
+        return set()
+    if key in ("audio", "vcodec", "slang") and is_image(video.get("raw_path")):     # não se aplicam a foto
         return set()
     if key == "resolution":
         out = {info["resolution"]} if info["resolution"] else set()
