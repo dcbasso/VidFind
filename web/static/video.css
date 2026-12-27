@@ -127,3 +127,7 @@ footer a { color: var(--color-neutral-300); }
 .cm-time:hover, .cm-act:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 6%, transparent); }
 .cm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .cm-reply { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+/* áudio: player baixo e nada que dependa de imagem */
+.vp-audio .player-wrap { background: var(--color-surface); padding: 24px 16px; }
+.vp-audio .player-wrap video { height: 54px; width: 100%; }
+.vp-audio :is(#tab-scenes, #tab-cuts, #tl-scenes, #tl-cuts, #cc-toggle, .tl-label[data-i18n="vp.tl.scenes"], .tl-label[data-i18n="vp.tl.cuts"], [data-act="cut"]) { display: none !important; }

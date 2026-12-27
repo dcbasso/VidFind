@@ -62,7 +62,7 @@
         <span style="display:block;font-size:15px;font-weight:500;margin-bottom:6px" data-i18n="up.drop"></span>
         <span class="muted" data-i18n="up.formats"></span>
       </button>
-      <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,.mpg,.mpeg,.vob,.ts,.m2ts,.mts,.avi,video/*" class="hidden">
+      <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.mxf,.mpg,.mpeg,.vob,.ts,.m2ts,.mts,.avi,.wav,.flac,.mp3,.m4a,.aac,.ogg,.opus,video/*,audio/*" class="hidden">
 
       <div id="upload-progress-wrap" class="hidden" style="margin-top:16px">
         <div class="row" style="justify-content:space-between;margin-bottom:6px">
@@ -102,8 +102,9 @@
         </div>
       </div>
 
+      <p class="muted hidden" id="audio-note" data-i18n="up.audioNote" style="margin-bottom:12px"></p>
       <div class="grid-2">
-        <div class="field">
+        <div class="field video-only">
           <label data-i18n="conv.title"></label>
           <div id="conv-picker"></div>
         </div>
@@ -122,11 +123,11 @@
           <label data-i18n="up.indexSteps"></label>
           <div class="chip-group">
             <label class="chip"><input type="checkbox" id="opt-subs" checked> <span data-i18n="up.subs"></span></label>
-            <label class="chip"><input type="checkbox" id="opt-scenes" checked> <span data-i18n="up.scenes"></span></label>
+            <label class="chip video-only"><input type="checkbox" id="opt-scenes" checked> <span data-i18n="up.scenes"></span></label>
           </div>
           <p id="no-audio-msg" class="muted hidden" style="margin-top:6px"></p>
         </div>
-        <div class="field">
+        <div class="field video-only">
           <label for="interval-slider" data-i18n="up.interval"></label>
           <div class="slider-row">
             <input type="range" id="interval-slider" min="2" max="10" step="1" value="10">
@@ -386,11 +387,14 @@
       const vinfo = probe.video || {};
       const resLabel = vinfo.width && vinfo.height ? `${vinfo.width}×${vinfo.height}` : t("up.unknownRes");
       const durLabel = v.duration ? `${Math.round(v.duration)}s` : "—";
+      const audio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(v.play_path);
+      document.querySelectorAll("#step-options .video-only").forEach((el) => el.classList.toggle("hidden", audio));
+      document.getElementById("audio-note").classList.toggle("hidden", !audio);
       document.getElementById("probe-summary").innerHTML =
-        `<strong>${v.name}</strong> ${t("up.saved")} <code>RAW/</code> · ${resLabel} · ${t("up.duration")}: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
+        `<strong>${v.name}</strong> ${t("up.saved")} <code>RAW/</code> · ${audio ? t("lib.kind.audio") : resLabel} · ${t("up.duration")}: ${durLabel} · ${fmtBytes(v.size_bytes)}`;
 
       webSafe = data.web_safe;
-      conv = await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe });
+      conv = audio ? null : await VFConv.picker(document.getElementById("conv-picker"), { rawSafe: webSafe });
 
       // Vídeo mudo: legenda não faz sentido; avisa e desmarca (cenas seguem).
       const subs = document.getElementById("opt-subs");
@@ -422,7 +426,7 @@
         video_id: uploadedVideo.id,
         primary_lang: document.getElementById("primary-lang").value,
         extra_langs,
-        profile_ids: conv.selected(),
+        profile_ids: conv ? conv.selected() : [],
         generate_subtitles: document.getElementById("opt-subs").checked,
         generate_scenes: document.getElementById("opt-scenes").checked,
         timebox_interval: parseInt(document.getElementById("interval-slider").value, 10),

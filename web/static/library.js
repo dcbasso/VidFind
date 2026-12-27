@@ -3,7 +3,7 @@
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
-  const MAIN = [["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
+  const MAIN = [["kind", "lib.kind"], ["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
   const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["field", "fld.filter"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
   const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
@@ -25,6 +25,7 @@
     try { return new Intl.DisplayNames([VFI18N.locale()], { type: "language" }).of(code) || code; } catch (e) { return code; }
   }
   function label(key, value) {
+    if (key === "kind") return t("lib.kind." + value);
     if (key === "folder") return VFColl.label(value);
     if (key === "resolution") return t("lib.res." + value);
     if (key === "audio") return t("lib.audio." + value);
@@ -48,6 +49,9 @@
     ? tech.audio.map((a) => [(a.codec || "?").toUpperCase(), channels(a), a.language || ""].filter(Boolean).join(" ")).join(" · ")
     : t("lib.audio.0");
   const rate = (bps) => (bps ? (bps / 1e6).toLocaleString(VFI18N.locale(), { maximumFractionDigits: 1 }) + " Mb/s" : "");
+  const isAudio = (v) => /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(v.raw_path || v.video_path || "");
+  const WAVE = '<svg class="lib-wave" viewBox="0 0 48 24" aria-hidden="true"><path d="M3 10v4M9 6v12M15 2v20M21 8v8M27 4v16M33 9v6M39 6v12M45 10v4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+  const khz = (a) => (a.sample_rate ? num(a.sample_rate / 1000) + " kHz" : "");
   const href = (v) => "/video?path=" + encodeURIComponent(v.video_path);
   const thumb = (v) => `<img loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(v.video_path)}" onerror="this.remove()">`;
 
@@ -117,11 +121,11 @@
 
   function card(v, i) {
     const tc = v.tech;
-    const facts = tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
+    const facts = tc && isAudio(v) ? tc.audio.slice(0, 1).flatMap((a) => [(a.codec || "?").toUpperCase(), khz(a), channels(a)]).filter(Boolean) : tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
       tc.audio.length === 1 ? t("lib.tracks.one") : tc.audio.length ? t("lib.tracks.many", { n: tc.audio.length }) : t("lib.audio.0")].filter(Boolean) : [t("lib.noTech")];
     const vp = encodeURIComponent(v.video_path);
     return `<li class="lib-card">
-      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${thumb(v)}
+      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${isAudio(v) ? WAVE + `<span class="lib-badge res">${t("lib.kind.audio")}</span>` : thumb(v)}
         ${tc && tc.resolution ? `<span class="lib-badge res">${t("lib.badge." + tc.resolution)}</span>` : ""}
         ${tc && tc.duration != null ? `<span class="lib-badge time">${clock(tc.duration)}</span>` : ""}</a>
       <div class="lib-body">
@@ -132,10 +136,10 @@
         ${reviewHtml(v)}
         ${statusHtml(v)}
         <div class="lib-actions">
-          <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t("btn.play")}</button>
+          <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t(isAudio(v) ? "btn.listen" : "btn.play")}</button>
           <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>SRT</a>
           <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>TXT</a>
-          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${h.icon("download")}${t("btn.video")}</button>
+          <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${h.icon("download")}${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}</button>
         </div>
       </div></li>`;
   }
@@ -155,8 +159,8 @@
       <td>${tc.size ? h.fmtBytes(tc.size) : "—"}</td>
       <td>${statusHtml(v) || t("lib.st.ready")}${reviewHtml(v)}</td>
       <td class="lib-rowactions">
-        <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t("btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
-        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t("btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>
+        <button type="button" class="btn btn-secondary" data-action="play" data-idx="${i}" aria-label="${t(isAudio(v) ? "btn.listen" : "btn.play")}: ${esc(v.video_name)}">${h.icon("play")}</button>
+        <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}" aria-label="${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}: ${esc(v.video_name)}">${h.icon("download")}</button>
       </td></tr>`;
   }
 
@@ -246,7 +250,7 @@
   // ── prévia ao passar o mouse (sem som; respeita "reduzir movimento") ──
   function preview(box) {
     const v = items[+box.dataset.preview];
-    if (!v || v.status !== "ready" || box.querySelector("video")) return;
+    if (!v || isAudio(v) || v.status !== "ready" || box.querySelector("video")) return;
     const video = document.createElement("video");
     Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "metadata", src: "/api/video?path=" + encodeURIComponent(v.video_path) });
     video.addEventListener("loadedmetadata", () => { if (video.duration > 20) video.currentTime = video.duration * 0.1; });

@@ -15,6 +15,7 @@ import unicodedata
 
 from urllib.parse import parse_qsl, urlencode
 
+from shared.media import is_audio
 from shared import collections_registry as collections
 from shared import library, rag, skills
 
@@ -67,6 +68,7 @@ TOOLS = [
         "description": "Catálogo do acervo com a ficha técnica: conta e lista vídeos, com filtros. Use só os filtros que a pergunta pede.",
         "parameters": {"type": "object", "properties": {
             "folder": {"type": "string", "description": "Coleção"},
+            "kind": {"type": "string", "enum": ["video", "audio"], "description": "Só vídeos ou só áudios"},
             "name": {"type": "string", "description": "Parte do nome do vídeo ou do valor de um campo personalizado (ex.: nome do cliente)"},
             "resolution": {"type": "string", "enum": ["4k", "fhd", "hd", "sd", "vertical"]},
             "audio_tracks": {"type": "string", "enum": ["0", "1", "2"], "description": "Quantidade de faixas de áudio; 2 = duas ou mais"},
@@ -139,7 +141,7 @@ def _tool_search(ctx: Context, args: dict) -> str:
 
 
 # nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
-_LIBRARY_ARGS = {"name": "q", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
+_LIBRARY_ARGS = {"name": "q", "kind": "kind", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
                  "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
                  "status": "status", "review_status": "review", "tag": "tag", "sort": "sort"}
 
@@ -160,6 +162,8 @@ _REVIEW_LABEL = {"review": "em revisão", "changes": "precisa de ajuste", "appro
 def describe_video(v: dict) -> str:
     """Uma linha com a ficha técnica, para o modelo ler."""
     info, parts = v.get("tech"), []
+    if is_audio(v.get("raw_path") or v.get("video_path")):
+        parts.append("[áudio]")
     if v.get("status") == "processing":
         parts.append("[em processamento]")
     elif v.get("status") == "failed":

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from flask import jsonify, Blueprint, request, send_file
 
+from shared.media import is_audio
 from shared import ai, ai_metrics, cut_suggest, edits, recipes, rag, skills, upscaling
 from shared.collections_registry import key_of
 from shared.media import probe_video, sanitize_rel_folder
@@ -140,6 +141,8 @@ def edits_manual():
     video = _video_from(d)
     if not video:
         return jsonify({"error": "video_not_found"}), 404
+    if is_audio(video["raw_path"]):
+        return jsonify({"error": "audio_not_supported"}), 400
     ops, reason = _cut_ops(d, video)
     if reason:
         return jsonify({"error": "plan_rejected", "reason": reason}), 422
@@ -174,6 +177,8 @@ def edits_plan():
     video = _video_from(d)
     if not video:
         return jsonify({"error": "video_not_found"}), 404
+    if is_audio(video["raw_path"]):
+        return jsonify({"error": "audio_not_supported"}), 400
     duration = float(video.get("duration") or 0)
     if duration <= 0:
         return jsonify({"error": "video_duration_unknown"}), 422
@@ -240,6 +245,8 @@ def edits_suggest():
     video = _video_from(d)
     if not video:
         return jsonify({"error": "video_not_found"}), 404
+    if is_audio(video["raw_path"]):
+        return jsonify({"error": "audio_not_supported"}), 400
     duration = float(video.get("duration") or 0)
     if duration <= 0:
         return jsonify({"error": "video_duration_unknown"}), 422

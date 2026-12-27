@@ -161,6 +161,7 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Administration | For administrators, grouped as Library, AI and System |
 | Queue | Its own menu; the admin chooses whether editors see the whole queue (on by default) or only their own submissions |
 | Creative area per user | Allowed or blocked for each editor in **Admin > Users** |
+| Audio files | Upload WAV, FLAC, MP3, M4A, AAC, OGG or Opus: technical data, transcription, search, player and a *Type* filter |
 | Quick settings | Gear icon with theme, language and the assistant bubble |
 | Custom fields | The admin defines fields per collection (client, project, date…); they are searchable, filterable in the Library and known to the assistant. AI can suggest values, and a person checks them before saving |
 | Accessibility | Keyboard focus, labels and contrast aimed at WCAG 2.1 AA |

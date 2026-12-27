@@ -154,7 +154,7 @@
       </div>
 
       <footer>
-        <div class="footer-left" id="footer-left"><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="video.footer">Detalhe do Vídeo</span></div>
+        <div class="footer-left" id="footer-left"><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="video.footer" id="footer-kind">Detalhe do Vídeo</span></div>
         <div class="footer-right"><span>Powered by</span> <a href="https://dantebasso.com.br" target="_blank" rel="noopener">Dante Basso</a></div>
       </footer>
     </div>
@@ -356,6 +356,13 @@
   // ── Player setup ──────────────────────────────────────────────────────────
   const player = document.getElementById("video-player");
   const vp     = encodeURIComponent(videoPath);
+  // áudio usa a mesma página, sem o que depende de imagem (cenas, cortes, legenda por cima)
+  const isAudio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(videoPath);
+  if (isAudio) {
+    document.body.classList.add("vp-audio");
+    document.getElementById("footer-kind").dataset.i18n = "video.footerAudio";
+    VFI18N.applyStatic(document.querySelector("footer"));
+  }
 
   // formato que o navegador não abre (ex.: H.265): avisa e oferece o download
   player.addEventListener("error", () => {
@@ -413,7 +420,7 @@
   document.getElementById("manage-close").addEventListener("click", () => manageDialog.close());
 
   // ── Tabs ──────────────────────────────────────────────────────────────────
-  const tabs = [...document.querySelectorAll(".detail-tab")];
+  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts"].includes(x.dataset.pane));
   function showTab(tab) {
     tabs.forEach(x => {
       const on = x === tab;

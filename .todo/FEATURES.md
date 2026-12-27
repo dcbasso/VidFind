@@ -683,3 +683,13 @@ O que se espera de um MAM, além da seção 5:
 - [ ] Transcrição com identificação de quem fala
 - [ ] Extrair, substituir, adicionar e exportar faixas (liga com a seção 9.3)
 - [ ] Direitos e licenças de música e voz: autor, ISRC, licença, validade e onde foi usada
+
+#### Plano de entrega (aprovado em 27/12/2026)
+
+- [x] **Fase 1 — upload de áudio:** WAV, FLAC, MP3, M4A, AAC, OGG e Opus no mesmo catálogo dos vídeos; ficha técnica,
+      transcrição, busca, player e filtro "Tipo" no Acervo (branch `redesign-dec-2026-audio`)
+- [ ] **Fase 2 — qualidade:** loudness (LUFS/true peak), forma de onda, silêncio, clipping, canal mudo
+- [ ] **Fase 3 — faixas:** extrair áudio dos vídeos, converter, exportar e substituir
+- [ ] **Fase 4 — metadados e direitos:** ID3/BWF/iXML, função de cada faixa, licenças
+- [ ] **Fase 5:** quem fala; depois cortar, fade e normalizar
+

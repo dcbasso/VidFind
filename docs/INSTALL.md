@@ -139,6 +139,13 @@ The queue has its own menu entry, **Processing queue**; **Admin** appears only f
 
 Both rules apply to the new interface only; the old one on port 8080 does not enforce them.
 
+## Audio files (new interface)
+
+**Add > Upload** (and the network folder) also accept WAV, FLAC, MP3, M4A, AAC, OGG and Opus. An audio file gets its
+technical data and a transcription, shows up in search and in **Videos** (filter *Type*), and has collections, tags,
+custom fields, comments and review status like a video. There is no conversion, scene description or cutting. Nothing to
+install. An audio file with the same name as a video in the same collection is renamed, so their subtitles stay apart.
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
