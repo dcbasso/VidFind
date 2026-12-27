@@ -826,6 +826,10 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
             print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
             device = "cpu"
             encode(device)
+        # original que não decodifica deixa o ffmpeg sair com sucesso e um arquivo sem nada dentro
+        made = run_ffprobe(tmp_path) or {}
+        if not any(s.get("codec_type") == "video" for s in made.get("streams", [])):
+            raise RuntimeError("a conversão saiu vazia: o original pode estar corrompido")
         os.replace(tmp_path, out_path)
     finally:
         tmp_path.unlink(missing_ok=True)

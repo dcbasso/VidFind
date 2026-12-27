@@ -178,3 +178,16 @@ def test_profiles_are_private(env):
     assert bia.delete(f"/api/convert/profiles/{pid}").status_code == 404
     assert ana.patch(f"/api/convert/profiles/{pid}", json={"name": "Outro", "spec": _spec()}).get_json()["profile"]["name"] == "Outro"
     assert ana.post("/api/convert/profiles", json={"name": "", "spec": _spec()}).get_json()["error"] == "name_invalid"
+
+
+def test_empty_output_is_a_failure(env, monkeypatch):
+    client, db, idx, video, _ = env
+    c = client("ana")
+    r = _convert(c, video, [{"preset": "web"}])
+    # o ffmpeg "dá certo" mas não grava nada que preste, como com um original que não decodifica
+    monkeypatch.setattr(idx, "_run_ffmpeg", lambda job, step, cmd, *a: Path(cmd[-1]).write_bytes(b"x" * 261))
+    job = _run(db, idx, r.get_json()["job_id"])
+    assert job["steps"][0]["status"] == "failed"
+    row = c.get("/api/convert").get_json()["conversions"][0]
+    assert row["state"] == "failed" and "vazia" in row["error"]
+    assert c.get(f"/api/convert/{row['id']}/file").status_code == 404
