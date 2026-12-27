@@ -94,17 +94,22 @@ audio track export. **Manage** keeps only what changes the item. Nothing to inst
 
 ## Converter (new interface)
 
-**Convert** in the menu (also the button in the **Files** tab of a video) makes new files from a video in the archive, in
-three steps: pick the video, choose the outputs, follow the conversion. No setup: it runs on the `indexer` worker, on the
-same queue as everything else, and uses the NVIDIA card for H.264/H.265 when conversion by GPU is enabled.
+**Convert** in the menu (also the button in the **Files** tab of a video or audio file, and on an image page) makes new
+files from an item in the archive, in three steps: pick the media type and the item, choose the outputs, follow the
+conversion. The original never changes. Ready-made profiles or **Custom**, which can be saved as a personal profile.
 
-- Ready-made profiles (Web 720p, Phone, Full HD, Archive, Editing) or **Custom**: MP4, MKV, MOV or WebM; H.264, H.265,
-  AV1, VP9, ProRes or the original video untouched; resolution, fps, quality or bitrate; audio codec, bitrate, channels
-  and sample rate; up to 8 audio tracks (from the original or from audio files already in the archive) with language and
-  delay. At least one thing must differ from the original. Custom settings can be saved as personal profiles.
-- Files go to `VIDEOS_PATH/.converted/<item id>/` (hidden folder, not indexed). Deleting the video deletes them too.
-- Limits: embedded subtitles are not copied; upscaling here uses Lanczos, without AI; size estimates by quality are rough;
-  AV1, VP9 and ProRes are encoded on the CPU and can take much longer than the video.
+- **Video**: MP4, MKV, MOV or WebM; H.264, H.265, AV1, VP9, ProRes or the original video untouched; resolution, fps,
+  quality or bitrate; audio codec, bitrate, channels and sample rate; up to 8 audio tracks (from the original or from
+  audio files already in the archive) with language and delay. At least one thing must differ from the original.
+- **Audio** (from an audio file, or "Audio only" from a video): MP3, M4A, FLAC, WAV 16/24 bit or Opus; bitrate, channels,
+  sample rate, track, start and end, fade in and out, loudness (-23, -16 or -14 LUFS).
+- **Image**: JPEG, PNG, WebP, TIFF or AVIF; maximum size (never enlarges); quality; keep the metadata, remove the
+  location, or remove everything. TIFF keeps only the basic camera data, without GPS. Animated images keep the first frame.
+- Video and audio run on the `indexer` worker, on the same queue as everything else (H.264/H.265 use the NVIDIA card
+  when conversion by GPU is enabled). Images are converted at once by the `web` container.
+- Files go to `VIDEOS_PATH/.converted/<item id>/` (hidden folder, not indexed). Deleting the item deletes them too.
+- Limits: embedded subtitles are not copied; video upscaling here uses Lanczos, without AI; size estimates are rough;
+  AV1, VP9 and ProRes are encoded on the CPU and can take much longer than the video. No batch conversion yet.
 - Update with `docker compose build web indexer && docker compose up -d web indexer`.
 
 ## Comments and review status (new interface)
@@ -168,7 +173,7 @@ Both rules apply to the new interface only; the old one on port 8080 does not en
 
 **Add > Upload** (and the network folder) also accept WAV, FLAC, MP3, M4A, AAC, OGG and Opus. An audio file gets its
 technical data and a transcription, shows up in search and in **Videos** (filter *Type*), and has collections, tags,
-custom fields, comments and review status like a video. There is no conversion, scene description or cutting. Nothing to
+custom fields, comments and review status like a video. It can be converted to other audio formats (see Converter); there is no scene description or cutting. Nothing to
 install. An audio file with the same name as a video in the same collection is renamed, so their subtitles stay apart.
 
 ### Audio quality
@@ -182,10 +187,10 @@ library the first pass takes a while.
 
 ### Extract, convert and replace audio tracks
 
-On the item page, the **Files** tab can download any audio track as WAV (16 or 24 bit), FLAC, MP3, M4A or Opus, or save it as
-a new library item. On videos, **Manage** can also add or replace a track with an audio from the library, creating a new video
-(the picture is copied, not re-encoded). Originals are never changed. These run in the `web` container, which already
-has ffmpeg; nothing to install.
+On the item page, the **Files** tab can convert any audio track to WAV (16 or 24 bit), FLAC, MP3, M4A or Opus (it goes
+through the queue, and the file is downloaded from the converter), or save it as a new library item. On videos, **Manage** can also add or replace a track with an audio from the library, creating a new video
+(the picture is copied, not re-encoded). Originals are never changed. *Save to library* and track replacement run in the
+`web` container; conversion for download runs in the `indexer`.
 
 ### Metadata, track roles and rights
 
@@ -195,7 +200,7 @@ record the role and language of each audio track, and the rights (author, holder
 
 ### Trim, fade, normalise and who is speaking
 
-Under **Files > Trim and adjust**, the audio download and *save to library* accept a start and end, fade in/out and loudness normalisation
+Under **Files > Trim and adjust**, the audio conversion and *save to library* accept a start and end, fade in/out and loudness normalisation
 (-23, -16 or -14 LUFS, two-pass). In **Details > Who is speaking**, the worker separates the voices of the first track
 and labels the transcript; you name each person. It uses the transcript lines, runs on the CPU with sherpa-onnx and downloads one
 voice model (about 30 MB, 3D-Speaker CAM++, Apache 2.0) on first use into the database volume, so the worker needs

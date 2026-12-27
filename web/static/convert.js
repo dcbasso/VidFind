@@ -1,11 +1,17 @@
-/* VidFind — Conversor. Passos: mídia → saídas → conversão. A URL guarda onde a pessoa está:
-   /convert (minhas conversões) · ?new (escolher) · ?path=… (saídas) · ?path=…&view=files (resultados). */
+/* VidFind — Conversor (vídeo, áudio e imagem). Passos: mídia → saídas → conversão. A URL guarda onde a pessoa está:
+   /convert (minhas conversões) · ?new&kind=video|audio|image (escolher) · ?path=… (saídas) · ?path=…&view=files (resultados). */
 (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const CODEC = { orig: "", h264: "H.264", hevc: "H.265", h265: "H.265", av1: "AV1", vp9: "VP9", vp8: "VP8", prores: "ProRes 422",
     mpeg2video: "MPEG-2", mpeg4: "MPEG-4", aac: "AAC", mp3: "MP3", opus: "Opus", flac: "FLAC", pcm: "PCM", ac3: "AC-3", eac3: "E-AC-3" };
-  const codec = (c) => CODEC[c] || String(c || "").toUpperCase();
+  const codec = (c) => CODEC[c] || (String(c).startsWith("pcm_") ? "PCM" : String(c || "").toUpperCase());
+  const AFMT = { wav: "WAV 16 bits", wav24: "WAV 24 bits", flac: "FLAC", mp3: "MP3", m4a: "M4A (AAC)", opus: "Opus" };
+  const IFMT = { jpg: "JPEG", png: "PNG", webp: "WebP", tiff: "TIFF", avif: "AVIF" };
+  const LOSSLESS = ["wav", "wav24", "flac"];
+  const KINDS = { video: "cv.video", audio: "cv.audio", image: "cv.image" };
+  const kindOf = (spec) => spec.kind || "video";          // perfis antigos são de vídeo
+  const fmtOf = (spec) => ({ audio: AFMT[spec.fmt], image: IFMT[spec.fmt] })[kindOf(spec)] || spec.cont.toUpperCase();
   const RES = { 4320: "8K", 2160: "4K", 1440: "1440p", 1080: "1080p", 720: "720p", 480: "480p" };
 
   let S = { page: "home" };
@@ -32,6 +38,8 @@
 
   // o que um ajuste gera, na língua da tela
   function describe(spec, tracks) {
+    if (kindOf(spec) === "audio") return describeAudio(spec);
+    if (kindOf(spec) === "image") return describeImage(spec);
     const out = [spec.cont.toUpperCase()];
     if (spec.vcodec === "orig") out.push(t("cv.copyVideo"));
     else {
@@ -46,6 +54,25 @@
       if (tracks && tracks.length) out.push(t(tracks.length === 1 ? "cv.oneTrack" : "cv.nTracks", { n: tracks.length }) +
         " (" + tracks.map((x) => (x.lang === "und" ? "?" : x.lang.toUpperCase())).join(", ") + ")");
     }
+    return out.join(" · ");
+  }
+  function describeAudio(spec) {
+    const out = [AFMT[spec.fmt]];
+    if (!LOSSLESS.includes(spec.fmt)) out.push(spec.abr + " kbps");
+    if (spec.ch !== "orig") out.push(spec.ch === "1" ? "Mono" : t("cv.stereo"));
+    if (spec.sr !== "orig" && spec.fmt !== "opus") out.push(spec.sr + " kHz");
+    if (spec.track > 1) out.push(t("cv.trackN", { n: spec.track }));
+    const start = Number(spec.start) || 0, end = spec.end == null || spec.end === "" ? null : Number(spec.end);
+    if (start || end !== null) out.push(t("cv.cut", { from: clock(start), to: end === null ? t("au.toEnd") : clock(end) }));
+    if (Number(spec.fade_in) || Number(spec.fade_out)) out.push("fade");
+    if (spec.normalize) out.push(spec.normalize + " LUFS");
+    return out.join(" · ");
+  }
+  function describeImage(spec) {
+    const out = [IFMT[spec.fmt], spec.res === "orig" ? t("cv.origSize")
+      : t("cv.upTo", { size: spec.res === "custom" ? spec.w + "×" + spec.h : spec.res + " px" })];
+    if (!["png", "tiff"].includes(spec.fmt)) out.push(t("cv.q." + spec.quality));
+    out.push(t("cv.meta." + spec.meta));
     return out.join(" · ");
   }
   const itemName = (x) => x.name || (x.preset ? t("cv.preset." + x.preset) : t("cv.custom"));
@@ -64,17 +91,17 @@
       if (path) {
         const view = q.get("view") === "files" ? "results" : "outputs";
         if (!S.info || S.path !== path) {
-          S = { page: view, path, queue: [], form: null, selected: new Set(), viewer: null };
+          S = { page: view, path, queue: [], form: null, selected: new Set(), viewer: null, out: null };
           $("cv-body").innerHTML = `<p class="muted">${t("common.loading")}</p>`;
           const [info, mine] = await Promise.all([
             api("/api/convert/source?video_path=" + encodeURIComponent(path)), api("/api/convert/profiles")]);
-          S.info = info; S.profiles = mine.profiles;
+          S.info = info; S.profiles = mine.profiles; S.out = info.kind;
           await describeProfiles();
         }
         S.page = view;
         if (view === "results") await loadResults();
       } else if (q.has("new")) {
-        S = { page: "pick", search: "", next: 1, videos: [] };
+        S = { page: "pick", kind: KINDS[q.get("kind")] ? q.get("kind") : "video", search: "", next: 1, videos: [] };
         await loadVideos();
       } else {
         S = { page: "home" };
@@ -88,14 +115,16 @@
 
   // cada perfil salvo pode ou não valer para este original: o servidor diz
   async function describeProfiles() {
-    S.mine = await Promise.all(S.profiles.map(async (p) => {
+    const fits = S.profiles.filter((p) => S.info.outputs.includes(kindOf(p.spec)));
+    S.mine = await Promise.all(fits.map(async (p) => {
       try { const c = await api("/api/convert/check", "POST", { video_path: S.path, spec: p.spec }); return { ...p, estimate: c.estimate_bytes }; }
       catch (e) { return { ...p, error: e.message }; }
     }));
   }
 
   async function loadVideos() {
-    const page = S.next, d = await api("/api/library?" + new URLSearchParams({ kind: "video", q: S.search, page, sort: "recent" }));
+    const state = S, page = S.next, d = await api("/api/library?" + new URLSearchParams({ kind: S.kind, q: S.search, page, sort: "recent" }));
+    if (state !== S) return;                         // a pessoa já trocou de tipo ou de tela
     S.videos = page === 1 ? d.items : S.videos.concat(d.items);
     S.next = d.page < d.pages ? d.page + 1 : 0;
   }
@@ -103,7 +132,7 @@
   async function loadResults() {
     // o pedido mais recente primeiro; dentro dele, na ordem em que foi montado
     S.rows = (await api("/api/convert?video_path=" + encodeURIComponent(S.path))).conversions
-      .sort((a, b) => (b.job_id - a.job_id) || (a.id - b.id));
+      .sort((a, b) => ((b.job_id || 0) - (a.job_id || 0)) || String(b.created_at).localeCompare(String(a.created_at)) || (a.id - b.id));
     S.selected.forEach((id) => { if (!S.rows.some((r) => r.id === id && r.state === "ready")) S.selected.delete(id); });
     clearTimeout(poll);
     if (S.rows.some(active)) poll = setTimeout(async () => {
@@ -147,32 +176,48 @@
   }
 
   function pickHtml() {
-    return `<form id="cv-search" role="search"><input type="search" class="input" id="cv-q" data-k="q" value="${esc(S.search)}" placeholder="${esc(t("cv.search"))}" aria-label="${esc(t("cv.search"))}"></form>
+    const kinds = `<div class="cv-chips" role="group" aria-label="${esc(t("cv.mediaType"))}">${Object.entries(KINDS).map(([k, label]) =>
+      `<button type="button" class="btn" data-act="kind" data-kind="${k}" data-k="kind${k}" aria-pressed="${k === S.kind}">${t(label)}</button>`).join("")}</div>`;
+    return `${kinds}<form id="cv-search" role="search"><input type="search" class="input" id="cv-q" data-k="q" value="${esc(S.search)}" placeholder="${esc(t("cv.search"))}" aria-label="${esc(t("cv.search"))}"></form>
       <div class="cv-grid">${S.videos.map((v) => `<button type="button" class="cv-pick" data-act="open-new" data-path="${esc(v.video_path)}" data-k="v${esc(v.video_path)}">
-        <span class="cv-thumb"><img loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(v.video_path)}" onerror="this.remove()"></span>
+        ${S.kind === "audio" ? "" : `<span class="cv-thumb"><img loading="lazy" alt="" src="/api/video/thumbnail?video_path=${encodeURIComponent(v.video_path)}" onerror="this.remove()"></span>`}
         <b>${esc(v.video_name)}</b></button>`).join("")}</div>
-      ${S.videos.length ? "" : `<p class="cv-empty muted">${t("cv.noVideos")}</p>`}
+      ${S.videos.length ? "" : `<p class="cv-empty muted">${t("cv.noItems")}</p>`}
       ${S.next ? `<p><button type="button" class="btn" data-act="more" data-k="more">${t("cv.more")}</button></p>` : ""}`;
+  }
+
+  function factsOf(src) {
+    const tracks = () => src.tracks.map((a) => `${codec(a.codec)}${a.language ? " (" + a.language + ")" : ""}`).join(", ");
+    if (src.kind === "image") return [["cv.format", src.ext.toUpperCase()], ["cv.dimensions", `${src.width}×${src.height}`],
+      ["cv.location", t(src.gps ? "cv.hasGps" : "cv.noGps")], ["cv.size", size(src.size)]];
+    const video = src.kind === "video" ? [["cv.video", `${codec(src.vcodec)} · ${src.width}×${src.height}${src.fps ? " · " + src.fps + " fps" : ""}`]] : [];
+    return [["cv.container", src.ext.toUpperCase()], ...video, ["cv.audio", src.tracks.length ? tracks() : t("cv.noAudio")],
+      ["cv.duration", clock(src.duration)], ["cv.size", size(src.size)]];
   }
 
   function originalHtml() {
     const src = S.info.source, shown = localStorage.getItem("vf-cv-player") !== "0";
-    const facts = [["cv.container", src.ext.toUpperCase()], ["cv.video", `${codec(src.vcodec)} · ${src.width}×${src.height}${src.fps ? " · " + src.fps + " fps" : ""}`],
-      ["cv.audio", src.tracks.length ? src.tracks.map((a) => `${codec(a.codec)}${a.language ? " (" + a.language + ")" : ""}`).join(", ") : t("cv.noAudio")],
-      ["cv.duration", clock(src.duration)], ["cv.size", size(src.size)]];
+    const url = "/api/video?path=" + encodeURIComponent(S.info.video.play_path);
+    const media = src.kind === "image" ? `<img class="cv-video" src="${url}" alt="${esc(S.info.video.name)}">`
+      : src.kind === "audio" ? `<audio class="cv-audio" controls preload="metadata" src="${url}"></audio>`
+      : `<video class="cv-video" controls preload="metadata" src="${url}"></video>`;
+    const toggle = src.kind === "image" ? (shown ? "cv.hideImage" : "cv.showImage") : (shown ? "cv.hidePlayer" : "cv.showPlayer");
     return `<section class="card box cv-orig" aria-labelledby="cv-orig-title">
       <div class="cv-bar"><h2 class="section-title" id="cv-orig-title">${t("cv.original")}</h2>
-        <button type="button" class="btn" data-act="player" data-k="player" aria-expanded="${shown}">${t(shown ? "cv.hidePlayer" : "cv.showPlayer")}</button></div>
-      ${shown ? `<video class="cv-video" controls preload="metadata" src="/api/video?path=${encodeURIComponent(S.info.video.play_path)}"></video><p class="cv-note hidden" id="cv-noplay">${t("cv.noPlay")}</p>` : ""}
+        <button type="button" class="btn" data-act="player" data-k="player" aria-expanded="${shown}">${t(toggle)}</button></div>
+      ${shown ? `${media}<p class="cv-note hidden" id="cv-noplay">${t("cv.noPlay")}</p>` : ""}
       <p><b>${esc(S.info.video.name)}</b></p>
-      <dl class="cv-tech">${facts.map(([k, v]) => `<dt>${t(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></section>`;
+      <dl class="cv-tech">${factsOf(src).map(([k, v]) => `<dt>${t(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></section>`;
   }
 
   function outputsHtml() {
     const inQueue = (p) => S.queue.some((q) => q.preset === p);
-    const presets = S.info.presets.map((p) => `<button type="button" class="btn" data-act="preset" data-key="${p.key}" data-k="preset${p.key}"
+    const toggle = S.info.outputs.length > 1 ? `<div class="cv-chips" role="group" aria-label="${esc(t("cv.outputKind"))}">${S.info.outputs.map((k) =>
+      `<button type="button" class="btn" data-act="out" data-kind="${k}" data-k="out${k}" aria-pressed="${k === S.out}">${t(k === "video" ? "cv.video" : "cv.audioOnly")}</button>`).join("")}</div>` : "";
+    const presets = S.info.presets.filter((p) => kindOf(p.spec) === S.out).map((p) => `<button type="button" class="btn" data-act="preset" data-key="${p.key}" data-k="preset${p.key}"
       ${p.error || inQueue(p.key) ? "disabled" : ""} title="${esc(p.error ? errText(p.error) : describe(p.spec, p.spec.acodec === "none" ? [] : S.info.original_tracks))}">+ ${t("cv.preset." + p.key)}</button>`).join("");
-    const mine = S.mine.length ? `<h3 class="cv-note">${t("cv.mine")}</h3><ul class="cv-list">${S.mine.map((p) => `<li class="cv-item">
+    const saved = S.mine.filter((p) => kindOf(p.spec) === S.out);
+    const mine = saved.length ? `<h3 class="cv-note">${t("cv.mine")}</h3><ul class="cv-list">${saved.map((p) => `<li class="cv-item">
       <div class="cv-name"><b>${esc(p.name)}</b><span class="${p.error ? "cv-warn" : ""}">${esc(p.error ? errText(p.error) : describe(p.spec) + " · ~" + size(p.estimate))}</span></div>
       <button type="button" class="btn" data-act="use" data-id="${p.id}" data-k="use${p.id}" ${p.error ? "disabled" : ""}>+ ${t("cv.use")}</button>
       <button type="button" class="btn" data-act="edit" data-id="${p.id}" data-k="edit${p.id}">${t("common.edit")}</button>
@@ -186,10 +231,11 @@
     const total = S.queue.reduce((a, q) => a + q.estimate, 0);
     return `<div class="cv-cols">${originalHtml()}
       <section class="cv-out" aria-labelledby="cv-out-title"><h2 class="section-title" id="cv-out-title">${t("cv.toMake")}</h2>
+        ${toggle}
         <div class="cv-chips">${presets}
           <button type="button" class="btn" data-act="custom" data-k="custom" aria-expanded="${!!S.form}">${t("cv.custom")}…</button></div>
         ${mine}
-        ${S.form ? formHtml() : ""}
+        ${S.form ? { video: formHtml, audio: audioFormHtml, image: imageFormHtml }[S.out]() : ""}
         ${S.queue.length ? `<ol class="cv-list" aria-label="${esc(t("cv.order"))}">${queue}</ol>` : `<p class="cv-empty muted">${t("cv.queueEmpty")}</p>`}
         <div class="cv-bar"><span class="muted">${esc(S.queue.length ? t("cv.total", { size: size(total) }) : t("cv.keeps"))}</span>
           <button type="button" class="btn btn-primary" data-act="start" data-k="start" ${S.queue.length && !S.busy ? "" : "disabled"}>${t("cv.start")}</button></div>
@@ -199,11 +245,57 @@
   // ── ajuste personalizado ───────────────────────────────────
   const tracksNow = () => S.form.tracks || S.info.original_tracks;
 
+  // campos de um formulário: seleção, texto e número ligados a S.form.spec
+  function fields() {
+    const x = S.form.spec;
+    const sel = (key, label, pairs, off) => `<label>${esc(label)}<select class="select" data-f="${key}" data-k="f-${key}" ${off ? "disabled" : ""}>${pairs.map(([v, l, no]) =>
+      `<option value="${v}" ${String(x[key]) === String(v) ? "selected" : ""} ${no ? "disabled" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
+    const num = (key, label, extra) => `<label>${esc(label)}<input type="number" class="input" data-f="${key}" data-k="f-${key}" value="${x[key] ?? ""}" ${extra || 'min="64" step="2"'}></label>`;
+    const time = (key, label, hint) => `<label>${esc(label)}<input type="text" class="input" data-time="${key}" data-k="f-${key}" value="${x[key] == null ? "" : clock(x[key])}" placeholder="${esc(hint)}"></label>`;
+    return { sel, num, time };
+  }
+  const group = (legend, body) => `<fieldset><legend>${legend}</legend><div class="cv-fields">${body}</div></fieldset>`;
+
+  function customBox(body) {
+    const f = S.form;
+    return `<div class="card box cv-custom" role="group" aria-labelledby="cv-form-title">
+      <h3 class="section-title" id="cv-form-title">${t(f.id ? "cv.editProfile" : "cv.customProfile")}</h3>
+      ${body}
+      <div id="cv-check" role="status">${checkHtml()}</div>
+      <label>${t("cv.profileName")}<input type="text" class="input" id="cv-pname" data-k="pname" maxlength="60" value="${esc(f.name)}"></label>
+      <div class="cv-chips">
+        <button type="button" class="btn btn-primary" data-act="add" data-k="add" ${f.check && !f.check.error ? "" : "disabled"}>${t("cv.addToList")}</button>
+        <button type="button" class="btn" data-act="save" data-k="save" ${canSave() ? "" : "disabled"}>${t(f.id ? "cv.saveChanges" : "cv.saveProfile")}</button>
+        <button type="button" class="btn" data-act="custom" data-k="cancel">${t("common.cancel")}</button></div></div>`;
+  }
+
+  function audioFormHtml() {
+    const x = S.form.spec, src = S.info.source, { sel, num, time } = fields();
+    const lossy = !LOSSLESS.includes(x.fmt);
+    const output = sel("fmt", t("cv.format"), Object.entries(AFMT))
+      + (src.tracks.length > 1 ? sel("track", t("cv.sourceTrack"), src.tracks.map((a, i) => [i + 1, `${i + 1} · ${a.language || codec(a.codec)}`])) : "")
+      + sel("abr", t("cv.abr"), ["96", "128", "192", "256", "320"].map((v) => [v, v + " kbps"]), !lossy)
+      + sel("ch", t("cv.ch"), [["orig", t("cv.asOriginal")], ["2", t("cv.stereo")], ["1", "Mono"]])
+      + sel("sr", t("cv.sr"), [["orig", t("cv.asOriginal")], ["44.1", "44.1 kHz"], ["48", "48 kHz"], ["96", "96 kHz", x.fmt === "mp3"]], x.fmt === "opus");
+    const adjust = time("start", t("au.start"), "0:00") + time("end", t("au.end"), t("au.toEnd"))
+      + num("fade_in", t("au.fadeIn"), 'min="0" max="30" step="0.5"') + num("fade_out", t("au.fadeOut"), 'min="0" max="30" step="0.5"')
+      + sel("normalize", t("au.normalize"), [["", t("au.norm.none")], ["-23", "-23 LUFS · TV"], ["-16", "-16 LUFS · podcast"], ["-14", "-14 LUFS · streaming"]]);
+    return customBox(group(t("cv.output"), output) + group(t("au.adjust"), adjust) + `<p class="cv-note">${t("cv.adjustHelp")}</p>`);
+  }
+
+  function imageFormHtml() {
+    const x = S.form.spec, { sel, num } = fields();
+    const output = sel("fmt", t("cv.format"), S.info.formats.map((f) => [f, IFMT[f]]))
+      + sel("res", t("cv.maxSize"), [["orig", t("cv.origSize")], ...["3840", "2560", "1920", "1280", "640"].map((v) => [v, v + " px"]), ["custom", t("cv.otherRes")]])
+      + (x.res === "custom" ? num("w", t("cv.width"), 'min="16" step="1"') + num("h", t("cv.height"), 'min="16" step="1"') : "")
+      + sel("quality", t("cv.quality"), [["high", t("cv.q.high")], ["balanced", t("cv.q.balanced")], ["economy", t("cv.q.economy")]], ["png", "tiff"].includes(x.fmt))
+      + (x.fmt === "jpg" ? sel("bg", t("cv.bg"), [["white", t("cv.white")], ["black", t("cv.black")]]) : "");
+    const meta = sel("meta", t("cv.metadata"), ["keep", "nogps", "none"].map((v) => [v, t("cv.meta." + v)]));
+    return customBox(group(t("cv.output"), output) + group(t("cv.privacy"), meta) + `<p class="cv-note">${t("cv.imageHelp")}</p>`);
+  }
+
   function formHtml() {
-    const f = S.form, x = f.spec, src = S.info.source, ok = S.info.compat[x.cont];
-    const opt = (v, label, off) => `<option value="${v}" ${String(f.spec[opt.key]) === String(v) ? "selected" : ""} ${off ? "disabled" : ""}>${esc(label)}</option>`;
-    const sel = (key, label, pairs, off) => { opt.key = key; return `<label>${esc(label)}<select class="select" data-f="${key}" data-k="f-${key}" ${off ? "disabled" : ""}>${pairs.map((p) => opt(...p)).join("")}</select></label>`; };
-    const num = (key, label) => `<label>${esc(label)}<input type="number" class="input" data-f="${key}" data-k="f-${key}" value="${x[key]}" min="64" step="2"></label>`;
+    const f = S.form, x = f.spec, src = S.info.source, ok = S.info.compat[x.cont], { sel, num } = fields();
     const fits = (list, v, label) => [v, list.includes(v) ? label : label + " — " + t("cv.notIn", { cont: x.cont.toUpperCase() }), !list.includes(v)];
     const copy = x.vcodec === "orig", mute = x.acodec === "none", keep = x.acodec === "orig";
     const video = sel("vcodec", t("cv.vcodec"), ["orig", "h264", "h265", "av1", "vp9", "prores"].map((c) => fits(ok.video, c, c === "orig" ? t("cv.keepCodec", { codec: codec(src.vcodec) }) : codec(c))))
@@ -229,18 +321,8 @@
         <button type="button" class="btn" data-act="tdel" data-i="${i}" data-k="tdel${i}" aria-label="${esc(t("cv.remove", { name: t("cv.trackN", { n: i + 1 }) }))}">✕</button></div>`).join("")}
       <button type="button" class="btn" data-act="tadd" data-k="tadd" ${list.length >= S.info.max_tracks ? "disabled" : ""}>+ ${t("cv.addTrack")}</button>
       <p class="cv-note">${t("cv.tracksHelp")}</p></fieldset>`;
-    return `<div class="card box cv-custom" role="group" aria-labelledby="cv-form-title">
-      <h3 class="section-title" id="cv-form-title">${t(f.id ? "cv.editProfile" : "cv.customProfile")}</h3>
-      <fieldset><legend>${t("cv.output")}</legend><div class="cv-fields">${sel("cont", t("cv.container"), ["mp4", "mkv", "mov", "webm"].map((c) => [c, c.toUpperCase()]))}</div></fieldset>
-      <fieldset><legend>${t("cv.video")}</legend><div class="cv-fields">${video}</div></fieldset>
-      <fieldset><legend>${t("cv.audio")}</legend><div class="cv-fields">${audio}</div></fieldset>
-      ${tracks}
-      <div id="cv-check" role="status">${checkHtml()}</div>
-      <label>${t("cv.profileName")}<input type="text" class="input" id="cv-pname" data-k="pname" maxlength="60" value="${esc(f.name)}"></label>
-      <div class="cv-chips">
-        <button type="button" class="btn btn-primary" data-act="add" data-k="add" ${f.check && !f.check.error ? "" : "disabled"}>${t("cv.addToList")}</button>
-        <button type="button" class="btn" data-act="save" data-k="save" ${canSave() ? "" : "disabled"}>${t(f.id ? "cv.saveChanges" : "cv.saveProfile")}</button>
-        <button type="button" class="btn" data-act="custom" data-k="cancel">${t("common.cancel")}</button></div></div>`;
+    return customBox(group(t("cv.output"), sel("cont", t("cv.container"), ["mp4", "mkv", "mov", "webm"].map((c) => [c, c.toUpperCase()])))
+      + group(t("cv.video"), video) + group(t("cv.audio"), audio) + tracks);
   }
 
   // o perfil guarda só a forma; "nada muda" neste original não impede de salvar
@@ -250,18 +332,20 @@
     const f = S.form, c = f.check;
     if (!c) return `<p class="cv-note">${t("cv.checking")}</p>`;
     if (c.error) return `<p class="cv-warn">${esc(errText(c.error))}</p>`;
+    if (S.out !== "video") {
+      return `<p>${esc(t("cv.willMake", { what: describe(c.spec), size: size(c.estimate_bytes) }))}</p>
+        <p class="cv-note">${esc([c.playable ? "" : t("cv.n.download"), S.info.source.animated ? t("cv.n.animated") : "",
+          c.spec.fmt === "tiff" && c.spec.meta !== "none" ? t("cv.n.tiffMeta") : ""].filter(Boolean).join(" "))}</p>`;
+    }
     const notes = [c.copy_video ? t("cv.n.copy") : "", c.upscale ? t("cv.n.upscale") : "", c.playable ? "" : t("cv.n.download"),
       f.spec.acodec !== "none" && tracksNow().length > 1 ? t("cv.n.tracks") : ""].filter(Boolean).join(" ");
     return `<p>${esc(t("cv.willMake", { what: describe(c.spec, c.spec.acodec === "none" ? [] : tracksNow()), size: size(c.estimate_bytes) }))}</p><p class="cv-note">${esc(notes)}</p>`;
   }
 
   function changed() {       // corrige o que o contêiner não aceita e pergunta ao servidor
-    const f = S.form, x = f.spec, ok = S.info.compat[x.cont];
-    if (!ok.video.includes(x.vcodec)) x.vcodec = ok.video.find((c) => c !== "orig");
-    if (x.acodec !== "none" && x.acodec !== "orig" && !ok.audio.includes(x.acodec)) x.acodec = ok.audio.find((c) => c !== "orig");
-    // copiar o áudio não serve se alguma faixa (do original ou do acervo) não cabe no contêiner
-    const external = tracksNow().some((tr) => { const a = S.info.audios.find((y) => "a" + y.id === tr.src); return a && !a.copy.includes(x.cont); });
-    if (x.acodec === "orig" && (!ok.audio.includes("orig") || external)) x.acodec = ok.audio.find((c) => c !== "orig");
+    const f = S.form, x = f.spec;
+    if (S.out === "video") fixVideo(x);
+    if (x.fmt === "mp3" && x.sr === "96") x.sr = "orig";
     f.check = null;
     render();
     clearTimeout(checkTimer);
@@ -272,6 +356,14 @@
       catch (e) { res = { error: e.message }; }
       if (seq === checkSeq && S.form === f) { f.check = res; render(); }
     }, 250);
+  }
+  function fixVideo(x) {
+    const ok = S.info.compat[x.cont];
+    if (!ok.video.includes(x.vcodec)) x.vcodec = ok.video.find((c) => c !== "orig");
+    if (x.acodec !== "none" && x.acodec !== "orig" && !ok.audio.includes(x.acodec)) x.acodec = ok.audio.find((c) => c !== "orig");
+    // copiar o áudio não serve se alguma faixa (do original ou do acervo) não cabe no contêiner
+    const external = tracksNow().some((tr) => { const a = S.info.audios.find((y) => "a" + y.id === tr.src); return a && !a.copy.includes(x.cont); });
+    if (x.acodec === "orig" && (!ok.audio.includes("orig") || external)) x.acodec = ok.audio.find((c) => c !== "orig");
   }
   function editTracks(fn) { const list = tracksNow().map((x) => ({ ...x })); fn(list); S.form.tracks = list; changed(); }
 
@@ -289,7 +381,7 @@
           ${r.error ? `<span class="cv-err">${esc(r.error.slice(-200))}</span>` : ""}
           ${r.state === "running" ? `<progress class="cv-progress" max="100" value="${r.progress}" aria-label="${esc(name)}"></progress>` : ""}</div>
         <span class="cv-state ${r.state}">${t("cv.st." + r.state)}${r.state === "running" ? " " + Math.round(r.progress) + "%" : ""}${ready && !r.playable ? " · " + t("cv.onlyDownload") : ""}</span>
-        ${ready && r.playable ? `<button type="button" class="btn" data-act="watch" data-id="${r.id}" data-k="watch${r.id}">${t("vf.watch")}</button>` : ""}
+        ${ready && r.playable ? `<button type="button" class="btn" data-act="watch" data-id="${r.id}" data-k="watch${r.id}">${t({ audio: "cv.listen", image: "cv.view" }[kindOf(r.spec)] || "vf.watch")}</button>` : ""}
         ${ready ? `<a class="btn" href="${file(r, true)}" download data-k="dl${r.id}">${t("vp.download")}</a>` : ""}
         ${r.can_delete && r.state !== "running" ? `<button type="button" class="btn btn-danger" data-act="del" data-id="${r.id}" data-k="del${r.id}" aria-label="${esc(t("common.delete") + " " + name)}">${t("common.delete")}</button>` : ""}</li>`;
     }).join("");
@@ -300,7 +392,9 @@
     if (!row) box.innerHTML = "";
     else if (box.dataset.id !== String(row.id) || !box.firstChild) {
       box.innerHTML = `<div class="cv-bar"><b>${esc(itemName(row))}</b><button type="button" class="btn" data-act="close" data-k="close">${t("common.close")}</button></div>
-        <video controls autoplay src="${file(row)}"></video>`;
+        ${kindOf(row.spec) === "image" ? `<img class="cv-video" src="${file(row)}" alt="${esc(itemName(row))}">`
+          : kindOf(row.spec) === "audio" ? `<audio class="cv-audio" controls autoplay src="${file(row)}"></audio>`
+          : `<video controls autoplay src="${file(row)}"></video>`}`;
     }
     box.dataset.id = row ? row.id : "";
   }
@@ -310,16 +404,18 @@
 
   const ACTIONS = {
     new: () => go({ new: "" }),
+    kind: (el) => go({ new: "", kind: el.dataset.kind }, true),
+    out: (el) => { S.out = el.dataset.kind; S.form = null; render(); },
     home: () => go({}),
-    step: (el) => go(el.dataset.n === "1" ? { new: "" } : el.dataset.n === "2" ? { path: S.path } : { path: S.path, view: "files" }),
+    step: (el) => go(el.dataset.n === "1" ? { new: "", kind: S.info ? S.info.kind : S.kind } : el.dataset.n === "2" ? { path: S.path } : { path: S.path, view: "files" }),
     open: (el) => go({ path: el.dataset.path, view: "files" }),
     "open-new": (el) => go({ path: el.dataset.path }),
     more: async () => { await loadVideos(); render(); },
     player: () => { localStorage.setItem("vf-cv-player", localStorage.getItem("vf-cv-player") === "0" ? "1" : "0"); render(); },
     preset: (el) => { const p = S.info.presets.find((x) => x.key === el.dataset.key); S.queue.push(item({ preset: p.key, spec: p.spec, estimate: p.estimate_bytes })); render(); },
     use: (el) => { const p = S.mine.find((x) => x.id === Number(el.dataset.id)); S.queue.push(item({ name: p.name, spec: p.spec, estimate: p.estimate })); render(); },
-    custom: () => { if (S.form) { S.form = null; render(); } else { S.form = { id: null, name: "", spec: { ...S.info.base }, tracks: null }; changed(); } },
-    edit: (el) => { const p = S.mine.find((x) => x.id === Number(el.dataset.id)); S.form = { id: p.id, name: p.name, spec: { ...p.spec }, tracks: null }; changed(); },
+    custom: () => { if (S.form) { S.form = null; render(); } else { S.form = { id: null, name: "", spec: { ...S.info.bases[S.out] }, tracks: null }; changed(); } },
+    edit: (el) => { const p = S.mine.find((x) => x.id === Number(el.dataset.id)); S.form = { id: p.id, name: p.name, spec: { ...S.info.bases[S.out], ...p.spec }, tracks: null }; changed(); },
     drop: async (el) => {
       const p = S.mine.find((x) => x.id === Number(el.dataset.id));
       if (!confirm(t("cv.confirmProfile", { name: p.name }))) return;
@@ -372,6 +468,11 @@
   root.addEventListener("change", (e) => {
     const el = e.target;
     if (el.dataset.f) { S.form.spec[el.dataset.f] = el.type === "number" ? Number(el.value) : el.value; changed(); }
+    else if (el.dataset.time) {          // "1:02.5", "62.5" ou vazio
+      const text = el.value.trim().replace(",", ".");
+      const secs = text ? text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) : null;
+      S.form.spec[el.dataset.time] = Number.isNaN(secs) ? text : secs; changed();
+    }
     else if (el.dataset.track !== undefined) editTracks((l) => { l[Number(el.dataset.track)][el.dataset.field] = el.dataset.field === "delay" ? Number(el.value) || 0 : el.value; });
     else if (el.dataset.sel) { const id = Number(el.dataset.sel); el.checked ? S.selected.add(id) : S.selected.delete(id); renderResults(); document.querySelector(`[data-k="sel${id}"]`).focus(); }
   });
@@ -387,7 +488,7 @@
     try { await loadVideos(); render(); } catch (err) { fail(err); }
   });
   // o player avisa quando o navegador não abre o original
-  root.addEventListener("error", (e) => { if (e.target.classList && e.target.classList.contains("cv-video")) $("cv-noplay").classList.remove("hidden"); }, true);
+  root.addEventListener("error", (e) => { if (e.target.closest && e.target.closest(".cv-orig") && $("cv-noplay")) $("cv-noplay").classList.remove("hidden"); }, true);
   root.addEventListener("dragstart", (e) => { const li = e.target.closest && e.target.closest("li[data-i]"); if (li) { dragFrom = Number(li.dataset.i); e.dataTransfer.setData("text/plain", ""); } });
   root.addEventListener("dragover", (e) => { if (dragFrom !== null && e.target.closest("li[data-i]")) e.preventDefault(); });
   root.addEventListener("drop", (e) => {

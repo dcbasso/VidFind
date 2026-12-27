@@ -138,3 +138,81 @@ def thumbnail(src: str, dst: Path, width: int) -> bool:
         return False
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+_TIFF_TAGS = (0x010E, 0x010F, 0x0110, 0x0131, 0x0132, 0x013B, 0x8298)    # descrição, câmera, data, autor, direitos
+_SAVE = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "tiff": "TIFF", "avif": "AVIF"}
+_QUALITY = {"high": 92, "balanced": 82, "economy": 65}
+_AVIF_QUALITY = {"high": 80, "balanced": 65, "economy": 50}     # a escala do AVIF é outra
+
+
+def output_formats() -> list[str]:
+    from PIL import features
+    return [f for f in _SAVE if f != "avif" or features.check("avif")]
+
+
+def source_info(path: Path) -> dict:
+    """O que o conversor precisa saber da imagem original."""
+    data = info(path)
+    return {"kind": "image", "ext": Path(path).suffix.lower().lstrip("."), "width": data["width"],
+            "height": data["height"], "size": data["size"], "animated": data["animated"],
+            "gps": bool(data["gps"]), "duration": 0.0, "tracks": []}
+
+
+def convert(src: str, dst: str, spec: dict) -> None:
+    """Grava `dst` no formato e tamanho de `spec` (já validado). Animação sai só com o primeiro quadro.
+
+    Metadados só vão para o arquivo novo quando pedidos: a imagem é refeita a partir dos pixels, então
+    XMP e comentários (onde também pode haver localização) nunca passam."""
+    from PIL import Image, ImageOps
+    with _open(Path(src)) as img:
+        shot = ImageOps.exif_transpose(img)
+        icc = img.info.get("icc_profile")
+        exif = shot.getexif()
+        kept = None
+        if spec["meta"] != "none" and len(exif) and spec["fmt"] == "tiff":
+            # o TIFF do Pillow não grava os blocos da câmera nem o de GPS: vão só os dados básicos
+            flat = Image.Exif()
+            flat.update({tag: exif[tag] for tag in _TIFF_TAGS if tag in exif})
+            kept = flat.tobytes() if len(flat) else None
+        elif spec["meta"] != "none" and len(exif):
+            exif.get_ifd(0x8769)                        # carrega a ficha da câmera antes de regravar
+            if spec["meta"] == "nogps":
+                exif.pop(0x8825, None)
+            elif 0x8825 in exif:
+                exif.get_ifd(0x8825)
+            kept = exif.tobytes()
+
+        fmt = spec["fmt"]
+        alpha = shot.mode in ("RGBA", "LA", "PA") or "transparency" in shot.info
+        if shot.mode == "CMYK":
+            icc = None                                   # o perfil de cor CMYK não serve ao RGB
+        if alpha and fmt != "jpg":
+            shot = shot.convert("RGBA")
+        elif alpha:
+            rgba = shot.convert("RGBA")
+            shot = Image.new("RGB", rgba.size, spec["bg"])
+            shot.paste(rgba, mask=rgba.getchannel("A"))
+        elif shot.mode not in ("RGB", "L"):
+            shot = shot.convert("RGB")
+        if spec["res"] != "orig":
+            side = 0 if spec["res"] == "custom" else int(spec["res"])
+            shot.thumbnail((spec["w"], spec["h"]) if not side else (side, side), Image.LANCZOS)
+        clean = Image.frombytes(shot.mode, shot.size, shot.tobytes())
+
+    options = {}
+    if icc:
+        options["icc_profile"] = icc
+    if kept:
+        options["exif"] = kept
+    if fmt == "jpg":
+        options.update(quality=_QUALITY[spec["quality"]], optimize=True, progressive=True)
+    elif fmt == "webp":
+        options.update(quality=_QUALITY[spec["quality"]], method=4)
+    elif fmt == "avif":
+        options.update(quality=_AVIF_QUALITY[spec["quality"]])
+    elif fmt == "png":
+        options.update(optimize=True)
+    else:
+        options.update(compression="tiff_deflate")
+    clean.save(dst, _SAVE[fmt], **options)

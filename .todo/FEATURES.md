@@ -650,8 +650,9 @@ personalizados, várias faixas de áudio.
       bitrate, troca de contêiner sem recodificar, faixas de áudio com idioma e atraso, perfis pessoais, fila
 - [ ] Estimativa de tamanho por amostras (hoje é uma conta aproximada)
 - [ ] Upscaling com os motores de IA (hoje amplia com Lanczos)
-- [ ] **Fase 2 — áudio** na mesma tela (a exportação atual passa para a fila)
-- [ ] **Fase 3 — imagens**: formato, tamanho, qualidade, metadados e GPS
+- [x] **Fase 2 — áudio** na mesma tela: formatos, corte, fade, volume, faixa; a exportação da aba Arquivos passou para
+      a fila (branch `redesign-dec-2026-converter-2-3`)
+- [x] **Fase 3 — imagens**: formato, tamanho máximo, qualidade, metadados e GPS (mesma branch)
 - [ ] **Fase 4 — lote** (responde o "A decidir" da seção 9)
 - [ ] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original
 

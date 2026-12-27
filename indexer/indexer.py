@@ -38,8 +38,8 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import audio_quality, conversion, convert, imagegen, speakers, tech, upscaling, video
-from shared.media import probe_video, run_ffprobe
+from shared import audio_edit, audio_quality, conversion, convert, imagegen, speakers, tech, upscaling, video
+from shared.media import is_audio, probe_video, run_ffprobe
 from shared.db import (
     WHISPER_LANG_MAP,
     LANG_LABELS,
@@ -795,6 +795,8 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "deleted"})
         return
     source = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
+    if convert.kind_of(row["spec"]) == "audio":
+        return _run_audio_conv(job, step, row, source, worker_id)
     src = convert.source_info(source)
     externals = {}
     for ref in {t["src"] for t in row["tracks"] if t["src"].startswith("a")}:
@@ -806,10 +808,8 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         externals[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
     spec, tracks = convert.validate(row["spec"], None if row["spec"]["acodec"] == "none" else row["tracks"], src, externals)
 
-    folder = Path(VIDEOS_PATH) / ".converted" / str(job["video_id"])       # pasta oculta: o scanner não reindexa
-    folder.mkdir(parents=True, exist_ok=True)
-    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(source).stem).strip("_")[:60] or "video"
-    out_path = folder / f"{slug}_{row['id']}.{spec['cont']}"
+    out_path = convert.output_path(VIDEOS_PATH, job["video_id"], source, row["id"], spec["cont"])
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_suffix(f".tmp.{spec['cont']}")
     device = _device_for("auto", spec["vcodec"])[0] if spec["vcodec"] in ("h264", "h265") else "cpu"
 
@@ -835,6 +835,33 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         tmp_path.unlink(missing_ok=True)
     size = out_path.stat().st_size
     set_conversion_output(row["id"], str(out_path), size, "" if spec["vcodec"] == "orig" else device)
+    update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
+
+
+def _run_audio_conv(job: dict, step: dict, row: dict, source: str, worker_id: str) -> None:
+    """Saída só de áudio, de um item de áudio ou da faixa de um vídeo."""
+    src = convert.audio_source_info(source) if is_audio(source) else convert.source_info(source)
+    spec, _ = convert.validate(row["spec"], None, src)
+    ext = convert.extension(spec)
+    out_path = convert.output_path(VIDEOS_PATH, job["video_id"], source, row["id"], ext)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_suffix(f".tmp.{ext}")
+    try:
+        try:
+            cmd = convert.build_audio_command(source, str(tmp_path), spec, src)
+        except audio_edit.AudioError as exc:
+            raise RuntimeError("o trecho está mudo: não há o que normalizar" if exc.code == "silent"
+                               else f"não foi possível medir o áudio ({exc.code})") from None
+        _run_ffmpeg(job, step, cmd, step["label"], worker_id)
+        made = run_ffprobe(tmp_path) or {}
+        length = float((made.get("format") or {}).get("duration") or 0)
+        if not length or not any(s.get("codec_type") == "audio" for s in made.get("streams", [])):
+            raise RuntimeError("a conversão saiu vazia: o original pode estar corrompido")
+        os.replace(tmp_path, out_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    size = out_path.stat().st_size
+    set_conversion_output(row["id"], str(out_path), size, "")
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
 
 

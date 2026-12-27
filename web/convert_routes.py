@@ -6,9 +6,9 @@ import os
 import re
 from pathlib import Path
 
-from flask import Blueprint, jsonify, render_template, request, send_file
+from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 
-from shared import conversion, convert, tech
+from shared import conversion, convert, images, tech
 from shared.db import (
     create_conversion,
     create_job,
@@ -22,14 +22,17 @@ from shared.db import (
     list_convert_profiles,
     save_convert_profile,
     set_conversion_job,
+    set_conversion_output,
 )
-from shared.media import is_audio, is_image, run_ffprobe
+from shared.media import AUDIO_MIME, IMAGE_MIME, is_audio, is_image, run_ffprobe
 from auth import load_current_user, login_required, scope_required
 
 bp = Blueprint("convert", __name__)
 
 VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
-PRESET_NAMES = {"web": "Web 720p", "mobile": "Celular", "fhd": "Full HD", "archive": "Arquivar", "edit": "Edição"}
+PRESET_NAMES = {"web": "Web 720p", "mobile": "Celular", "fhd": "Full HD", "archive": "Arquivar", "edit": "Edição",
+                "a_mp3": "MP3", "a_podcast": "Podcast", "a_aac": "AAC", "a_flac": "FLAC", "a_tv": "Transmissão",
+                "i_web": "Web", "i_share": "Compartilhar", "i_jpg": "JPEG alta", "i_master": "TIFF"}
 MAX_PROFILES = 30
 
 
@@ -47,15 +50,26 @@ def _invalid(exc):
     return _error(str(exc))
 
 
-def _video(path: str) -> dict | None:
-    video = get_video_by_path(path) if path else None
-    if not video or is_audio(video["raw_path"]) or is_image(video["raw_path"]):
-        return None
-    return video
+def _item(path: str) -> dict | None:
+    return get_video_by_path(path) if path else None
+
+
+def _kind(video: dict) -> str:
+    return "audio" if is_audio(video["raw_path"]) else "image" if is_image(video["raw_path"]) else "video"
 
 
 def _source_path(video: dict) -> str:
     return video["raw_path"] if Path(video["raw_path"]).is_file() else (video.get("play_path") or video["raw_path"])
+
+
+def _source(video: dict) -> dict:
+    kind, path = _kind(video), _source_path(video)
+    if kind == "image":
+        try:
+            return images.source_info(Path(path))
+        except (OSError, images.ImageError):
+            raise convert.ConvertError("source_unreadable") from None
+    return convert.audio_source_info(path) if kind == "audio" else convert.source_info(path)
 
 
 def _externals(tracks) -> dict[int, dict]:
@@ -77,7 +91,7 @@ def _externals(tracks) -> dict[int, dict]:
 def _public(row: dict) -> dict:
     """Sem caminhos do servidor. O estado vem da etapa do job."""
     step, job = row.get("step_status"), row.get("job_status")
-    if step == "completed" and row.get("output_path"):
+    if row.get("output_path") and (step == "completed" or row.get("job_id") is None):   # imagem não usa a fila
         state = "ready"
     elif step == "failed":
         state = "failed"
@@ -104,12 +118,16 @@ def convert_page():
 @bp.get("/api/convert/source")
 @scope_required("read")
 def source():
-    video = _video(request.args.get("video_path", "").strip())
+    video = _item(request.args.get("video_path", "").strip())
     if not video:
         return _error("not_found", 404)
-    src = convert.source_info(_source_path(video))
+    src = _source(video)
+    kind = src["kind"]
+    outputs = [k for k in ([kind, "audio"] if kind == "video" else [kind]) if k != "audio" or src["tracks"]]
     presets = []
     for key, spec in convert.PRESETS.items():
+        if spec["kind"] not in outputs:
+            continue
         entry = {"key": key, "spec": spec}
         try:
             clean, tracks = convert.validate(spec, None, src)
@@ -117,14 +135,19 @@ def source():
         except convert.ConvertError as exc:
             entry["error"] = str(exc)
         presets.append(entry)
-    # `copy`: em quais contêineres o áudio entra sem recodificar (sem ficha ainda, o servidor confere no pedido)
-    audios = [{"id": v["id"], "name": v["name"],
-               "copy": convert.copy_containers([t["codec"] for t in (tech.get(v["id"]).get("audio") or [])[:1]])}
-              for v in list_catalog_videos() if is_audio(v["raw_path"])]
-    return jsonify({"video": {"name": video["name"], "play_path": video["play_path"]}, "source": src,
-                    "compat": convert.compat(src), "presets": presets, "base": convert.BASE,
-                    "original_tracks": convert.original_tracks(src), "audios": audios,
-                    "max_tracks": convert.MAX_TRACKS, "max_items": convert.MAX_PER_REQUEST})
+    data = {"video": {"name": video["name"], "play_path": video["play_path"]}, "kind": kind, "outputs": outputs,
+            "source": src, "presets": presets, "max_items": convert.MAX_PER_REQUEST,
+            "bases": {"video": convert.BASE, "audio": convert.AUDIO_BASE, "image": convert.IMAGE_BASE}}
+    if kind == "video":
+        # `copy`: em quais contêineres o áudio entra sem recodificar (sem ficha ainda, o servidor confere no pedido)
+        audios = [{"id": v["id"], "name": v["name"],
+                   "copy": convert.copy_containers([t["codec"] for t in (tech.get(v["id"]).get("audio") or [])[:1]])}
+                  for v in list_catalog_videos() if is_audio(v["raw_path"])]
+        data.update(compat=convert.compat(src), original_tracks=convert.original_tracks(src), audios=audios,
+                    max_tracks=convert.MAX_TRACKS)
+    if kind == "image":
+        data["formats"] = images.output_formats()
+    return jsonify(data)
 
 
 def _resolve(item: dict, src: dict) -> tuple[str | None, dict, list, dict]:
@@ -134,9 +157,11 @@ def _resolve(item: dict, src: dict) -> tuple[str | None, dict, list, dict]:
     preset = item.get("preset")
     if preset is not None and preset not in convert.PRESETS:
         raise convert.ConvertError("preset_invalid")
-    externals = _externals(item.get("tracks"))
+    externals = _externals(item.get("tracks")) if src["kind"] == "video" else {}
     spec, tracks = convert.validate(convert.PRESETS[preset] if preset else item.get("spec"), item.get("tracks"),
                                     src, externals)
+    if spec["kind"] == "image" and spec["fmt"] not in images.output_formats():
+        raise convert.ConvertError("fmt_invalid")
     return preset, spec, tracks, externals
 
 
@@ -145,27 +170,27 @@ def _resolve(item: dict, src: dict) -> tuple[str | None, dict, list, dict]:
 def check():
     """O que um ajuste vai gerar, sem criar nada."""
     b = _body()
-    video = _video(str(b.get("video_path", "")))
+    video = _item(str(b.get("video_path", "")))
     if not video:
         return _error("not_found", 404)
-    src = convert.source_info(_source_path(video))
+    src = _source(video)
     _, spec, tracks, _ = _resolve(b, src)
     return jsonify({"spec": spec, "estimate_bytes": convert.estimate(spec, tracks, src),
                     "playable": convert.playable(spec, src), "upscale": convert.upscales(spec, src),
-                    "copy_video": spec["vcodec"] == "orig"})
+                    "copy_video": spec.get("vcodec") == "orig"})
 
 
 @bp.post("/api/convert")
 @scope_required("write")
 def create():
     b = _body()
-    video = _video(str(b.get("video_path", "")))
+    video = _item(str(b.get("video_path", "")))
     if not video:
         return _error("not_found", 404)
     items = b.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= convert.MAX_PER_REQUEST:
         return _error("items_invalid")
-    src = convert.source_info(_source_path(video))
+    src = _source(video)
     # valida tudo antes de gravar qualquer coisa
     plans = []
     for item in items:
@@ -175,11 +200,33 @@ def create():
     user = load_current_user()
     ids = [create_conversion(video["id"], user["id"], name, preset, spec, tracks, convert.playable(spec, src),
                              convert.estimate(spec, tracks, src)) for name, preset, spec, tracks in plans]
+    if src["kind"] == "image":            # leva menos de um segundo: não espera atrás da fila
+        return _convert_images(video, ids, [spec for _, _, spec, _ in plans])
     names = [name or PRESET_NAMES.get(preset, "Personalizado") for name, preset, _, _ in plans]
     job = create_job(video_id=video["id"], created_by=user["id"],
                      options={"conversion_ids": ids, "conversion_names": names})
     set_conversion_job(ids, job["id"])
     return jsonify({"job_id": job["id"], "ids": ids}), 201
+
+
+def _convert_images(video: dict, ids: list[int], specs: list[dict]):
+    """Gera todas ou nenhuma: se uma falhar, o que já saiu é desfeito."""
+    source_path, made = _source_path(video), []
+    try:
+        for cid, spec in zip(ids, specs):
+            out = convert.output_path(VIDEOS_PATH, video["id"], source_path, cid, convert.extension(spec))
+            out.parent.mkdir(parents=True, exist_ok=True)
+            made.append(out)
+            images.convert(source_path, str(out), spec)
+            set_conversion_output(cid, str(out), out.stat().st_size, "")
+    except Exception:
+        current_app.logger.exception("conversão de imagem falhou: %s", source_path)
+        for path in made:
+            path.unlink(missing_ok=True)
+        for cid in ids:
+            delete_conversion(cid)
+        return _error("image_failed", 422)
+    return jsonify({"job_id": None, "ids": ids}), 201
 
 
 @bp.errorhandler(conversion.ConversionError)
@@ -193,7 +240,7 @@ def listing():
     """Com `video_path`, tudo o que já foi gerado daquele item; sem ele, o que a pessoa pediu."""
     path = request.args.get("video_path", "").strip()
     if path:
-        video = _video(path)
+        video = _item(path)
         if not video:
             return jsonify({"conversions": []})
         rows = list_conversions(video_id=video["id"])
@@ -210,7 +257,8 @@ def file(cid: int):
     path = Path(row["output_path"]).resolve() if row and row["output_path"] else None
     if not path or base not in path.parents or not path.is_file():
         return _error("not_found", 404)
-    mime = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska"}
+    mime = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+            ".tiff": "image/tiff", ".avif": "image/avif", **AUDIO_MIME, **IMAGE_MIME}
     ext = path.suffix.lower()
     stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", row["video_name"])[:120]
     return send_file(str(path), mimetype=mime.get(ext, "application/octet-stream"), conditional=True,
@@ -243,7 +291,7 @@ def profiles():
 
 def _save(profile_id: int | None):
     b, me = _body(), load_current_user()
-    name, spec = conversion.clean_name(b.get("name")), convert.clean_spec(b.get("spec"))
+    name, spec = conversion.clean_name(b.get("name")), convert.profile_spec(b.get("spec"))
     if profile_id is None and len(list_convert_profiles(me["id"])) >= MAX_PROFILES:
         return _error("too_many_profiles")
     profile = save_convert_profile(me["id"], name, spec, profile_id)

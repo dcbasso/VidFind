@@ -103,10 +103,14 @@ def test_source_lists_presets_and_audios(env):
     tech.scan()
     d = client("ana").get("/api/convert/source", query_string={"video_path": video["play_path"]}).get_json()
     assert d["source"]["height"] == 360 and d["source"]["tracks"][0]["codec"] == "aac"
-    assert [p["key"] for p in d["presets"]] == ["web", "mobile", "fhd", "archive", "edit"]
+    assert [p["key"] for p in d["presets"]] == ["web", "mobile", "fhd", "archive", "edit",
+                                                "a_mp3", "a_podcast", "a_aac", "a_flac", "a_tv"]
+    assert d["outputs"] == ["video", "audio"]
     assert d["audios"] == [{"id": audio["id"], "name": "locucao", "copy": ["mkv", "mov"]}]
     assert d["original_tracks"] == [{"src": "o1", "lang": "pt", "delay": 0}]
-    assert client("ana").get("/api/convert/source", query_string={"video_path": audio["play_path"]}).status_code == 404
+    d = client("ana").get("/api/convert/source", query_string={"video_path": audio["play_path"]}).get_json()
+    assert d["kind"] == "audio" and d["outputs"] == ["audio"] and d["presets"][0]["key"] == "a_mp3"
+    assert client("ana").get("/api/convert/source", query_string={"video_path": "/nada"}).status_code == 404
 
 
 def test_converts_in_order_with_several_tracks(env):
@@ -191,3 +195,133 @@ def test_empty_output_is_a_failure(env, monkeypatch):
     row = c.get("/api/convert").get_json()["conversions"][0]
     assert row["state"] == "failed" and "vazia" in row["error"]
     assert c.get(f"/api/convert/{row['id']}/file").status_code == 404
+
+
+def _audio(**kw):
+    from shared.convert import AUDIO_BASE
+    return {**AUDIO_BASE, **kw}
+
+
+def _image(**kw):
+    from shared.convert import IMAGE_BASE
+    return {**IMAGE_BASE, **kw}
+
+
+def test_audio_outputs_from_audio_and_from_video(env):
+    client, db, idx, video, audio = env
+    c = client("ana")
+    r = _convert(c, audio, [
+        {"spec": _audio(start=1, end=3, fade_in=0.5, ch="1", sr="44.1", abr="128")},
+        {"preset": "a_podcast"},
+        {"spec": _audio(fmt="opus")},
+        {"preset": "a_tv"},
+    ])
+    assert r.status_code == 201, r.get_json()
+    job = _run(db, idx, r.get_json()["job_id"])
+    assert job["status"] == "completed", [s["error_message"] for s in job["steps"]]
+    first = db.get_conversion(r.get_json()["ids"][0])
+    _, a, fmt = _streams(first["output_path"])
+    assert (a[0]["codec_name"], a[0]["channels"], a[0]["sample_rate"]) == ("mp3", 1, "44100")
+    assert 1.9 < float(fmt["duration"]) < 2.2
+    tv = db.get_conversion(r.get_json()["ids"][3])
+    assert tv["output_path"].endswith(".wav") and _streams(tv["output_path"])[1][0]["codec_name"] == "pcm_s24le"
+
+    r = _convert(c, video, [{"spec": _audio(fmt="flac")}])
+    assert _run(db, idx, r.get_json()["job_id"])["status"] == "completed"
+    row = c.get("/api/convert", query_string={"video_path": video["play_path"]}).get_json()["conversions"][0]
+    v, a, _ = _streams(db.get_conversion(row["id"])["output_path"])
+    assert row["state"] == "ready" and row["playable"] and not v and a[0]["codec_name"] == "flac"
+
+
+def test_audio_rules(env):
+    client, _, _, video, audio = env
+    c = client("ana")
+    check = lambda item, spec: c.post("/api/convert/check", json={"video_path": item["play_path"], "spec": spec}).get_json()
+    assert check(audio, _audio(fmt="wav"))["error"] == "nothing_changes"
+    assert check(audio, _audio(fmt="wav", start=1))["estimate_bytes"] > 0
+    assert check(audio, _audio(start=9))["error"] == "start_invalid"
+    assert check(audio, _audio(fade_in="x"))["error"] == "fade_in_invalid"
+    assert check(audio, _audio(track=2))["error"] == "track_invalid"
+    assert check(audio, _audio(sr="96"))["error"] == "sr_invalid"
+    assert check(audio, _spec())["error"] == "kind_not_for_source"
+    assert check(video, _image())["error"] == "kind_not_for_source"
+    r = c.post("/api/convert/profiles", json={"name": "Corte", "spec": _audio(start=1, end=2, track=3)})
+    assert r.get_json()["profile"]["spec"]["start"] is None and r.get_json()["profile"]["spec"]["track"] == 1
+
+
+def _photo(db, tmp_videos: Path, name="foto.jpg", mode="RGB"):
+    from PIL import Image
+    path = tmp_videos / "RAW" / name
+    img = Image.new(mode, (800, 400), (200, 30, 30, 0) if mode == "RGBA" else (200, 30, 30))
+    kwargs = {}
+    if mode == "RGB":
+        exif = Image.Exif()
+        exif[0x010F] = "Marca"
+        exif[0x0112] = 6                                             # fotografada em pé
+        exif[0x8825] = {1: "S", 2: (23.0, 33.0, 0.0), 3: "W", 4: (46.0, 38.0, 0.0)}
+        kwargs = {"exif": exif.tobytes(),
+                  "xmp": b'<x:xmpmeta xmlns:x="adobe:ns:meta/">GPSLatitude="23,33S"</x:xmpmeta>'}
+    img.save(path, **kwargs)
+    return db.upsert_video(raw_path=str(path), play_path=str(path), folder="RAW", name=path.stem)
+
+
+def test_images_are_converted_at_once(env, tmp_path):
+    client, db, _, _, _ = env
+    from shared import images
+    photo = _photo(db, tmp_path / "videos")
+    c = client("ana")
+    d = c.get("/api/convert/source", query_string={"video_path": photo["play_path"]}).get_json()
+    assert d["kind"] == "image" and d["source"]["gps"] and (d["source"]["width"], d["source"]["height"]) == (400, 800)
+    formats = d["formats"]
+    items = [{"spec": _image(fmt=f, meta=m, res="640")} for f in formats for m in ("keep", "nogps", "none")]
+    made = []
+    for start in range(0, len(items), 10):
+        r = _convert(c, photo, items[start:start + 10])
+        assert r.status_code == 201 and r.get_json()["job_id"] is None, r.get_json()
+        made += r.get_json()["ids"]
+    from PIL import Image
+    for cid, item in zip(made, items):
+        spec, row = item["spec"], db.get_conversion(cid)
+        label = (spec["fmt"], spec["meta"])
+        with Image.open(row["output_path"]) as out:
+            exif = out.getexif()
+            assert out.size == (320, 640), label                     # rotação aplicada, sem ampliar
+            assert exif.get(0x0112) in (None, 1), label
+            make, gps = exif.get(0x010F), dict(exif.get_ifd(0x8825))
+        assert b"GPSLatitude" not in Path(row["output_path"]).read_bytes(), label
+        assert make == (None if spec["meta"] == "none" else "Marca"), label
+        assert bool(gps) == (spec["meta"] == "keep" and spec["fmt"] != "tiff"), label     # TIFF: só o básico
+    rows = c.get("/api/convert").get_json()["conversions"]
+    assert {r["state"] for r in rows} == {"ready"}
+    assert c.get(f"/api/convert/{made[0]}/file").mimetype == "image/jpeg"
+    assert c.delete(f"/api/convert/{made[0]}").status_code == 200
+    assert c.get("/api/convert", query_string={"video_path": photo["play_path"]}).get_json()["conversions"]
+
+
+def test_image_rules_and_transparency(env, tmp_path):
+    client, db, _, _, _ = env
+    from PIL import Image
+    logo = _photo(db, tmp_path / "videos", "logo.png", "RGBA")
+    c = client("ana")
+    check = lambda spec: c.post("/api/convert/check", json={"video_path": logo["play_path"], "spec": spec}).get_json()
+    assert check(_image(fmt="png"))["error"] == "nothing_changes"
+    assert check(_image(fmt="png", res="3840"))["error"] == "nothing_changes"           # nunca amplia
+    assert check(_image(res="custom", w=2))["error"] == "size_invalid"
+    assert check(_image(fmt="bmp"))["error"] == "fmt_invalid"
+    assert not check(_image(fmt="tiff"))["playable"]
+    r = _convert(c, logo, [{"spec": _image(bg="black")}, {"spec": _image(fmt="webp")}])
+    jpg, webp = (db.get_conversion(i)["output_path"] for i in r.get_json()["ids"])
+    assert Image.open(jpg).getpixel((5, 5)) == (0, 0, 0)
+    assert Image.open(webp).mode == "RGBA"
+
+
+def test_broken_image_leaves_nothing_behind(env, tmp_path):
+    client, db, _, _, _ = env
+    photo = _photo(db, tmp_path / "videos")
+    path = Path(photo["raw_path"])
+    path.write_bytes(path.read_bytes()[:len(path.read_bytes()) // 2])
+    c = client("ana")
+    r = _convert(c, photo, [{"preset": "i_web"}])
+    assert r.status_code in (400, 422), r.get_json()
+    assert c.get("/api/convert").get_json()["conversions"] == []
+    assert not list((tmp_path / "videos").glob(".converted/*/*"))

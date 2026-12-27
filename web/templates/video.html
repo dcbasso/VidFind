@@ -435,7 +435,6 @@
   // arquivos gerados no Conversor a partir deste original (de qualquer pessoa)
   async function loadConversions() {
     const group = document.getElementById("vf-conv-group"), link = document.getElementById("vf-convert");
-    link.parentElement.classList.toggle("hidden", isAudio);
     link.href = `/convert?path=${vp}`;
     let rows = [];
     try { rows = (await fetch(`/api/convert?video_path=${vp}`).then(r => r.json())).conversions || []; } catch (e) { /* sem a lista */ }
@@ -443,7 +442,7 @@
     group.classList.toggle("hidden", !rows.length);
     document.getElementById("vf-conv").innerHTML = rows.map(r => {
       const name = r.name || t(r.preset ? "cv.preset." + r.preset : "cv.custom");
-      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(r.spec.cont.toUpperCase() + " · " + fmtBytes(r.size_bytes))}</span></div>
+      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(String(r.spec.cont || r.spec.fmt).toUpperCase() + " · " + fmtBytes(r.size_bytes))}</span></div>
         <a class="action-btn" href="/api/convert/${r.id}/file?download=1" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
     }).join("");
   }

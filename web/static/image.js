@@ -35,6 +35,17 @@
     $("rt-state").textContent = state === "expired" || state === "expiring" ? t("rt.state." + state) : t("rt.help");
   }
 
+  // versões geradas no Conversor
+  let made = [];
+  function paintMade() {
+    $("img-conv-box").hidden = !made.length;
+    $("img-conv").innerHTML = made.map((r) => {
+      const name = r.name || t(r.preset ? "cv.preset." + r.preset : "cv.custom");
+      return `<li><span><b>${esc(name)}</b> · ${esc(r.spec.fmt.toUpperCase())} · ${bytes(r.size_bytes)}</span>
+        <a class="btn btn-sm" href="/api/convert/${r.id}/file?download=1" download aria-label="${esc(t("img.download") + " " + name)}">${t("img.download")}</a></li>`;
+    }).join("");
+  }
+
   function paintTags() {
     $("img-tags").innerHTML = tags.map((g) =>
       `<button type="button" class="btn btn-sm" data-tag="${g.id}" aria-label="${esc(t("img.tagRemove", { name: g.name }))}">${esc(g.name)} ×</button>`).join("");
@@ -54,6 +65,8 @@
     $("img").alt = data.name;
     $("img-full").href = file;
     $("img-download").href = file + "&download=1";
+    $("img-convert").href = "/convert?path=" + vp;
+    api("/api/convert?video_path=" + vp).then((d) => { made = d.conversions.filter((r) => r.state === "ready"); paintMade(); }).catch(() => {});
     $("img-grid").hidden = false;
     Object.entries(data.rights).forEach(([k, v]) => { const f = $("rt-rights").elements[k]; if (f) f.value = v; });
     paint();
@@ -107,6 +120,6 @@
   });
 
   VFI18N.applyStatic();
-  VFI18N.onChange(() => { VFI18N.applyStatic(); if (data) { paint(); paintTags(); } });
+  VFI18N.onChange(() => { VFI18N.applyStatic(); if (data) { paint(); paintTags(); paintMade(); } });
   start();
 })();
