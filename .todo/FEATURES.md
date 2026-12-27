@@ -587,3 +587,81 @@ Vários motores, a pessoa escolhe; o que o servidor não roda aparece desativado
 - [ ] Agendamento de processamento (ex.: só de madrugada)
 - [ ] Audit log (downloads, compartilhamentos)
 - [ ] Backup/restore do SQLite + índice Meilisearch
+
+---
+
+## 11. Ideias anotadas em 27/12/2026 (a priorizar)
+
+Só registro: nada aqui foi implementado nem medido. Viabilidade é uma avaliação inicial; modelos e licenças
+precisam ser conferidos antes (só modelos com licença que permite uso comercial).
+
+### 11.1 Reconhecimento de rostos e cadastro de pessoas e coisas
+
+Buscar nos vídeos por uma pessoa (ou um objeto) cadastrada.
+
+- [ ] A cada processamento, detectar rostos e guardar os encontrados num cadastro
+- [ ] Quadros analisados: a pessoa escolhe de **10% a 100%**, vendo a estimativa de tempo antes
+- [ ] Cadastro com as aparições: vídeo, segundos, quadro recortado e posição na imagem; a mesma pessoa em
+      vários momentos e vários vídeos
+- [ ] Rosto já cadastrado é reconhecido sozinho; desconhecido fica para vincular a um cadastro (novo ou existente)
+- [ ] A partir de um cadastro, **procurar rostos parecidos** já guardados e ligar vários vídeos e quadros de uma vez,
+      **sem reprocessar** (guardar o vetor de cada rosto detectado)
+- [ ] Juntar e separar cadastros; corrigir reconhecimento errado
+- [ ] Cadastro também de coisas (objetos, logotipos, locais)
+- [ ] Busca e assistente: "em quais vídeos aparece Fulano?", com o instante
+
+Viabilidade: possível localmente. Candidatos a conferir: YuNet + SFace (OpenCV). Os modelos prontos do
+InsightFace são, até onde sabemos, só para uso não comercial.
+
+**Privacidade (LGPD):** rosto é dado biométrico, considerado sensível. Nascer desligado, admin decide quem usa,
+apagar a pessoa apaga os vetores e recortes, nada sai do servidor, e documentar a base legal de quem instalar.
+
+### 11.2 Análise de expressões faciais
+
+- [ ] Marcar a expressão aparente (sorriso, surpresa, neutro…) por rosto e instante; buscar por ela
+- Viabilidade: possível, com erro considerável. Mostrar como "expressão aparente", não como emoção da pessoa.
+
+### 11.3 Upload de imagem com análise
+
+- [ ] Enviar imagem (e lotes) e processar: rostos (11.1), **lista de objetos** e **descrição**
+- [ ] Imagens entram no acervo e na busca (liga com o item "Imagens no acervo" da seção 8)
+- Viabilidade: a descrição aproveita o modelo de visão já usado nas cenas. Para objetos, conferir licença
+  (Ultralytics YOLO é AGPL; avaliar RT-DETR, YOLOX ou OWLv2).
+
+### 11.4 Onde foi tirada a foto ou filmado o vídeo
+
+- [ ] Ler o GPS dos metadados (EXIF na imagem, tags do contêiner no vídeo) e mostrar no mapa
+- [ ] Sem GPS: sugerir o local a partir do que aparece (placas, pontos conhecidos), marcado como palpite
+- [ ] Agrupar e filtrar por local; local cadastrado manualmente
+- Viabilidade: com GPS é confiável (muitos arquivos não têm, e redes sociais removem). Só pela imagem é pouco
+  confiável, salvo lugares muito conhecidos.
+
+### 11.5 Distância de objetos
+
+- [ ] Estimar profundidade: o que está perto ou longe; distância aproximada
+- Viabilidade: ordem relativa (perto/longe) é razoável; metros com uma câmera só é aproximado e pede calibração.
+
+### 11.6 Conversor completo (amplia a seção 9)
+
+- [ ] Botão **Converter** no vídeo, abrindo uma tela própria
+- [ ] Vários formatos e codecs, dimensões, aumentar (upscaling) e reduzir, fps, bitrate
+- [ ] **Estimativa do tamanho final** antes de converter: com bitrate fixo é quase exata; por qualidade (CRF),
+      converter alguns trechos de amostra
+- [ ] Vale também em lote (responde o "A decidir" da seção 9)
+
+### 11.7 Edição de áudio (nível Audacity)
+
+- [ ] Começar pelo essencial: forma de onda, cortar, juntar, fade, volume, normalizar e reduzir ruído
+- [ ] Depois: várias faixas, efeitos
+- Extrair áudio dos vídeos **ainda não existe** (planejado em 5.2). Um editor completo é um projeto grande.
+
+### 11.8 Lotes
+
+- [ ] Enviar vários arquivos de uma vez (hoje o envio pela tela é um por vez; a pasta de rede já importa vários)
+- [ ] Processar em lote: selecionar no Acervo e converter, reprocessar, extrair áudio, mover ou marcar
+- [ ] Acompanhar o lote como um todo na Fila de processamento
+
+### 11.9 Upload sem conversão
+
+- [ ] Deixar explícito na tela uma opção "Manter só o original". Hoje já acontece quando nenhum perfil de
+      conversão é marcado, mas não é óbvio; avisar quando o formato não toca no navegador
