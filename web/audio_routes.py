@@ -11,7 +11,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request, send_file
 
 from auth import load_current_user, login_required, scope_required
-from shared import audio_edit, audio_meta, audio_quality, tech
+from shared import audio_edit, audio_meta, audio_quality, speakers, tech
 from shared.collections_registry import key_of
 from shared.db import create_job, get_db, get_setting, get_video_by_path, upsert_video
 from shared.media import free_name, is_audio, probe_video, sanitize_filename, sanitize_rel_folder
@@ -54,6 +54,15 @@ def _track(video: dict, value) -> int:
     if not 1 <= track <= len(_tracks(video)):
         raise audio_edit.AudioError("track_invalid")
     return track
+
+
+def _adjust(video: dict, values) -> dict:
+    duration = video.get("duration") or (probe_video(Path(audio_edit.source_of(video))) or {}).get("duration") or 0
+    return audio_edit.adjustments(values, float(duration))
+
+
+def _rate(video: dict, track: int) -> int:
+    return _tracks(video)[track - 1].get("sample_rate") or 48000
 
 
 def _register(source: dict, filename: str, make) -> dict:
@@ -107,11 +116,13 @@ def export():
     if fmt not in audio_edit.FORMATS:
         raise audio_edit.AudioError("format_invalid")
     track = _track(video, request.args.get("track"))
+    adjust = _adjust(video, request.args)
     suffix = audio_edit.FORMATS[fmt][0]
     fd, tmp = tempfile.mkstemp(suffix=suffix)
     os.close(fd)
     try:
-        audio_edit.export(audio_edit.source_of(video), tmp, fmt, track, request.args.get("mono") == "1")
+        audio_edit.export(audio_edit.source_of(video), tmp, fmt, track, request.args.get("mono") == "1", adjust,
+                          _rate(video, track))
         handle = open(tmp, "rb")
     finally:
         os.unlink(tmp)                  # o arquivo aberto continua legível até o envio terminar
@@ -128,9 +139,10 @@ def save():
     if fmt not in audio_edit.FORMATS:
         raise audio_edit.AudioError("format_invalid")
     track = _track(video, d.get("track"))
-    src = audio_edit.source_of(video)
+    src, adjust, rate = audio_edit.source_of(video), _adjust(video, d), _rate(video, track)
     name = _filename(d.get("name"), f"{video['name']} audio", audio_edit.FORMATS[fmt][0])
-    made = _register(video, name, lambda dst: audio_edit.export(src, dst, fmt, track, d.get("mono") is True))
+    made = _register(video, name, lambda dst: audio_edit.export(src, dst, fmt, track, d.get("mono") is True,
+                                                      adjust, rate))
     return jsonify({"video": made}), 201
 
 
@@ -187,3 +199,42 @@ def save_rights():
     video = _video(d.get("video_path"))
     audio_meta.save_rights(video["id"], d.get("rights"), load_current_user()["id"])
     return jsonify({"rights": audio_meta.rights(video["id"])})
+
+
+@bp.get("/api/audio/speakers")
+@login_required
+def speakers_get():
+    return jsonify(speakers.get(_video(request.args.get("video_path"))["id"]))
+
+
+@bp.post("/api/audio/speakers")
+@scope_required("write")
+def speakers_run():
+    """Coloca na fila a separação das vozes."""
+    d = request.get_json(silent=True) or {}
+    video = _video(d.get("video_path"))
+    count = d.get("count") or 0
+    if type(count) is not int or not 0 <= count <= speakers.MAX_SPEAKERS:
+        raise audio_edit.AudioError("count_invalid")
+    if not _tracks(video):
+        raise audio_edit.AudioError("no_audio")
+    job = speakers.get(video["id"])["job"]
+    if job and job["status"] in ("queued", "running", "paused", "canceling"):
+        raise audio_edit.AudioError("busy", 409)
+    made = create_job(video_id=video["id"], created_by=load_current_user()["id"],
+                      options={"speakers": True, "speaker_count": count})
+    return jsonify({"job_id": made["id"]}), 201
+
+
+@bp.put("/api/audio/speakers/names")
+@scope_required("write")
+def speakers_names():
+    d = request.get_json(silent=True) or {}
+    video = _video(d.get("video_path"))
+    try:
+        found = speakers.rename(video["id"], d.get("names"))
+    except ValueError:
+        raise audio_edit.AudioError("param_invalid") from None
+    if not found:
+        raise audio_edit.AudioError("not_found", 404)
+    return jsonify(speakers.get(video["id"]))

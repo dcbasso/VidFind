@@ -456,9 +456,13 @@
   // ── Falas, cenas e linha do tempo ─────────────────────────────────────────
   let speech = [], sceneList = [], tech = null;
   const paneMsg = (pane, key) => { pane.innerHTML = `<div class="state-msg"><p>${t(key)}</p></div>`; };
+  const voiceOf = (seg, textKey) => {
+    const name = textKey === "text" && window.VFAudio ? VFAudio.speakerAt(Number(seg.start) || 0, Number(seg.end) || 0) : "";
+    return name ? `<b class="sub-who">${escHtml(name)}</b> ` : "";
+  };
   function rowsHtml(list, textKey) {
     return `<ul class="rows">` + list.map((seg) => `<li><button type="button" class="sub-row" data-start="${Number(seg.start) || 0}">
-      <span class="sub-ts">${escHtml(seg.timestamp)}</span><span class="sub-text">${escHtml(seg[textKey])}</span></button></li>`).join("") + `</ul>`;
+      <span class="sub-ts">${escHtml(seg.timestamp)}</span><span class="sub-text">${voiceOf(seg, textKey)}${escHtml(seg[textKey])}</span></button></li>`).join("") + `</ul>`;
   }
   async function loadSubtitles() {
     const pane = document.getElementById("pane-subtitles");
@@ -467,7 +471,7 @@
       speech = data.segments || [];
       if (!speech.length) paneMsg(pane, data.no_audio ? "video.noAudio" : "video.noSubtitle");
       else {
-        pane.innerHTML = rowsHtml(speech, "text");
+        pane.innerHTML = rowsHtml(speech, "text");      // os nomes entram quando VFAudio carregar
         const hit = startSec > 0 && [...pane.querySelectorAll(".sub-row")].find(r => Math.abs(r.dataset.start - startSec) < 0.5);
         if (hit) { hit.setAttribute("aria-current", "true"); setTimeout(() => hit.scrollIntoView({ block: "center" }), 120); }
       }
@@ -707,7 +711,10 @@
     if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
   }
 
-  VFAudio.init({ box: document.getElementById("au-box"), videoPath, isAudio, getTech: () => tech });
+  VFAudio.init({ box: document.getElementById("au-box"), videoPath, isAudio, getTech: () => tech, now: () => player.currentTime || 0,
+    voicesChanged() {                  // os nomes entram nas falas já listadas
+      if (speech.length) { document.getElementById("pane-subtitles").innerHTML = rowsHtml(speech, "text"); activeRows = ""; syncPosition(); }
+    } });
 
   // ── Coleção e miniatura ─────────────────────────────────────────────────
   function initOrganize(folder) {

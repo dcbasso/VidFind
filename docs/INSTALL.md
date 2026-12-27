@@ -168,6 +168,15 @@ has ffmpeg; nothing to install.
 record the role and language of each audio track, and the rights (author, holder, ISRC, licence, expiry, permitted use).
 **Videos** filters by licence state (expired, expiring within 30 days) and track role. Nothing to install.
 
+### Trim, fade, normalise and who is speaking
+
+In **Manage**, the audio download and *save to library* accept a start and end, fade in/out and loudness normalisation
+(-23, -16 or -14 LUFS, two-pass). In **Details > Who is speaking**, the worker separates the voices of the first track
+and labels the transcript; you name each person. It runs on the CPU with sherpa-onnx and downloads about 35 MB of models
+on first use into the database volume (pyannote segmentation 3.0, MIT; 3D-Speaker CAM++, Apache 2.0), so the worker needs
+internet that first time. Update the `indexer` image to get it (`docker compose build indexer && docker compose up -d
+--no-deps indexer`).
+
 ## Testing the new interface side by side (temporary)
 
 While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps

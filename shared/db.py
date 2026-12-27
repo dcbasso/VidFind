@@ -256,6 +256,14 @@ CREATE TABLE IF NOT EXISTS audio_uses (
     PRIMARY KEY (audio_id, video_id)
 );
 
+-- quem fala em cada trecho (shared/speakers.py)
+CREATE TABLE IF NOT EXISTS speakers (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    turns_json TEXT NOT NULL,
+    names_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
@@ -1569,7 +1577,8 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
             FROM videos v
             LEFT JOIN jobs j ON j.id = (
                 SELECT j2.id FROM jobs j2 WHERE j2.video_id = v.id
-                  AND NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j2.id AND s.step_type LIKE 'edit:%')
+                  AND NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j2.id
+                                  AND (s.step_type LIKE 'edit:%' OR s.step_type = 'speakers'))
                 ORDER BY j2.id DESC LIMIT 1
             )
             ORDER BY v.folder ASC, v.name ASC
@@ -1587,6 +1596,8 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
     steps: list[tuple[str, str]] = []
     if options.get("edit_plan_id"):   # job de edição aprovado: uma única etapa, nada de reindexar
         return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
+    if options.get("speakers"):       # sob demanda: só separar as vozes, nada de reindexar
+        return [("speakers", "Identificando quem fala")]
     primary_lang = options.get("primary_lang", "pt-BR")
     extra_langs = [
         l for l in options.get("extra_langs", [])
@@ -1798,7 +1809,8 @@ def get_latest_job_for_video_path(video_path: str, db_path: str | None = None) -
     try:
         row = conn.execute(
             "SELECT id FROM jobs j WHERE video_id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND s.step_type LIKE 'edit:%') ORDER BY id DESC LIMIT 1",
+            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND (s.step_type LIKE 'edit:%' OR s.step_type = 'speakers')) "
+            "ORDER BY id DESC LIMIT 1",
             (video["id"],),
         ).fetchone()
     finally:

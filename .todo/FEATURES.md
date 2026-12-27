@@ -694,5 +694,8 @@ O que se espera de um MAM, além da seção 5:
       `redesign-dec-2026-audio-3`)
 - [x] **Fase 4 — metadados e direitos:** ID3/BWF/iXML, função de cada faixa, licenças (branch
       `redesign-dec-2026-audio-4`)
-- [ ] **Fase 5:** quem fala; depois cortar, fade e normalizar
+- [x] **Fase 5:** quem fala; cortar, fade e normalizar (branch `redesign-dec-2026-audio-5`)
+
+Ficou de fora: identificar fase/quem fala em faixas além da primeira, nomes de quem fala na busca e nas
+exportações de texto, preservar iXML nas conversões e edição em forma de onda (item 11.7).
 
