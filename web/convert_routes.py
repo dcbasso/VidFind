@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 
-from shared import conversion, convert, images, tech
+from shared import conversion, convert, derived, images, tech
 from shared.db import (
     create_conversion,
     create_job,
@@ -324,7 +324,7 @@ def extracted():
             return jsonify({"items": []})
         only = video["id"]
     q = request.args.get("q", "").strip().casefold()
-    groups, sheets = {}, {}
+    groups, sheets, made = {}, {}, {}
     for row in list_audio_conversions(only):
         spec, state = row["spec"], _public(row)
         if state["state"] != "ready" or _kind(row) != "video" or q not in row["video_name"].casefold():
@@ -333,9 +333,14 @@ def extracted():
         if key not in groups:
             tracks = sheets.setdefault(row["video_id"], tech.get(row["video_id"]).get("audio") or [])
             n = key[1]
+            if row["video_id"] not in made:
+                made[row["video_id"]] = derived.items_of(row["video_id"])
+            item = made[row["video_id"]].get(derived.key_of_spec(spec))
+            page = get_video_by_id(item) if item else None
             groups[key] = {"video_path": row["play_path"], "video_name": row["video_name"], "track": n,
                            "tracks": len(tracks), "language": tracks[n - 1]["language"] if n <= len(tracks) else None,
-                           "start": key[2], "end": key[3], "created_at": row["created_at"], "files": []}
+                           "start": key[2], "end": key[3], "created_at": row["created_at"], "files": [],
+                           "item_path": page["play_path"] if page else None}
         groups[key]["files"].append({k: state[k] for k in ("id", "spec", "size_bytes", "playable", "can_delete", "created_at")})
     items = list(groups.values())                      # já vem do mais novo para o mais antigo
     sort = request.args.get("sort", "name")

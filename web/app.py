@@ -31,7 +31,7 @@ from flask import (
     url_for,
 )
 
-from shared import images
+from shared import audio_quality, derived, images
 from shared.media import AUDIO_EXTS, AUDIO_MIME, IMAGE_EXTS, IMAGE_MIME, free_name, is_image
 from shared.db import (
     SUPPORTED_LANGUAGES,
@@ -813,12 +813,33 @@ def video_library():
     result = library.query(library.attach_tech(_catalog_listing()), request.args)
     for item in result["items"]:
         raw = item.pop("raw_path", None)
-        if raw and is_audio(raw):                    # áudio salvo a partir de um vídeo mostra a origem
-            row = get_video_by_path(item["video_path"])
-            source = row and row.get("source_video_id") and get_video_by_id(row["source_video_id"])
-            if source:
-                item["source"] = {"video_name": source["name"], "video_path": source["play_path"]}
+        if raw and (is_audio(raw) or is_image(raw)):
+            _card_extras(item, raw)
     return jsonify(result)
+
+
+CARD_BARS = 60
+
+
+def _card_extras(item: dict, raw: str) -> None:
+    """Para o cartão: de qual vídeo o item saiu e, no áudio, os formatos e a forma de onda."""
+    row = get_video_by_path(item["video_path"])
+    if not row:
+        return
+    origin = derived.info(row["id"])
+    source = row.get("source_video_id") and get_video_by_id(row["source_video_id"])
+    if source:
+        item["source"] = {"video_name": source["name"], "video_path": source["play_path"],
+                          "time": origin["start_s"] if origin else None}
+    if not is_audio(raw):
+        return
+    formats = [Path(raw).suffix.lstrip(".").lower()]
+    formats += [r["spec"]["fmt"] for r in derived.conversions_of(row["id"]) if r.get("output_path")]
+    item["formats"] = list(dict.fromkeys(formats))
+    tracks = audio_quality.get(row["id"])["tracks"]
+    peaks = tracks[0]["peaks"] if tracks else []
+    bars = min(CARD_BARS, len(peaks))
+    item["peaks"] = [max(peaks[i * len(peaks) // bars:(i + 1) * len(peaks) // bars]) for i in range(bars)]
 
 
 HOME_LIMIT = 8
@@ -893,6 +914,27 @@ def video_languages():
     })
 
 
+def _source_segments(video_path: str, lang: str | None) -> list[dict] | None:
+    """Falas do vídeo de onde o áudio foi tirado, com os tempos contados do início do trecho.
+    None = o item não é um áudio extraído."""
+    video = get_video_by_path(video_path)
+    item = video and derived.info(video["id"])
+    source = item and item["kind"] == "audio" and video.get("source_video_id") \
+        and get_video_by_id(video["source_video_id"])
+    if not source:
+        return None
+    start, end = item["start_s"] or 0, item["end_s"]
+    out = []
+    for seg in _fetch_segments(source["play_path"], lang=lang):
+        a, b = float(seg.get("start") or 0), float(seg.get("end") or 0)
+        if b <= start or (end is not None and a >= end):
+            continue
+        at = max(0.0, a - start)
+        out.append({**seg, "start": at, "end": max(at, (min(b, end) if end is not None else b) - start),
+                    "timestamp": f"{int(at) // 3600:02d}:{int(at) % 3600 // 60:02d}:{int(at) % 60:02d}"})
+    return out
+
+
 @app.route("/api/transcript")
 @login_required
 def transcript():
@@ -901,7 +943,13 @@ def transcript():
     if not video_path:
         return jsonify({"error": "video_path required"}), 400
     segments = _fetch_segments(video_path, lang=lang)
+    inherited = None
+    if not segments:
+        inherited = _source_segments(video_path, lang)
+        segments = inherited if inherited is not None else segments
     out = {"segments": segments, "total": len(segments)}
+    if inherited is not None:
+        out["from_source"] = True
     if not segments:
         out["no_audio"] = _video_without_audio(video_path)
     return jsonify(out)

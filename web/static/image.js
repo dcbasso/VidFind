@@ -31,6 +31,12 @@
       k === "taken" ? i.exif[k].replace(/^(\d{4}):(\d\d):/, "$1-$2-") : i.exif[k]]);
     if (i.gps) shot.push([t("img.gps"), `${i.gps.lat}, ${i.gps.lon}`]);
     $("img-shot").innerHTML = shot.length ? rows(shot) : `<dd class="muted">${t("img.noExif")}</dd>`;
+    const from = data.source;
+    $("img-source").hidden = !from;
+    if (from) {
+      const at = from.time == null ? "" : " · " + Math.floor(from.time / 60) + ":" + String(Math.floor(from.time % 60)).padStart(2, "0");
+      $("img-source").innerHTML = `${t("va.from")} <a href="/video?path=${encodeURIComponent(from.video_path)}&t=${Math.floor(from.time || 0)}">${esc(from.name)}</a>${at}`;
+    }
     const state = data.rights.state;
     $("rt-state").textContent = state === "expired" || state === "expiring" ? t("rt.state." + state) : t("rt.help");
   }

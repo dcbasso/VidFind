@@ -112,10 +112,7 @@
       <p class="lib-note" hidden></p>
       <div class="lib-move"></div>
       <div class="lib-results"></div>
-      <nav class="lib-pager" aria-label="${t("lib.pages")}"></nav>
-      <section class="lib-extracted" aria-labelledby="lib-extracted-title" hidden>
-        <h2 class="section-title" id="lib-extracted-title">${t("va.extracted")}</h2><div></div></section>`;
-    VFExtracted.bind($(".lib-extracted > div"), extracted);
+      <nav class="lib-pager" aria-label="${t("lib.pages")}"></nav>`;
     $("#lib-sort").value = state.sort;
     markView();
   }
@@ -147,6 +144,24 @@
     return parts.length ? `<p class="lib-facts lib-reviewline">${parts.join(" ")}</p>` : "";
   }
 
+  // áudio tirado de um vídeo não tem legenda própria: a fala é a do vídeo
+  const extracted = (v) => !!v.source && isAudio(v) && !v.segment_count;
+
+  // de onde o áudio ou o quadro saiu; no quadro, o link leva ao instante
+  function originHtml(v) {
+    const s = v.source;
+    if (!s) return "";
+    const at = isImage(v) && s.time != null;
+    return `<p class="lib-facts">${t("va.from")} <a href="/video?path=${encodeURIComponent(s.video_path)}${at ? "&t=" + Math.floor(s.time) : ""}">${esc(s.video_name)}</a>${at ? " · " + clock(Math.floor(s.time)) : ""}</p>`;
+  }
+
+  function waveHtml(v) {
+    const peaks = v.peaks || [];
+    if (!peaks.length) return WAVE;
+    const bars = peaks.map((p, i) => { const height = Math.max(2, p * 0.8); return `M${i + .5} ${50 - height / 2}v${height}`; }).join("");
+    return `<svg class="lib-peaks" viewBox="0 0 ${peaks.length} 100" preserveAspectRatio="none" aria-hidden="true"><path d="${bars}"/></svg>`;
+  }
+
   function card(v, i) {
     const tc = v.tech;
     const facts = tc && isAudio(v) ? tc.audio.slice(0, 1).flatMap((a) => [(a.codec || "?").toUpperCase(), khz(a), channels(a)]).filter(Boolean) : tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && (tc.fps_mode === "vfr" ? t("lib.vfrBadge") + " (" + num(tc.fps_min) + "–" + num(tc.fps_max) + ")" : `${num(tc.fps)} fps`),
@@ -154,21 +169,22 @@
     const vp = encodeURIComponent(v.video_path);
     if (isImage(v)) return imageCard(v, i, tc);
     return `<li class="lib-card">
-      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${isAudio(v) ? WAVE + `<span class="lib-badge res">${t("lib.kind.audio")}</span>` : thumb(v)}
+      <a class="lib-thumb" href="${href(v)}" tabindex="-1" aria-hidden="true" data-preview="${i}">${isAudio(v) ? waveHtml(v) + `<span class="lib-badge res">${t("lib.kind.audio")}</span>` : thumb(v)}
         ${tc && tc.resolution ? `<span class="lib-badge res">${t("lib.badge." + tc.resolution)}</span>` : ""}
         ${tc && tc.duration != null ? `<span class="lib-badge time">${clock(tc.duration)}</span>` : ""}</a>
       <div class="lib-body">
         <div class="lib-titleline">${check(v, i)}<h2><a href="${href(v)}">${esc(v.video_name)}</a></h2></div>
         <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
-        ${v.source ? `<p class="lib-facts">${t("va.from")} <a href="/video?path=${encodeURIComponent(v.source.video_path)}">${esc(v.source.video_name)}</a></p>` : ""}
-        <p class="lib-facts">${esc(VFColl.label(v.folder))} · ${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</p>
+        ${(v.formats || []).length > 1 ? `<p class="lib-facts">${v.formats.map((f) => f.toUpperCase()).join(" · ")}</p>` : ""}
+        ${originHtml(v)}
+        <p class="lib-facts">${esc(VFColl.label(v.folder))}${extracted(v) ? "" : ` · ${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}`}</p>
         ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
         ${reviewHtml(v)}
         ${statusHtml(v)}
         <div class="lib-actions">
           <button type="button" class="btn btn-primary" data-action="play" data-idx="${i}">${h.icon("play")}${t(isAudio(v) ? "btn.listen" : "btn.play")}</button>
-          <a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>SRT</a>
-          <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>TXT</a>
+          ${extracted(v) ? "" : `<a class="btn btn-secondary" href="/api/subtitle?video_path=${vp}" download>SRT</a>
+          <a class="btn btn-secondary" href="/api/transcript/txt?video_path=${vp}" download>TXT</a>`}
           <button type="button" class="btn btn-secondary" data-action="download" data-idx="${i}">${h.icon("download")}${t(isAudio(v) ? "lib.kind.audio" : "btn.video")}</button>
         </div>
       </div></li>`;
@@ -181,6 +197,7 @@
       <div class="lib-body">
         <div class="lib-titleline">${check(v, i)}<h2><a href="${href(v)}">${esc(v.video_name)}</a></h2></div>
         <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
+        ${originHtml(v)}
         <p class="lib-facts">${esc(VFColl.label(v.folder))}</p>
         ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
         <div class="lib-actions">
@@ -241,15 +258,6 @@
       <button type="button" class="btn" data-page="${data.page + 1}" ${data.page >= data.pages ? "disabled" : ""}>${t("lib.next")}</button>`;
   }
 
-  // menu Áudios: o que foi tirado de vídeos não é item do catálogo, aparece numa lista própria
-  async function extracted() {
-    const mine = seq, box = $(".lib-extracted");
-    const list = section === "audios" ? await VFExtracted.fetch({ q: state.q, sort: state.sort }) : [];
-    if (mine !== seq) return;
-    box.hidden = !list || !list.length;
-    box.querySelector("div").innerHTML = list && list.length ? VFExtracted.html(list, true) : "";
-  }
-
   // ── seleção e mudança de coleção ──
   async function moveBar(msg) {
     const bar = $(".lib-move");
@@ -307,7 +315,6 @@
     items = r.items;
     state.page = r.page;
     paint();
-    extracted();
   }
   const change = (values) => {
     if (values.sort) saveSort(values.sort);

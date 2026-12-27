@@ -162,3 +162,24 @@ footer a { color: var(--color-neutral-300); }
 #pane-audios { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
 #pane-audios.hidden { display: none; }
 #pane-audios > p:last-child { align-self: flex-start; }
+
+/* quadros capturados */
+.sh-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 12px; padding: 14px 16px; }
+.sh-list li { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sh-list img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-sm); }
+.sh-list .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh-list a.action-btn { text-decoration: none; }
+.sh-list > .cut-note { grid-column: 1 / -1; }
+
+/* página de áudio: forma de onda grande em cima, informações ao lado */
+.vp-audio :is(#sh-now, #vp-wide, #detail-source, #ap-origin[hidden]) { display: none !important; }
+.vp-audio .tl-box { padding-top: 20px; }
+.vp-audio .tl-track.tl-wave { height: 160px; }
+.vp-audio .player-wrap { padding: 8px 20px 12px; }
+.vp-audio .detail-pane { flex: none; overflow: visible; }
+.vp-audio :is(.meta-group:has(> #vf-versions), #vf-conv-group) { display: none; }
+.vp-audio .vp-side .meta-group { padding-right: 34px; }      /* a aba Jobs fica na borda */
+.vp-derived #sp-box { display: none; }        /* as vozes são separadas no vídeo de origem */
+.vp-audio #manage-open { margin: 16px 20px; align-self: flex-start; }
+.ap-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-sm); margin-bottom: 8px; }
+@container (min-width: 900px) { .vp-audio .vp-side { overflow-y: auto; } }

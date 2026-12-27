@@ -1,5 +1,5 @@
 /* VidFind — áudios que o Conversor tirou de vídeos: um item por vídeo, faixa e trecho, com os formatos dentro.
-   Usado na aba Áudios do vídeo e no menu Áudios. Depende de i18n.js. */
+   Usado na aba Áudios do vídeo; cada um tem a sua página no acervo. Depende de i18n.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -17,12 +17,11 @@
     return [t("va.track", { n: g.track }), langName(g.language), clip].filter(Boolean).join(" · ");
   }
 
-  function card(g, source) {
+  function card(g) {
     const play = g.files.find((f) => f.playable);
     const name = `${g.video_name} — ${title(g)}`;
     return `<li class="va-item">
-      <b>${esc(source ? name : title(g))}</b>
-      ${source ? `<span class="va-note">${t("va.from")} <a href="/video?path=${encodeURIComponent(g.video_path)}">${esc(g.video_name)}</a></span>` : ""}
+      <b>${g.item_path ? `<a href="/video?path=${encodeURIComponent(g.item_path)}">${esc(title(g))}</a>` : esc(title(g))}</b>
       ${play ? `<audio controls preload="metadata" src="${url(play)}" aria-label="${esc(name)}"></audio>` : `<span class="va-note">${t("va.noPlay")}</span>`}
       <ul>${g.files.map((f) => {
         const fmt = String(f.spec.fmt).toUpperCase();
@@ -38,7 +37,7 @@
     return r ? r.items : null;
   }
 
-  const html = (items, source) => `<ul class="va-list">${items.map((g) => card(g, source)).join("")}</ul>`;
+  const html = (items) => `<ul class="va-list">${items.map(card).join("")}</ul>`;
 
   // o botão de excluir funciona onde quer que a lista esteja; `reload` redesenha
   function bind(box, reload) {

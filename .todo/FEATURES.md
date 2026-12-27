@@ -288,8 +288,7 @@ escolhido e melhorar o resultado com IA.
 ### A decidir
 
 - [ ] "Melhorar com IA" é só o som, ou também a transcrição/texto (pontuação, resumo, capítulos)?
-- [ ] Áudio extraído pode virar item do acervo (como o "salvar corte como vídeo original")? Se virar,
-      evitar duplicar os resultados da busca, pois a fala é a mesma do vídeo
+- [x] Áudio extraído vira item do acervo, sem transcrição própria, para a busca não repetir cada trecho
 
 ### Entrega
 
@@ -656,7 +655,9 @@ personalizados, várias faixas de áudio.
 - [x] **Fase 4 — lote**: até 50 arquivos do mesmo tipo, pelo conversor ou pelo Acervo; o que não serve é pulado com o
       motivo; acompanhamento e cancelamento do lote (branch `redesign-dec-2026-converter-4-5`)
 - [x] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original (mesma branch)
-- [x] Áudio tirado de vídeo na aba Áudios do vídeo e no menu Áudios, um item por faixa ou trecho
+- [x] Áudio tirado de vídeo vira item do acervo (um por faixa ou trecho), com página própria; a fala vem do vídeo
+- [x] Capturar um quadro do vídeo como imagem do acervo, ligada ao vídeo e ao instante
+- [ ] Capturar vários quadros de uma vez (a cada N segundos) e usar o quadro capturado como miniatura
 - [x] Taxa de quadros constante/variável: medida, filtrada e mantida ou fixada na conversão
 - [ ] Taxa constante também nas outras conversões (versões geradas no envio e cortes)
 - [ ] Medir a taxa das conversões feitas antes desta mudança

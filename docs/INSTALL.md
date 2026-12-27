@@ -113,8 +113,14 @@ conversion. The original never changes. Ready-made profiles or **Custom**, which
   lists and press **Convert**. The outputs are chosen once; what does not fit an item (for instance, burning subtitles
   on a video without any) is skipped and the screen says why before you start. The batch page shows the overall
   progress, downloads the ready files and cancels the rest. Outside audio tracks are not available in a batch.
-- **Audio taken from videos** shows up in the **Audio** tab of the video and in the **Audio** menu, under "Taken from
-  videos": one entry per track or clip, with every format inside, each to play, download or delete.
+- **Audio taken from videos** becomes an item of the archive, one per track or clip, listed in the **Audio** menu and in
+  the **Audio** tab of the video. It is not transcribed again: its page shows the speech of the source video, so search
+  does not return each line twice. Its page has the waveform, quality, source video, details and one file per format.
+  Deleting the item removes those formats; deleting the video keeps the item. Audio extracted before the update becomes
+  items by itself, created by the `indexer` within a minute or so.
+- **Capture frame** (button under the player, or the **Frames** tab of a video): saves the frame at that moment as PNG or
+  JPG in the archive, linked to the video and the time. It appears in the **Images** menu. If the browser cannot play the
+  file, type the time.
 - **Frame rate**: the technical sheet says whether a video is **constant** or **variable** (with the range), and the
   archive can filter by it. In **Custom**, "Same as original" keeps a constant source constant and a variable one
   variable; "Constant, same rate" or a number fixes it. Editors such as Kdenlive ask to transcode variable files.

@@ -584,6 +584,15 @@ CREATE TABLE IF NOT EXISTS conversions (
 CREATE INDEX IF NOT EXISTS idx_conversions_video ON conversions(video_id);
 CREATE INDEX IF NOT EXISTS idx_conversions_user ON conversions(user_id, id);
 
+-- item do acervo tirado de um vídeo (o áudio de uma faixa ou um quadro); o vídeo é videos.source_video_id
+CREATE TABLE IF NOT EXISTS derived_items (
+    video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                                        -- 'audio' | 'frame'
+    track INTEGER,
+    start_s REAL NOT NULL DEFAULT 0,                           -- áudio: início do trecho; quadro: o instante
+    end_s REAL                                                 -- NULL = até o fim
+);
+
 CREATE TABLE IF NOT EXISTS collections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     folder TEXT NOT NULL UNIQUE,
@@ -2607,7 +2616,8 @@ def get_video_lineage(video_id: int, db_path: str | None = None) -> dict:
     try:
         cols = "SELECT c.name AS name, c.play_path AS video_path FROM videos c "
         source = conn.execute(cols + "JOIN videos v ON v.source_video_id = c.id WHERE v.id = ?", (video_id,)).fetchone()
-        derived = conn.execute(cols + "WHERE c.source_video_id = ? ORDER BY c.id", (video_id,)).fetchall()
+        derived = conn.execute(cols + "WHERE c.source_video_id = ? AND c.id NOT IN (SELECT video_id FROM derived_items) "
+                               "ORDER BY c.id", (video_id,)).fetchall()
         return {"source": dict(source) if source else None, "derived": [dict(r) for r in derived]}
     finally:
         conn.close()

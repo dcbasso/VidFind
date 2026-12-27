@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from shared import derived as derived_items
 from shared.db import get_db
 
 # Pastas espelhadas onde a conversão grava as versões do mesmo clipe (ver indexer._target_transcode_path)
@@ -52,7 +53,7 @@ def _mirrors(raw: str, videos: Path) -> list[Path]:
     return [videos.joinpath(tok, *parts[1:-1], f"{p.stem}_{tok}.mp4") for tok in RESOLUTION_DIRS]
 
 
-def _plan(conn, video: dict, videos_path: str, srt_path: str) -> dict:
+def _plan(conn, video: dict, videos_path: str, srt_path: str, db_path: str | None = None) -> dict:
     vid = video["id"]
     videos, srt = Path(videos_path).resolve(), Path(srt_path).resolve()
     others = _rows(conn, "SELECT raw_path, play_path FROM videos WHERE id != ?", vid)
@@ -73,6 +74,9 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str) -> dict:
     outputs = [c["output_path"] for c in cuts if c["output_path"] and _inside(c["output_path"], edits_base)]
 
     converted_base = videos / ".converted"
+    formats = derived_items.conversions_of(vid, db_path)      # moram no vídeo de origem
+    outputs += [c["output_path"] for c in formats
+                if c["output_path"] and _inside(c["output_path"], converted_base)]
     outputs += [c["output_path"] for c in _rows(conn, "SELECT output_path FROM conversions WHERE video_id = ?", vid)
                 if c["output_path"] and _inside(c["output_path"], converted_base)]
 
@@ -97,6 +101,7 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str) -> dict:
     derived = _rows(conn, "SELECT id, name, play_path FROM videos WHERE source_video_id = ? ORDER BY name", vid)
     index_paths = [p for p in dict.fromkeys([video["play_path"], video["raw_path"]]) if str(Path(p).resolve()) not in used]
     return {"files": files, "subtitles": subtitles, "cuts": cuts, "derived": derived, "index_paths": index_paths,
+            "formats": [c["id"] for c in formats],
             "comments": conn.execute("SELECT COUNT(*) FROM video_comments WHERE video_id = ?", (vid,)).fetchone()[0],
             "bytes": sum(f.stat().st_size for f in files), "busy": _running(conn, vid)}
 
@@ -104,7 +109,7 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str) -> dict:
 def preview(video: dict, videos_path: str, srt_path: str, db_path: str | None = None) -> dict:
     conn = get_db(db_path)
     try:
-        return _plan(conn, video, videos_path, srt_path)
+        return _plan(conn, video, videos_path, srt_path, db_path)
     finally:
         conn.close()
 
@@ -118,10 +123,11 @@ def delete(video: dict, videos_path: str, srt_path: str, clear_index: Callable[[
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            plan = _plan(conn, video, videos_path, srt_path)
+            plan = _plan(conn, video, videos_path, srt_path, db_path)
             if plan["busy"]:
                 raise Busy()
             clear_index(plan["index_paths"])
+            conn.executemany("DELETE FROM conversions WHERE id = ?", [(i,) for i in plan["formats"]])
             conn.execute("DELETE FROM videos WHERE id = ?", (video["id"],))   # jobs, cortes e arquivos em cascata
             conn.execute("COMMIT")
         except BaseException:

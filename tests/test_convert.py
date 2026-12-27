@@ -508,3 +508,81 @@ def test_sort_preference_is_saved_per_menu(env):
     prefs = c.get("/api/me/prefs").get_json()["prefs"]
     assert prefs["sort_videos"] == "-created" and prefs["sort_audios"] == "size" and prefs["sort_todos"] is None
     assert c.patch("/api/me/prefs", json={"sort_videos": "drop table"}).status_code == 400
+
+
+# ── itens tirados de vídeos: áudio e quadro ─────────────────────────────────
+
+def test_extracted_audio_becomes_an_item_of_the_archive(env, tmp_path, monkeypatch):
+    client, db, idx, video, audio = env
+    import app as web_app
+    from shared import derived, tech, video_delete
+    tech.scan()
+    c = client("ana")
+    r = _convert(c, video, [{"preset": "a_mp3"}, {"spec": _audio(fmt="flac")}, {"spec": _audio(fmt="mp3", start=0.5, end=1.5)}])
+    assert _run(db, idx, r.get_json()["job_id"])["status"] == "completed"
+    assert derived.sync(str(tmp_path / "videos")) == 0          # o worker já criou: um por trecho, não por formato
+    items = c.get("/api/library", query_string={"kind": "audio"}).get_json()["items"]
+    made = {i["video_name"]: i for i in items if i.get("source")}
+    assert sorted(made) == ["filme - audio 1", "filme - audio 1 0m00s-0m01s"]
+    whole = made["filme - audio 1"]
+    assert sorted(whole["formats"]) == ["flac", "mp3"] and whole["source"]["video_name"] == "filme"
+    assert whole["job_status"] is None and whole["status"] == "ready"      # sem transcrição própria
+
+    path = whole["video_path"]
+    assert path.endswith(".mp3") and Path(path).is_file()     # o primeiro formato que ficou pronto
+    page = c.get("/api/audio/item", query_string={"video_path": path}).get_json()
+    assert page["source"]["video_path"] == video["play_path"] and page["extracted"]["track"] == 1
+    assert sorted(f["fmt"] for f in page["files"]) == ["flac", "mp3"]
+    assert c.get("/api/video/lineage", query_string={"video_path": video["play_path"]}).get_json()["derived"] == []
+    group = c.get("/api/convert/extracted", query_string={"video_path": video["play_path"]}).get_json()["items"]
+    assert path in [g["item_path"] for g in group]
+
+    # a fala é a do vídeo, contada do início do trecho
+    monkeypatch.setattr(web_app, "_fetch_segments", lambda p, lang=None: [
+        {"start": 0.0, "end": 0.4, "text": "antes"}, {"start": 1.0, "end": 1.4, "text": "dentro"}] if p == video["play_path"] else [])
+    part = made["filme - audio 1 0m00s-0m01s"]["video_path"]
+    got = c.get("/api/transcript", query_string={"video_path": part}).get_json()
+    assert got["from_source"] and [(s["text"], s["start"]) for s in got["segments"]] == [("dentro", 0.5)]
+
+    # apagar o item leva os outros formatos, e ele não volta
+    item = db.get_video_by_path(path)
+    video_delete.delete(item, str(tmp_path / "videos"), str(tmp_path / "srt"), lambda paths: None)
+    assert not Path(path).exists() and derived.sync(str(tmp_path / "videos")) == 0
+    assert [g["start"] for g in c.get("/api/convert/extracted").get_json()["items"]] == [0.5]
+
+    # apagar o vídeo de origem não leva o item
+    video_delete.delete(db.get_video_by_id(video["id"]), str(tmp_path / "videos"), str(tmp_path / "srt"), lambda paths: None)
+    assert Path(part).is_file() and c.get("/api/audio/item", query_string={"video_path": part}).get_json()["source"] is None
+
+
+def test_frame_is_captured_as_an_image_of_the_archive(env, tmp_path):
+    client, db, _, video, audio = env
+    c = client("ana")
+    grab = lambda path=video["play_path"], **kw: c.post("/api/video/frame", json={"video_path": path, **kw})
+    r = grab(time=1.0)
+    assert r.status_code == 201, r.get_json()
+    path = r.get_json()["image"]["video_path"]
+    assert path.endswith("filme - quadro 0m01s000.png") and Path(path).is_file()
+    info = c.get("/api/image/info", query_string={"video_path": path}).get_json()
+    assert (info["image"]["width"], info["image"]["height"]) == (640, 360)
+    assert info["source"] == {"name": "filme", "video_path": video["play_path"], "time": 1.0}
+    [card] = c.get("/api/library", query_string={"kind": "image"}).get_json()["items"]
+    assert card["source"]["time"] == 1.0
+    assert grab(time=1.0, format="jpg").status_code == 201
+    listed = c.get("/api/video/frames", query_string={"video_path": video["play_path"]}).get_json()["frames"]
+    assert [f["time"] for f in listed] == [1.0, 1.0] and (listed[0]["width"], listed[0]["height"]) == (640, 360)
+
+    assert grab(time=99).get_json()["error"] == "time_invalid"
+    assert grab(time=-1).get_json()["error"] == "time_invalid"
+    assert grab(time="nan").get_json()["error"] == "time_invalid"
+    assert grab(time=0, format="gif").get_json()["error"] == "format_invalid"
+    assert grab(audio["play_path"], time=0).get_json()["error"] == "kind_invalid"
+    assert not list((tmp_path / "videos" / "RAW").glob(".frame-*"))
+
+    # pixel não quadrado (DVD): a imagem sai como o vídeo aparece
+    dvd = tmp_path / "videos" / "RAW" / "dvd.mpg"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=720x576:r=25:d=1", "-vf",
+                    "setsar=16/15", "-c:v", "mpeg2video", str(dvd)], check=True)
+    db.upsert_video(raw_path=str(dvd), play_path=str(dvd), folder="RAW", name="dvd", duration=1.0)
+    path = grab(str(dvd), time=0.2).get_json()["image"]["video_path"]
+    assert c.get("/api/image/info", query_string={"video_path": path}).get_json()["image"]["width"] == 768

@@ -62,6 +62,8 @@
 .lib-review[data-status="changes"] { border-left-color: var(--color-accent-2); }
 .lib-review[data-status="approved"] { border-left-color: var(--color-ok, var(--color-accent)); }
 .lib-reviewline a { color: var(--color-accent); text-decoration: underline; }
+.lib-peaks { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lib-peaks path { stroke: var(--color-accent); stroke-width: .6; fill: none; }
 .lib-wave { position: absolute; inset: 0; margin: auto; width: 45%; color: var(--color-neutral-500); }
 .lib-add { display: inline-flex; align-items: center; text-decoration: none; }
 .lib-empty .lib-add { margin-top: 14px; }

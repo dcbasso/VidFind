@@ -38,7 +38,7 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import audio_edit, audio_quality, conversion, convert, imagegen, speakers, tech, upscaling, video
+from shared import audio_edit, audio_quality, conversion, convert, derived, imagegen, speakers, tech, upscaling, video
 from shared.media import is_audio, probe_video, run_ffprobe
 from shared.db import (
     WHISPER_LANG_MAP,
@@ -884,6 +884,11 @@ def _run_audio_conv(job: dict, step: dict, row: dict, source: str, worker_id: st
     size = out_path.stat().st_size
     set_conversion_output(row["id"], str(out_path), size, "")
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
+    if not is_audio(source):                     # áudio tirado de vídeo vira item do acervo
+        try:
+            derived.sync(VIDEOS_PATH)
+        except Exception as e:                   # a conversão está pronta; o laço da ficha tenta de novo
+            print(f"⚠️ Item do áudio extraído: {e}", flush=True)
 
 
 def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
@@ -1606,6 +1611,7 @@ def _tech_loop() -> None:
     """Ficha técnica em paralelo aos jobs: não usa GPU e não espera uma transcrição terminar."""
     while True:
         try:
+            derived.sync(VIDEOS_PATH)        # áudios extraídos antes de existirem como itens
             tech.scan()
         except Exception as e:
             print(f"⚠️ Ficha técnica: {e}", flush=True)
