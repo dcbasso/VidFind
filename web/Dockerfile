@@ -28,6 +28,7 @@ COPY web/field_routes.py .
 COPY web/video_routes.py .
 COPY web/upscale_routes.py .
 COPY web/conversion_routes.py .
+COPY web/convert_routes.py .
 COPY web/collection_routes.py .
 COPY web/profile_routes.py .
 COPY web/openapi.py .

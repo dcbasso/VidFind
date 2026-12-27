@@ -152,6 +152,7 @@
         ${sub("projects", "cr.videos")}${sub("images", "cr.images")}${sub("elements", "cr.elements")}
         <a class="nav-item nav-sub-item${current === "receitas" ? " active" : ""}" data-tab="receitas" href="/?tab=receitas"><span class="nav-label" data-i18n="nav.recipes"></span></a>
       </div>
+      ${link("/convert", "nav.convert")}
       ${link("/upload", "nav.add")}
       <hr>
       <a class="vf-link" href="/admin#collections" data-i18n="coll.title"></a>

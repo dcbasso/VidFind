@@ -42,7 +42,8 @@ def test_debug_is_per_user_and_off_by_default(env, monkeypatch):
     m = _setup_model(db)
     c = app_mod.app.test_client()
     _login(c, db, "ed@x.com", "editor")
-    assert c.get("/api/me/prefs").get_json()["prefs"] == {"debug": False, "assistant": True, "theme": None, "lang": None}
+    assert c.get("/api/me/prefs").get_json()["prefs"] == {"debug": False, "assistant": True, "theme": None, "lang": None,
+                                                           "sort_todos": None, "sort_videos": None, "sort_audios": None, "sort_imagens": None}
     done = _ask(c, routes, monkeypatch, m)[-1][1]
     assert done["debug"] is None and done["metrics"]["total_ms"] >= 0      # sem debug nada técnico vaza
 

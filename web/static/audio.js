@@ -81,20 +81,21 @@ window.VFAudio = (() => {
       out.querySelector(b.dataset.now).value = clock(ctx.now());
     }));
     out.querySelector("#au-download").addEventListener("click", async e => {
-      const button = e.currentTarget;
+      const button = e.currentTarget, q = Object.fromEntries(exportQuery());
       button.disabled = true;
-      say(out, t("au.preparing"));
-      try {                                  // por fetch, para mostrar o motivo quando o servidor recusa
-        const r = await fetch(`/api/audio/export?${exportQuery()}`);
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error);
-        const name = /filename="?([^";]+)/.exec(r.headers.get("Content-Disposition") || "");
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(await r.blob());
-        a.download = name ? name[1] : "audio";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-        say(out, "");
-      } catch (err) { say(out, t("au.err." + err.message) === "au.err." + err.message ? t("au.err.generic") : t("au.err." + err.message)); }
+      say(out, t("au.queuing"));
+      try {                                  // vai para a fila, pelo Conversor
+        const spec = { kind: "audio", fmt: q.format, track: q.track, ch: q.mono === "1" ? "1" : "orig", abr: q.format === "opus" ? "128" : "192",
+                       start: q.start, end: q.end, fade_in: q.fade_in, fade_out: q.fade_out, normalize: q.normalize };
+        const r = await fetch("/api/convert", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ video_path: q.video_path, items: [{ spec }] }) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error);
+        say(out, `${esc(t("au.queued"))} <a href="/convert?path=${encodeURIComponent(q.video_path)}&view=files">${esc(t("au.follow"))}</a>`, true);
+      } catch (err) {
+        const key = ["au.err.", "cv.err."].map(k => k + err.message).find(k => t(k) !== k);
+        say(out, t(key || "au.err.generic"));
+      }
       button.disabled = false;
     });
     out.querySelector("#au-save").addEventListener("click", e => {

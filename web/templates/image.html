@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
   <link rel="stylesheet" href="/static/assistant.css">
+  <link rel="stylesheet" href="/static/video.css">
   <link rel="stylesheet" href="/static/fields.css">
   <link rel="stylesheet" href="/static/image.css">
   <script src="/static/fields.js"></script>
@@ -19,45 +20,89 @@
 </head>
 <body>
 <script src="/static/shell.js" data-page="image"></script>
-<main class="img-page">
-  <p><a href="/?tab=imagens">← <span data-i18n="nav.images"></span></a></p>
+<div class="page-head"><a href="/?tab=imagens" class="action-btn">← <span data-i18n="nav.images"></span></a></div>
+<script>document.getElementById("vf-page-tools").append(document.querySelector(".page-head"));</script>
+
+<main class="vp">
   <p class="alert alert-err" id="img-error" role="alert" hidden></p>
-  <div class="img-grid" id="img-grid" hidden>
-    <figure class="img-view"><a id="img-full" target="_blank" rel="noopener"><img id="img" alt=""></a></figure>
-    <div>
-      <h1 class="page-title" id="img-name"></h1>
-      <p class="muted" id="img-summary"></p>
-      <p class="row"><a class="btn btn-primary" id="img-download" data-i18n="img.download"></a>
-        <button type="button" class="btn btn-danger" id="img-delete" data-i18n="img.delete" hidden></button></p>
-      <section class="card"><h2 data-i18n="img.file"></h2><dl id="img-file"></dl></section>
-      <section class="card"><h2 data-i18n="img.shot"></h2><dl id="img-shot"></dl></section>
-      <section class="card"><h2 data-i18n="img.organize"></h2>
-        <label class="img-field"><span data-i18n="coll.label"></span><select class="input" id="img-coll"></select></label>
-        <div id="img-tags" class="vtags"></div>
-        <form class="row" id="tag-form"><input class="input" id="tag-input" maxlength="40" list="tag-options" data-i18n-ph="img.tagPh" data-i18n-aria="img.tagPh">
-          <datalist id="tag-options"></datalist><button class="btn" data-i18n="img.tagAdd"></button></form>
-        <p class="muted" id="org-msg" role="status"></p>
-      </section>
-      <section class="card" id="fields-box"></section>
-      <section class="card"><h2 data-i18n="rt.title"></h2><p class="muted" id="rt-state"></p>
-        <form id="rt-rights">
-          <label class="img-field"><span data-i18n="rt.author"></span><input class="input" name="author" maxlength="200"></label>
-          <label class="img-field"><span data-i18n="rt.holder"></span><input class="input" name="holder" maxlength="200"></label>
-          <label class="img-field"><span data-i18n="rt.license"></span><input class="input" name="license" maxlength="200"></label>
-          <label class="img-field"><span data-i18n="rt.valid_until"></span><input class="input" type="date" name="valid_until"></label>
-          <label class="img-field"><span data-i18n="rt.usage_notes"></span><textarea class="input" name="usage_notes" rows="3" maxlength="2000"></textarea></label>
-          <input type="hidden" name="isrc">
-          <button class="btn" data-i18n="rt.save"></button> <span class="muted" role="status"></span>
-        </form>
-      </section>
+  <div class="vp-grid" id="img-grid" hidden>
+    <div class="vp-main">
+      <figure class="img-view"><a id="img-full" target="_blank" rel="noopener"><img id="img" alt=""></a></figure>
+      <div class="vp-title">
+        <div class="vp-title-text">
+          <div class="video-folder" id="img-folder"></div>
+          <h1 class="video-name" id="img-name"></h1>
+          <div class="cut-note" id="img-summary"></div>
+        </div>
+        <label class="vp-review" id="review-wrap" hidden><span data-i18n="rv.label"></span>
+          <select id="review-status" class="select">
+            <option value="" data-i18n="rv.none"></option>
+            <option value="review" data-i18n="rv.review"></option>
+            <option value="changes" data-i18n="rv.changes"></option>
+            <option value="approved" data-i18n="rv.approved"></option>
+          </select></label>
+        <button type="button" class="action-btn" id="files-open">↓ <span data-i18n="vp.download"></span></button>
+        <button type="button" class="action-btn" id="manage-open" aria-haspopup="dialog" data-i18n="vp.manage"></button>
+      </div>
+      <footer>
+        <div><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a></div>
+        <div><span>Powered by</span> <a href="https://dantebasso.com.br" target="_blank" rel="noopener">Dante Basso</a></div>
+      </footer>
     </div>
+
+    <section class="vp-side" data-i18n-aria="vp.panel">
+      <div class="vp-tabs">
+        <div class="detail-tab-bar" role="tablist" data-i18n-aria="vp.panel">
+          <button type="button" role="tab" class="detail-tab active" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="true" data-i18n="vp.details"></button>
+          <button type="button" role="tab" class="detail-tab" id="tab-files" data-pane="files" aria-controls="pane-files" aria-selected="false" tabindex="-1" data-i18n="vf.tab"></button>
+        </div>
+      </div>
+      <div class="vp-tools"><button type="button" class="action-btn" id="vp-wide" aria-pressed="false" data-i18n="vp.wide"></button></div>
+
+      <div class="detail-pane" id="pane-details" role="tabpanel" aria-labelledby="tab-details" tabindex="0">
+        <div class="meta-group" id="img-source" hidden><h2 data-i18n="ap.origin"></h2><div></div></div>
+        <div class="meta-group"><h2 data-i18n="img.file"></h2><div id="img-file"></div></div>
+        <div class="meta-group"><h2 data-i18n="img.shot"></h2><div id="img-shot"></div></div>
+        <div class="meta-group" id="fields-box"></div>
+        <div class="meta-group"><h2 data-i18n="rt.title"></h2><p class="cut-note" id="rt-state"></p>
+          <form id="rt-rights">
+            <label class="rt-field"><span data-i18n="rt.author"></span><input name="author" maxlength="200"></label>
+            <label class="rt-field"><span data-i18n="rt.holder"></span><input name="holder" maxlength="200"></label>
+            <label class="rt-field"><span data-i18n="rt.license"></span><input name="license" maxlength="200"></label>
+            <label class="rt-field"><span data-i18n="rt.valid_until"></span><input type="date" name="valid_until"></label>
+            <label class="rt-field"><span data-i18n="rt.usage_notes"></span><textarea name="usage_notes" rows="3" maxlength="2000"></textarea></label>
+            <input type="hidden" name="isrc">
+            <button class="action-btn" data-i18n="rt.save"></button> <span class="cut-note" role="status"></span>
+          </form>
+        </div>
+      </div>
+      <div class="detail-pane hidden" id="pane-files" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
+        <div class="meta-group"><h2 data-i18n="vf.versions"></h2><ul class="vf-list"><li>
+          <div class="vf-name"><b data-i18n="vf.original"></b><span class="cut-note" id="img-orig"></span></div>
+          <a class="action-btn" id="img-download" download>↓ <span data-i18n="vp.download"></span></a></li></ul></div>
+        <div class="meta-group" id="img-conv-box" hidden><h2 data-i18n="cv.made"></h2><ul id="img-conv" class="vf-list"></ul></div>
+        <div class="meta-group"><a class="action-btn" id="img-convert" data-i18n="cv.go"></a></div>
+      </div>
+    </section>
   </div>
+
+  <dialog id="manage-dialog" aria-labelledby="manage-title">
+    <div class="dlg-head"><h2 id="manage-title" data-i18n="vp.manage"></h2>
+      <button type="button" class="action-btn" id="manage-close" data-i18n="common.close"></button></div>
+    <h3 data-i18n="img.organize"></h3>
+    <label class="rt-field"><span data-i18n="coll.label"></span><select class="input" id="img-coll"></select></label>
+    <div id="img-tags" class="tag-row"></div>
+    <form class="cut-row" id="tag-form"><input class="input" id="tag-input" maxlength="40" list="tag-options" data-i18n-ph="img.tagPh" data-i18n-aria="img.tagPh">
+      <datalist id="tag-options"></datalist><button class="action-btn" data-i18n="img.tagAdd"></button></form>
+    <p class="cut-note" id="org-msg" role="status"></p>
+    <div class="dlg-danger"><button type="button" class="action-btn danger" id="img-delete" data-i18n="img.delete" hidden></button></div>
+  </dialog>
   <dialog id="del-dialog" aria-labelledby="del-title">
     <h2 id="del-title"></h2>
     <p data-i18n="img.delWarn"></p>
-    <p class="muted" id="del-msg" role="status"></p>
-    <div class="row"><button type="button" class="btn" id="del-cancel" data-i18n="img.cancel"></button>
-      <button type="button" class="btn btn-danger" id="del-confirm" data-i18n="img.delete"></button></div>
+    <p class="cut-note" id="del-msg" role="status"></p>
+    <div class="del-actions"><button type="button" class="action-btn" id="del-cancel" data-i18n="img.cancel"></button>
+      <button type="button" class="action-btn danger" id="del-confirm" data-i18n="img.delete"></button></div>
   </dialog>
 </main>
 <script src="/static/image.js"></script>

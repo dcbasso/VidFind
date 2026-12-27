@@ -288,8 +288,7 @@ escolhido e melhorar o resultado com IA.
 ### A decidir
 
 - [ ] "Melhorar com IA" é só o som, ou também a transcrição/texto (pontuação, resumo, capítulos)?
-- [ ] Áudio extraído pode virar item do acervo (como o "salvar corte como vídeo original")? Se virar,
-      evitar duplicar os resultados da busca, pois a fala é a mesma do vídeo
+- [x] Áudio extraído vira item do acervo, sem transcrição própria, para a busca não repetir cada trecho
 
 ### Entrega
 
@@ -643,11 +642,29 @@ apagar a pessoa apaga os vetores e recortes, nada sai do servidor, e documentar 
 
 ### 11.6 Conversor completo (amplia a seção 9)
 
-- [ ] Botão **Converter** no vídeo, abrindo uma tela própria
-- [ ] Vários formatos e codecs, dimensões, aumentar (upscaling) e reduzir, fps, bitrate
-- [ ] **Estimativa do tamanho final** antes de converter: com bitrate fixo é quase exata; por qualidade (CRF),
-      converter alguns trechos de amostra
-- [ ] Vale também em lote (responde o "A decidir" da seção 9)
+Aprovado em 27/12/2026 a partir de protótipo clicável: menu próprio, passos Mídia → Saídas → Conversão, perfis prontos e
+personalizados, várias faixas de áudio.
+
+- [x] **Fase 1 — vídeo** (branch `redesign-dec-2026-converter`): tela, contêiner, codecs, resolução, fps, qualidade ou
+      bitrate, troca de contêiner sem recodificar, faixas de áudio com idioma e atraso, perfis pessoais, fila
+- [ ] Estimativa de tamanho por amostras (hoje é uma conta aproximada)
+- [ ] Upscaling com os motores de IA (hoje amplia com Lanczos)
+- [x] **Fase 2 — áudio** na mesma tela: formatos, corte, fade, volume, faixa; a exportação da aba Arquivos passou para
+      a fila (branch `redesign-dec-2026-converter-2-3`)
+- [x] **Fase 3 — imagens**: formato, tamanho máximo, qualidade, metadados e GPS (mesma branch)
+- [x] **Fase 4 — lote**: até 50 arquivos do mesmo tipo, pelo conversor ou pelo Acervo; o que não serve é pulado com o
+      motivo; acompanhamento e cancelamento do lote (branch `redesign-dec-2026-converter-4-5`)
+- [x] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original (mesma branch)
+- [x] Áudio tirado de vídeo vira item do acervo (um por faixa ou trecho), com página própria; a fala vem do vídeo
+- [x] Capturar um quadro do vídeo como imagem do acervo, ligada ao vídeo e ao instante
+- [x] Cópia para web automática para o que o navegador não abre, e seletor do que assistir no player
+- [x] Áudio e imagem no mesmo modelo de tela do vídeo
+- [ ] Escolher o formato (FLAC, MP3…) a ouvir na página do áudio; comentários em imagens
+- [ ] Admin desligar a cópia para web automática
+- [ ] Capturar vários quadros de uma vez (a cada N segundos) e usar o quadro capturado como miniatura
+- [x] Taxa de quadros constante/variável: medida, filtrada e mantida ou fixada na conversão
+- [ ] Taxa constante também nas outras conversões (versões geradas no envio e cortes)
+- [ ] Medir a taxa das conversões feitas antes desta mudança
 
 ### 11.7 Edição de áudio (nível Audacity)
 
@@ -659,7 +676,7 @@ apagar a pessoa apaga os vetores e recortes, nada sai do servidor, e documentar 
 
 - [ ] Enviar vários arquivos de uma vez (hoje o envio pela tela é um por vez; a pasta de rede já importa vários)
 - [ ] Processar em lote: selecionar no Acervo e converter, reprocessar, extrair áudio, mover ou marcar
-- [ ] Acompanhar o lote como um todo na Fila de processamento
+- [ ] Acompanhar o lote como um todo na Fila de processamento (hoje é na tela do lote, no conversor)
 
 ### 11.9 Upload sem conversão
 
@@ -698,4 +715,13 @@ O que se espera de um MAM, além da seção 5:
 
 Ficou de fora: identificar fase/quem fala em faixas além da primeira, nomes de quem fala na busca e nas
 exportações de texto, preservar iXML nas conversões e edição em forma de onda (item 11.7).
+
+### 11.8 Eventos com várias faixas de gravação
+
+Ideia de 27/12/2026: um "evento" reúne as gravações de várias câmeras e gravadores do mesmo momento.
+
+- [ ] Cadastrar o evento e juntar nele vídeos e áudios do acervo
+- [ ] Sincronizar as faixas (pelo timecode ou pelo áudio), com ajuste manual
+- [ ] Assistir lado a lado e trocar de câmera no mesmo instante
+- [ ] Gerar um arquivo com várias faixas de vídeo (MKV) ou uma versão editada alternando câmeras
 

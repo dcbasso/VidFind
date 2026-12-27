@@ -152,6 +152,13 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Library API | `GET /api/library`: filtering, sorting and pages on the server |
 | Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
 | Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
+| **Convert** | A menu of its own for **video, audio and images**: pick an item, choose ready-made or **custom** profiles, order them, then preview and download. Video: container, codecs, resolution, fps, quality or bitrate, several audio tracks, subtitles (embedded or burned in, with style). **Batch**: convert up to 50 items at once, also from the archive lists. Audio (also extracted from a video): format, trim, fade, loudness. Image: format, size, quality and metadata, including removing the GPS location. The original never changes. Audio taken from a video becomes an item of the archive, listed in the Audio menu and on the video |
+| **Audio page** | Same layout as the video page: large waveform and player on the left; transcript, details (source video, file facts, quality), files and comments on the right |
+| **Web copy** | Files the browser cannot open (MPEG-2, H.265, MKV, AC-3 sound…) get an H.264 MP4 automatically; the original is untouched |
+| **Choose what to watch** | A selector under the player switches between the original, its versions and conversions |
+| **Image page** | Same layout: large view on the left, details and files on the right, organise under Manage |
+| **Frame capture** | Pause a video and save that frame as PNG or JPG; it shows up in the Images menu, linked to the video and the moment |
+| **Frame rate** | Each video is marked **constant** or **variable** frame rate (with the range), filterable in the archive; the converter keeps it or fixes it |
 | Video page | Player with **captions**, timeline of speech, scenes and cuts (keyboard operable), transcript that follows playback, and a side panel with full technical data. A **Files** tab lists every version (4K, Full HD, HD…) to watch or download, plus subtitles, transcript, scene descriptions and audio export. Collection, thumbnail, tags and delete are under **Manage** |
 | Comments | Notes tied to a moment of the video, shown on the timeline, with replies, resolve and *Cut from here* |
 | Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |

@@ -17,7 +17,7 @@ from shared.db import get_db, list_catalog_videos
 from shared.media import is_audio, is_image
 
 PER_PAGE, MAX_PER_PAGE = 48, 200
-FILTERS = ("kind", "quality", "rights", "role", "folder", "tag", "resolution", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
+FILTERS = ("kind", "quality", "rights", "role", "folder", "tag", "resolution", "fpsmode", "audio", "vcodec", "acodec", "alang", "slang", "lang", "status", "review", "field")
 SORTS = ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution")
 _RANK = {"4k": 4, "fhd": 3, "hd": 2, "sd": 1}
 
@@ -124,6 +124,7 @@ def attach_tech(videos: list[dict], db_path: str | None = None) -> list[dict]:
             continue
         subtitles = tech.describe(json.loads(row["probe_json"]))["subtitles"]
         v["tech"] = {
+            **tech.timing_of(row),
             **{k: row[k] for k in ("container", "duration", "bit_rate", "video_codec", "width", "height", "fps",
                                    "resolution", "orientation")},
             "size": row["file_size"],
@@ -170,6 +171,8 @@ def _values(video: dict, key: str) -> set[str]:
         return {str(min(len(info["audio"]), 2))}
     if key == "vcodec":
         return {info["video_codec"]} if info["video_codec"] else set()
+    if key == "fpsmode":
+        return {info["fps_mode"]} if info.get("fps_mode") else set()
     if key == "acodec":
         return {a["codec"] for a in info["audio"] if a["codec"]}
     if key == "alang":

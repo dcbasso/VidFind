@@ -87,6 +87,12 @@ def _loudnorm(cut: list[str], src: str, track: int, target: float, rate: int) ->
 def export(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, adjust: dict | None = None,
            rate: int = 48000) -> None:
     """Uma faixa em um arquivo só de áudio, com os metadados do original."""
+    run(command(src, dst, fmt, track, mono, adjust, rate))
+
+
+def command(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, adjust: dict | None = None,
+            rate: int = 48000) -> list[str]:
+    """Argumentos do ffmpeg para `export`. Com normalização, mede o trecho antes (roda o ffmpeg uma vez)."""
     if fmt not in FORMATS:
         raise AudioError("format_invalid")
     a = adjust or {}
@@ -103,13 +109,15 @@ def export(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, adj
     if a.get("fade_out") and a.get("length"):
         filters.append(f"afade=t=out:st={a['length'] - a['fade_out']:.3f}:d={a['fade_out']}")
     cmd = [*cut, "-i", src, "-map", f"0:a:{track - 1}", "-map_metadata", "0", *FORMATS[fmt][1]]
+    if fmt == "opus":                  # o libopus recusa alguns arranjos, como o 5.1(side)
+        filters.append("aformat=channel_layouts=7.1|5.1|stereo|mono")
     if filters:
         cmd += ["-af", ",".join(filters)]
     if mono:
         cmd += ["-ac", "1"]
     if fmt in ("wav", "wav24"):
         cmd += ["-write_bext", "1"]
-    run(cmd + [dst])
+    return cmd + [dst]
 
 
 def set_track(video: str, audio: str, dst: str, mode: str, duration: float, existing: int,

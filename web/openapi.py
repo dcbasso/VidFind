@@ -84,6 +84,10 @@ def build_openapi_spec(server_url: str = "") -> dict:
                     "responses": {"200": {"description": "Lista de vídeos com status do job mais recente"}},
                 }
             },
+            "/api/audio/item": {"get": {"summary": "Página de um áudio: origem e arquivos em cada formato (video_path)", "responses": {"200": {"description": "Dados do áudio"}}}},
+            "/api/video/frame": {"post": {"summary": "Guarda o quadro de um instante como imagem do acervo {video_path, time, format: png|jpg}", "responses": {"201": {"description": "Imagem criada"}}}},
+            "/api/video/web-copy": {"post": {"summary": "Pede a cópia para web (MP4 H.264) de um vídeo que o navegador não abre {video_path}", "responses": {"201": {"description": "id e job_id"}, "200": {"description": "Já existia"}}}},
+            "/api/video/frames": {"get": {"summary": "Quadros já capturados de um vídeo (video_path)", "responses": {"200": {"description": "Quadros"}}}},
             "/api/image/info": {
                 "get": {
                     "summary": "Ficha de uma imagem: dimensões, formato, dados da câmera e direitos (video_path)",
@@ -99,6 +103,7 @@ def build_openapi_spec(server_url: str = "") -> dict:
                         {"name": "tag", "in": "query", "schema": {"type": "string"}, "description": "Nome da tag"},
                         {"name": "resolution", "in": "query", "schema": {"type": "string"}, "description": "4k | fhd | hd | sd | vertical"},
                         {"name": "audio", "in": "query", "schema": {"type": "string"}, "description": "Faixas de áudio: 0, 1 ou 2 (2 ou mais)"},
+                        {"name": "fpsmode", "in": "query", "schema": {"type": "string"}, "description": "Taxa de quadros: cfr (constante) | vfr (variável)"},
                         {"name": "vcodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de vídeo (h264, hevc…)"},
                         {"name": "acodec", "in": "query", "schema": {"type": "string"}, "description": "Codec de áudio"},
                         {"name": "alang", "in": "query", "schema": {"type": "string"}, "description": "Idioma de faixa de áudio; und = não informado"},
@@ -421,6 +426,12 @@ def build_openapi_spec(server_url: str = "") -> dict:
             },
             "/api/edits/suggest": {"post": {"summary": "IA propõe vários cortes (status proposed): {video_path, instruction, count?, max_seconds?, model_id?}",
                                              "responses": {"201": {"description": "Candidatos"}, "422": {"description": "Sem transcrição ou sem trecho válido"}}}},
+            "/api/convert/source": {"get": {"summary": "Conversor (vídeo, áudio ou imagem): o original (video_path), saídas possíveis, perfis prontos e, no vídeo, o que cada contêiner aceita", "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}], "responses": {"200": {"description": "Dados para montar o pedido"}}}},
+            "/api/convert/check": {"post": {"summary": "Valida um ajuste {video_path, preset | spec, tracks?} sem criar nada", "responses": {"200": {"description": "spec, tamanho estimado e avisos"}, "400": {"description": "Código do motivo"}}}},
+            "/api/convert": {"get": {"summary": "Conversões: do item (video_path) ou as da pessoa", "responses": {"200": {"description": "Lista com estado e progresso"}}}, "post": {"summary": "Converte {video_path, items:[{preset} | {spec, tracks?, name?}]}, na ordem; spec.kind = video|audio|image; no vídeo, spec.subs = none|embed|burn e sub_src; `batch` junta pedidos num lote (GET ?batch=)", "responses": {"201": {"description": "job_id e ids (imagem sai na hora, job_id nulo)"}, "422": {"description": "Imagem ilegível"}}}},
+            "/api/convert/plan": {"post": {"summary": "Lote: {video_paths (até 50), items} diz o que cada saída gera em cada arquivo e o que é pulado, sem criar nada", "responses": {"200": {"description": "Arquivos (com o motivo de cada salto) e totais por saída"}, "400": {"description": "Pedido inválido"}}}},
+            "/api/convert/extracted": {"get": {"summary": "Áudios tirados de vídeos, um item por vídeo, faixa e trecho, com os formatos dentro (video_path, q, sort)", "responses": {"200": {"description": "Itens"}}}},
+            "/api/convert/{id}/file": {"get": {"summary": "Arquivo convertido (download=1 para baixar)", "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}], "responses": {"200": {"description": "Arquivo, com byte-range"}}}},
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

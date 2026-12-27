@@ -20,6 +20,10 @@
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <script src="/static/audio.js"></script>
+  <script src="/static/extracted.js"></script>
+  <script src="/static/frames.js"></script>
+  <script src="/static/watch.js"></script>
+  <script src="/static/audio_page.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -69,9 +73,6 @@
     .tag-input { background: var(--surface); border: 1px solid var(--border2); border-radius: 999px; color: inherit; font-size: 0.72rem; padding: 3px 10px; width: 130px; }
 
     /* ── Apagar vídeo ─────────────────────────────────────────────────────── */
-    .action-btn[hidden] { display: none; }
-    .action-btn.danger { color: var(--color-err); border-color: var(--color-err); }
-    .action-btn:disabled { opacity: 0.45; cursor: default; }
     #del-dialog { max-width: min(520px, 92vw); background: var(--surface); color: inherit; border: 1px solid var(--border2); border-radius: 4px; padding: 20px 24px; margin: auto; }
     #del-dialog::backdrop { background: color-mix(in srgb, black 60%, transparent); }
     #del-dialog h2 { font-size: 0.95rem; margin-bottom: 10px; overflow-wrap: anywhere; }
@@ -90,16 +91,6 @@
     .dot:nth-child(2) { animation-delay: 0.2s; }
     .dot:nth-child(3) { animation-delay: 0.4s; }
     @keyframes pulse { 0%,100% { opacity: 0.2; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.2); } }
-
-    /* ── Action buttons ───────────────────────────────────────────────────── */
-    .action-btn {
-      background: none; border: 1px solid var(--border2); color: var(--accent-dim);
-      border-radius: 2px; padding: 5px 12px; font-size: 0.72rem;
-      font-family: var(--font-heading); cursor: pointer; letter-spacing: 0.06em;
-      text-transform: uppercase; transition: border-color 0.15s, color 0.15s, background 0.15s;
-      white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
-    }
-    .action-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(128,128,128,0.08); }
 
   </style>
 </head>
@@ -125,6 +116,9 @@
         </div>
         <div class="vp-under">
           <button type="button" class="action-btn" id="cc-toggle" aria-pressed="false" data-i18n="vp.captions" hidden>Legenda no vídeo</button>
+          <button type="button" class="action-btn" id="sh-now" data-i18n="sh.capture">Capturar quadro</button>
+          <label class="vp-watch" id="watch-wrap" hidden><span data-i18n="wc.watching">Assistindo</span><select class="select" id="watch-select"></select></label>
+          <span class="cut-note" id="wc-status" role="status"></span>
           <span class="cut-note" id="tl-hint" data-i18n="vp.tlHint"></span>
         </div>
       </div>
@@ -169,6 +163,8 @@
           <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Cenas</button>
           <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-files" data-pane="files" aria-controls="pane-files" aria-selected="false" tabindex="-1" data-i18n="vf.tab">Arquivos</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-audios" data-pane="audios" aria-controls="pane-audios" aria-selected="false" tabindex="-1" data-i18n="va.tab">Áudios</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-frames" data-pane="frames" aria-controls="pane-frames" aria-selected="false" tabindex="-1" data-i18n="sh.tab">Quadros</button>
           <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-comments" data-pane="comments" aria-controls="pane-comments" aria-selected="false" tabindex="-1"><span data-i18n="cm.tab">Comentários</span> <span class="tab-count" id="comments-count" hidden></span></button>
         </div>
@@ -192,8 +188,28 @@
       </div>
       <div class="detail-pane hidden" id="pane-files" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
         <div class="meta-group"><h2 data-i18n="vf.versions">Versões</h2><ul class="vf-list" id="vf-versions"></ul></div>
+        <div class="meta-group hidden" id="vf-conv-group"><h2 data-i18n="cv.made">Conversões</h2><ul class="vf-list" id="vf-conv"></ul></div>
+        <div class="meta-group" id="vf-conv-go"><a class="action-btn" id="vf-convert" data-i18n="cv.go">Converter</a></div>
         <div class="meta-group"><h2 data-i18n="vf.text">Texto</h2><ul class="vf-list" id="vf-text"></ul></div>
         <div class="meta-group" id="au-export" hidden></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-audios" role="tabpanel" aria-labelledby="tab-audios" tabindex="0">
+        <p class="cut-note" data-i18n="va.help"></p>
+        <div id="va-box" role="status"></div>
+        <p><a class="action-btn" id="va-go" data-i18n="va.go">Tirar áudio no Conversor</a></p>
+      </div>
+      <div class="detail-pane hidden" id="pane-frames" role="tabpanel" aria-labelledby="tab-frames" tabindex="0">
+        <form class="cut-form" id="sh-form">
+          <p class="cut-note" data-i18n="sh.help"></p>
+          <div class="cut-row">
+            <label><span data-i18n="sh.time">Instante</span><input type="text" class="cut-time" id="sh-time" inputmode="decimal"></label>
+            <label><span data-i18n="cut.format">Formato</span>
+              <select id="sh-format"><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
+            <button type="submit" class="action-btn" id="sh-go" data-i18n="sh.capture">Capturar quadro</button>
+          </div>
+          <p class="cut-note" id="sh-msg" role="status"></p>
+        </form>
+        <ul class="sh-list" id="sh-list"></ul>
       </div>
       <div class="detail-pane hidden" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" tabindex="0">
       <form class="cut-form" id="suggest-form" hidden>
@@ -361,7 +377,6 @@
   // ── Player setup ──────────────────────────────────────────────────────────
   const player = document.getElementById("video-player");
   const vp     = encodeURIComponent(videoPath);
-  let playing = videoPath;       // versão que está no player
   // áudio usa a mesma página, sem o que depende de imagem (cenas, cortes, legenda por cima)
   const isAudio = /\.(wav|flac|mp3|m4a|aac|ogg|opus)$/i.test(videoPath);
   if (isAudio) {
@@ -370,16 +385,9 @@
     VFI18N.applyStatic(document.querySelector("footer"));
   }
 
-  // formato que o navegador não abre (ex.: H.265): avisa e oferece o download
-  player.addEventListener("error", () => {
-    if (!videoPath || !player.error || player.error.code !== 4 || document.getElementById("player-error")) return;
-    const box = document.createElement("div");
-    box.id = "player-error";
-    box.className = "state-msg";
-    box.innerHTML = `<p>${t("video.cannotPlay")} <a href="/api/video?path=${encodeURIComponent(playing)}&download=1">${t("video.downloadIt")}</a></p>`;
-    player.after(box);
-  });
-  player.src = `/api/video?path=${vp}`;
+  // o que toca no player: original, versão, conversão ou a cópia para web (static/watch.js)
+  VFWatch.init({ videoPath, player, variants: () => { resolutionVariants = null; return fetchResolutionVariants(); },
+                 switched() { showCaptions(); renderFileRows(); } });
 
   if (startSec > 0) {
     player.addEventListener("loadedmetadata", () => {
@@ -411,13 +419,18 @@
     if (!v.label) return t(isAudio ? "lib.kind.audio" : "video.dlVideo");
     return v.label === "RAW" ? t("vf.original") : v.label;
   }
+  let convRows = [];
+  const watchCell = (url, name) => VFWatch.current() === url ? `<span class="vf-current">${t("vf.current")}</span>`
+    : `<button type="button" class="action-btn" data-watch="${escHtml(url)}" aria-label="${escHtml(t("vf.watch") + " " + name)}">${t("vf.watch")}</button>`;
+  function renderFileRows() {
+    if (!document.getElementById("pane-files").classList.contains("hidden")) { renderVersions(); renderConversions(); }
+  }
   function renderVersions() {
     document.getElementById("vf-versions").innerHTML = variants.map((v, i) => {
       const info = versionInfo.get(v.path), name = versionLabel(v);
       const codec = String((info && info.codec) || "").split(" / ")[0];
       const facts = [!name.includes("H.26") && codec, info && info.width && `${info.width}×${info.height}`, v.size != null && fmtBytes(v.size)].filter(Boolean).join(" · ");
-      const watch = variants.length < 2 ? "" : v.path === playing ? `<span class="vf-current">${t("vf.current")}</span>`
-        : `<button type="button" class="action-btn" data-watch="${i}" aria-label="${escHtml(t("vf.watch") + " " + name)}">${t("vf.watch")}</button>`;
+      const watch = variants.length < 2 && !convRows.some(r => r.playable) ? "" : watchCell("/api/video?path=" + encodeURIComponent(v.path), name);
       return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(facts)}</span></div>${watch}
         <a class="action-btn" href="${escHtml(downloadHref(v.path))}" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
     }).join("");
@@ -425,12 +438,36 @@
   function renderTextFiles() {
     const row = (label, has, url, none) => `<li><div class="vf-name"><b>${t(label)}</b>${has ? "" : `<span class="cut-note">${t(none)}</span>`}</div>
       ${has ? `<a class="action-btn" href="${url}" download aria-label="${escHtml(t("vp.download") + " " + t(label))}">↓ ${t("vp.download")}</a>` : ""}</li>`;
+    if (fromSource) {
+      document.getElementById("vf-text").innerHTML = `<li><span class="cut-note">${t("ap.fromSource")}</span></li>`;
+      return;
+    }
     document.getElementById("vf-text").innerHTML =
         row("vf.srt", speech.length, `/api/subtitle?video_path=${vp}${langParam()}`, "vf.noSpeech")
       + row("vf.txt", speech.length, `/api/transcript/txt?video_path=${vp}${langParam()}`, "vf.noSpeech")
       + (isAudio ? "" : row("vf.scenes", sceneList.length, `/api/scenes/txt?video_path=${vp}${langParam()}`, "vf.noScenes"));
   }
+  // arquivos gerados no Conversor a partir deste original (de qualquer pessoa)
+  async function loadConversions() {
+    const group = document.getElementById("vf-conv-group"), link = document.getElementById("vf-convert");
+    link.href = `/convert?path=${vp}`;
+    let rows = [];
+    try { rows = (await fetch(`/api/convert?video_path=${vp}`).then(r => r.json())).conversions || []; } catch (e) { /* sem a lista */ }
+    convRows = rows.filter(r => r.state === "ready");
+    group.classList.toggle("hidden", !convRows.length);
+    renderConversions();
+    if (variants.length) renderVersions();
+  }
+  function renderConversions() {
+    document.getElementById("vf-conv").innerHTML = convRows.map(r => {
+      const name = r.name || t(r.preset ? "cv.preset." + r.preset : "cv.custom");
+      const watch = r.playable && !isAudio && !["audio", "image"].includes(r.spec.kind) ? watchCell(`/api/convert/${r.id}/file`, name) : "";
+      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(String(r.spec.cont || r.spec.fmt).toUpperCase() + " · " + fmtBytes(r.size_bytes))}</span></div>${watch}
+        <a class="action-btn" href="/api/convert/${r.id}/file?download=1" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
+    }).join("");
+  }
   async function loadFiles() {
+    loadConversions();
     renderTextFiles();
     VFAudio.exportPanel();
     resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta
@@ -446,21 +483,13 @@
     }));
     renderVersions();
   }
-  document.getElementById("vf-versions").addEventListener("click", e => {
+  ["vf-versions", "vf-conv"].forEach(id => document.getElementById(id).addEventListener("click", e => {
     const button = e.target.closest("[data-watch]");
     if (!button) return;
-    const at = player.currentTime, wasPlaying = !player.paused;
-    playing = variants[Number(button.dataset.watch)].path;
-    document.getElementById("player-error")?.remove();
-    player.addEventListener("loadedmetadata", () => {
-      player.currentTime = at;
-      showCaptions();
-      if (wasPlaying) player.play().catch(() => {});
-    }, { once: true });
-    player.src = `/api/video?path=${encodeURIComponent(playing)}`;
-    renderVersions();
+    VFWatch.use(button.dataset.watch);
+    renderFileRows();
     document.getElementById("pane-files").focus();   // o botão usado deixou de existir
-  });
+  }));
   document.getElementById("files-open").addEventListener("click", () => {
     const tab = document.getElementById("tab-files");
     document.getElementById("vp-grid").classList.contains("wide") || tab.scrollIntoView({ block: "nearest" });
@@ -475,8 +504,21 @@
   });
   document.getElementById("manage-close").addEventListener("click", () => manageDialog.close());
 
+  async function loadAudios() {
+    document.getElementById("va-go").href = `/convert?path=${vp}`;
+    const items = await VFExtracted.fetch({ video_path: videoPath });
+    document.getElementById("va-box").innerHTML = items && items.length ? VFExtracted.html(items)
+      : `<p class="cut-note">${t(items ? "va.none" : "error.videos")}</p>`;
+  }
+  VFExtracted.bind(document.getElementById("va-box"), loadAudios);
+  VFI18N.onChange(() => { if (!document.getElementById("pane-audios").classList.contains("hidden")) loadAudios(); });
+
   // ── Tabs ──────────────────────────────────────────────────────────────────
-  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts"].includes(x.dataset.pane));
+  if (isAudio) {
+    VFAudioPage.init(videoPath);
+    ["tab-audios", "tab-frames"].forEach(id => document.getElementById(id).hidden = true);
+  }
+  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts", "audios", "frames"].includes(x.dataset.pane));
   function showTab(tab) {
     tabs.forEach(x => {
       const on = x === tab;
@@ -488,6 +530,8 @@
     if (tab.dataset.pane === "details") loadDetails();
     if (tab.dataset.pane === "files") loadFiles();
     if (tab.dataset.pane === "cuts") loadCuts();
+    if (tab.dataset.pane === "audios") loadAudios();
+    if (tab.dataset.pane === "frames") VFFrames.load();
     if (tab.dataset.pane === "comments") VFComments.load();
   }
   tabs.forEach(x => x.addEventListener("click", () => showTab(x)));
@@ -507,7 +551,7 @@
   });
 
   // ── Falas, cenas e linha do tempo ─────────────────────────────────────────
-  let speech = [], sceneList = [], tech = null;
+  let speech = [], sceneList = [], tech = null, fromSource = false;
   const paneMsg = (pane, key) => { pane.innerHTML = `<div class="state-msg"><p>${t(key)}</p></div>`; };
   const voiceOf = (seg, textKey) => {
     const name = textKey === "text" && window.VFAudio ? VFAudio.speakerAt(Number(seg.start) || 0, Number(seg.end) || 0) : "";
@@ -522,6 +566,7 @@
     try {
       const data = await fetch(`/api/transcript?video_path=${vp}${langParam()}`).then(r => r.json());
       speech = data.segments || [];
+      fromSource = !!data.from_source;          // áudio extraído: as falas são as do vídeo
       if (!speech.length) paneMsg(pane, data.no_audio ? "video.noAudio" : "video.noSubtitle");
       else {
         pane.innerHTML = rowsHtml(speech, "text");      // os nomes entram quando VFAudio carregar
@@ -564,8 +609,8 @@
   }
   function setCaptions() {
     player.querySelectorAll("track").forEach(x => x.remove());
-    ccButton.hidden = !speech.length;
-    if (!speech.length) return;
+    ccButton.hidden = !speech.length || fromSource;
+    if (!speech.length || fromSource) return;
     const track = document.createElement("track");
     track.kind = "captions";
     track.label = selectedContentLang || speech[0].lang || t("vp.captions");
@@ -608,12 +653,14 @@
     document.getElementById("tl-wave").innerHTML = `<svg viewBox="0 0 ${peaks.length} 100" preserveAspectRatio="none" aria-hidden="true"><path d="${bars}"/></svg>${quiet}`;
   }
   async function loadQuality() {
+    const before = JSON.stringify(quality);
     try {
       const r = await fetch(`/api/audio/quality?video_path=${vp}`);
       quality = r.ok ? await r.json() : null;
     } catch (e) { quality = null; }
     drawTimeline();
-    if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
+    // redesenhar sem mudança apagaria o que a pessoa está preenchendo
+    if (JSON.stringify(quality) !== before && !document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
     if (quality && quality.status === "pending") setTimeout(loadQuality, 8000);
   }
   const db1 = (v, unit) => v === null || v === undefined ? "—" : v <= -70 ? t("aq.silentValue") : `${v.toFixed(1)} ${unit}`;
@@ -717,7 +764,7 @@
     let html = group("video.metaGeneral", rows([["video.metaFormat", c.format_name || c.format], ["video.metaSize", fmtBytes(c.size)],
       ["video.metaDuration", fmtDuration(c.duration)], ["video.metaBitrate", kbps(c.bit_rate)], ["vp.tech.created", c.created], ["vp.tech.timecode", c.timecode]]));
     if (v) html += group("video.metaVideo", rows([["video.metaCodec", [v.codec, v.profile].filter(Boolean).join(" · ")],
-      ["video.metaResolution", v.width && `${v.width}×${v.height}`], ["video.metaFps", v.fps && `${v.fps} fps`], ["video.metaBitrate", kbps(v.bit_rate)],
+      ["video.metaResolution", v.width && `${v.width}×${v.height}`], ["fr.label", VFI18N.fpsText(v)], ["video.metaBitrate", kbps(v.bit_rate)],
       ["video.metaPixFmt", v.pix_fmt], ["vp.tech.color", [v.color_space, v.color_transfer, v.color_primaries].filter(Boolean).join(" / ")],
       ["vp.tech.rotation", v.rotation ? v.rotation + "°" : ""]]));
     const lang = (x) => x.language && x.language !== "und" ? x.language : t("vp.tech.noLang");
@@ -733,13 +780,15 @@
     let variants = [];
     try { variants = await fetchResolutionVariants(); } catch (e) { /* sem versões */ }
     const list = variants.length ? variants : [{ label: t("video.dlVideo"), path: videoPath }];
-    pane.innerHTML = `<div class="meta-group" id="fields-box"></div>`
+    pane.innerHTML = isAudio ? `<div id="ap-about"></div>` + qualityHtml() + `<div class="meta-group" id="fields-box"></div><div id="meta-box"></div>`
+      : `<div class="meta-group" id="fields-box"></div>`
       + techHtml()
       + qualityHtml()
       + `<div id="meta-box"></div>`
       + group("vp.tech.indexed", rows([["vp.tl.speech", String(speech.length)], ["vp.tl.scenes", String(sceneList.length)]]))
       + group("vp.tech.versions", list.map(v => `<details class="version" data-path="${escHtml(v.path)}"><summary>${escHtml(versionName(v))}
           <span class="cut-note">${v.size != null ? fmtBytes(v.size) : ""}</span></summary><div></div></details>`).join(""));
+    if (isAudio) VFAudioPage.details(pane.querySelector("#ap-about"));
     VFFields.video(pane.querySelector("#fields-box"), videoPath);
     VFAudio.details(pane.querySelector("#meta-box"));
     pane.querySelectorAll("details.version").forEach(d => d.addEventListener("toggle", async () => {
@@ -763,6 +812,7 @@
     } catch (e) { tech = null; }
     showHeadline();
     drawTimeline();
+    if (isAudio) VFAudioPage.tech(tech);
     if (!document.getElementById("pane-details").classList.contains("hidden")) loadDetails();
     if (!document.getElementById("pane-files").classList.contains("hidden")) VFAudio.exportPanel();
   }
@@ -1273,6 +1323,8 @@
     pollVideoJob();
     loadLineage();
   }
+  if (isAudio) showTab(document.getElementById("tab-details"));
+  else VFFrames.init({ videoPath, player, seek, show: () => showTab(document.getElementById("tab-frames")) });
   if (params.get("tab") === "comments") showTab(document.getElementById("tab-comments"));
   VFComments.init({
     videoPath, player, seek, clock: cutClock, redrawn: drawTimeline,

@@ -16,6 +16,10 @@
 #tl-comments i { width: 8px; background: var(--color-text); border-radius: 999px; }
 .tl-head { position: absolute; top: 0; bottom: 0; width: 2px; left: calc(82px + (100% - 82px) * var(--at, 0)); background: var(--color-text); pointer-events: none; }
 .vp-under { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.vp-watch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-neutral-400); }
+.vp-watch[hidden] { display: none; }
+.vp-watch .select { width: auto; max-width: 260px; }
+#wc-status:empty { display: none; }
 #cc-toggle[aria-pressed="true"] { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-bg); }
 
 .vp-title { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; }
@@ -159,3 +163,37 @@ footer a { color: var(--color-neutral-300); }
 .sub-who { font-size: 12px; color: var(--color-accent); margin-right: 4px; }
 #meta-box .meta-group h3 { font-size: 13px; margin: 14px 0 4px; }
 .vp-audio :is(h3[data-i18n="vp.thumb"], h3[data-i18n="vp.thumb"] + .cut-row) { display: none; }
+#pane-audios { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+#pane-audios.hidden { display: none; }
+#pane-audios > p:last-child { align-self: flex-start; }
+
+/* quadros capturados */
+.sh-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 12px; padding: 14px 16px; }
+.sh-list li { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sh-list img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-sm); }
+.sh-list .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh-list a.action-btn { text-decoration: none; }
+.sh-list > .cut-note { grid-column: 1 / -1; }
+
+/* página de áudio: o mesmo modelo do vídeo, com a forma de onda no lugar da imagem */
+.vp-audio :is(#sh-now, #detail-source, #ap-origin[hidden]) { display: none !important; }
+.vp-audio .tl-box { padding-top: 20px; }
+.vp-audio .tl-track.tl-wave { height: 220px; }
+.vp-audio .player-wrap { padding: 8px 20px 12px; }
+.vp-audio :is(.meta-group:has(> #vf-versions), #vf-conv-group) { display: none; }
+.vp-derived #sp-box { display: none; }        /* as vozes são separadas no vídeo de origem */
+.vp-side .meta-group { padding-right: 34px; }      /* a aba Jobs fica na borda */
+.ap-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-sm); margin-bottom: 8px; }
+
+/* botões de ação (vídeo, áudio e imagem) */
+.action-btn {
+  background: none; border: 1px solid var(--color-neutral-700); color: var(--color-neutral-400);
+  border-radius: 2px; padding: 5px 12px; font-size: 0.72rem;
+  font-family: var(--font-heading); cursor: pointer; letter-spacing: 0.06em;
+  text-transform: uppercase; transition: border-color 0.15s, color 0.15s, background 0.15s;
+  white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
+}
+.action-btn:hover { border-color: var(--color-accent); color: var(--color-accent); background: rgba(128,128,128,0.08); }
+.action-btn[hidden] { display: none; }
+.action-btn.danger { color: var(--color-err); border-color: var(--color-err); }
+.action-btn:disabled { opacity: 0.45; cursor: default; }

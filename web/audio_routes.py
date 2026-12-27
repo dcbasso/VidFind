@@ -7,13 +7,15 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
+from urllib.parse import urlencode
 
 from flask import Blueprint, jsonify, request, send_file
 
 from auth import load_current_user, login_required, scope_required
-from shared import audio_edit, audio_meta, audio_quality, speakers, tech
+from shared import audio_edit, audio_meta, audio_quality, derived, speakers, tech
 from shared.collections_registry import key_of
-from shared.db import create_job, get_db, get_setting, get_video_by_path, upsert_video
+from shared.db import (create_job, get_db, get_setting, get_video_by_id, get_video_by_path, list_conversions,
+                       upsert_video)
 from shared.media import free_name, is_audio, is_image, probe_video, sanitize_filename, sanitize_rel_folder
 
 bp = Blueprint("audio", __name__)
@@ -105,6 +107,34 @@ def _filename(name, fallback: str, suffix: str) -> str:
 @login_required
 def quality():
     return jsonify(audio_quality.get(_video(request.args.get("video_path"))["id"]))
+
+
+@bp.get("/api/audio/item")
+@login_required
+def item():
+    """O que a página de um áudio mostra ao lado: de onde veio e os arquivos dele em cada formato."""
+    video = _video(request.args.get("video_path"))
+    if not is_audio(video["raw_path"]):
+        raise audio_edit.AudioError("kind_invalid")
+    extracted = derived.info(video["id"])
+    source = video.get("source_video_id") and get_video_by_id(video["source_video_id"])
+    me = load_current_user()
+    rows = derived.conversions_of(video["id"]) + list_conversions(video_id=video["id"])
+    files = [{"id": r["id"], "fmt": r["spec"]["fmt"], "abr": r["spec"].get("abr"), "size_bytes": r["size_bytes"],
+              "url": f"/api/convert/{r['id']}/file?download=1",
+              "can_delete": r["user_id"] == me["id"] or me["role"] == "admin"}
+             for r in rows if r.get("output_path") and r.get("step_status") == "completed"
+             and r["spec"].get("kind") == "audio"]
+    own = Path(video["raw_path"])
+    fmt = own.suffix.lstrip(".").lower()
+    if own.is_file() and not any(f["fmt"] == fmt for f in files):     # o arquivo do próprio item
+        files.insert(0, {"id": None, "fmt": fmt, "abr": None, "size_bytes": own.stat().st_size,
+                         "url": "/api/video?" + urlencode({"path": video["play_path"], "download": 1}),
+                         "can_delete": False})
+    return jsonify({
+        "extracted": extracted and {"track": extracted["track"], "start": extracted["start_s"], "end": extracted["end_s"]},
+        "source": source and {"name": source["name"], "video_path": source["play_path"]},
+        "files": files})
 
 
 @bp.get("/api/audio/export")
