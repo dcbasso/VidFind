@@ -88,6 +88,10 @@ Nothing to install. "Captions on video" turns the subtitles on in the player (th
 browser) using `GET /api/subtitle?video_path=...&format=vtt`. The **Details** tab needs the technical data above;
 while a file is still being read it says so.
 
+The **Files** tab (also opened by the **Download** button next to **Manage**) lists the versions of the video, to watch
+in the player or download, the subtitles, transcript and scene descriptions in the selected content language, and the
+audio track export. **Manage** keeps only what changes the item. Nothing to install.
+
 ## Comments and review status (new interface)
 
 Nothing to install: two new tables (`video_comments`, `video_reviews`) are created when the web container starts.
@@ -163,8 +167,8 @@ library the first pass takes a while.
 
 ### Extract, convert and replace audio tracks
 
-On the item page, **Manage** can download any audio track as WAV (16 or 24 bit), FLAC, MP3, M4A or Opus, or save it as
-a new library item. On videos it can also add or replace a track with an audio from the library, creating a new video
+On the item page, the **Files** tab can download any audio track as WAV (16 or 24 bit), FLAC, MP3, M4A or Opus, or save it as
+a new library item. On videos, **Manage** can also add or replace a track with an audio from the library, creating a new video
 (the picture is copied, not re-encoded). Originals are never changed. These run in the `web` container, which already
 has ffmpeg; nothing to install.
 
@@ -176,7 +180,7 @@ record the role and language of each audio track, and the rights (author, holder
 
 ### Trim, fade, normalise and who is speaking
 
-In **Manage**, the audio download and *save to library* accept a start and end, fade in/out and loudness normalisation
+Under **Files > Trim and adjust**, the audio download and *save to library* accept a start and end, fade in/out and loudness normalisation
 (-23, -16 or -14 LUFS, two-pass). In **Details > Who is speaking**, the worker separates the voices of the first track
 and labels the transcript; you name each person. It uses the transcript lines, runs on the CPU with sherpa-onnx and downloads one
 voice model (about 30 MB, 3D-Speaker CAM++, Apache 2.0) on first use into the database volume, so the worker needs
