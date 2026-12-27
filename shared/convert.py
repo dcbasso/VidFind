@@ -26,7 +26,7 @@ COPY_VIDEO = {"mp4": ("h264", "hevc", "av1", "mpeg4", "mpeg2video"), "mkv": None
 COPY_AUDIO = {"mp4": ("aac", "mp3", "opus", "ac3", "eac3"), "mkv": None,
               "mov": ("aac", "mp3", "ac3", "eac3", "pcm_"), "webm": ("opus", "vorbis")}
 RESOLUTIONS = ("orig", "4320", "2160", "1440", "1080", "720", "480", "custom")
-FPS = ("orig", "24", "25", "30", "50", "60")
+FPS = ("orig", "cfr", "24", "25", "30", "50", "60")
 QUALITY = ("high", "balanced", "economy")
 BITRATES = ("4", "8", "16", "50")                      # Mbps
 AUDIO_KBPS = ("96", "128", "192", "256", "320")
@@ -102,6 +102,7 @@ def source_info(path: str) -> dict:
     if not video:
         raise ConvertError("source_without_video")
     return {"kind": "video", "ext": file.suffix.lower().lstrip("."), "vcodec": video["codec"], "width": video["width"],
+            "rate": video["rate"], "fps_mode": None,          # quem chama põe o que a ficha mediu
             "height": video["height"], "fps": video["fps"], "duration": info["container"]["duration"] or 0.0,
             "size": file.stat().st_size, "tracks": _tracks_of(info),
             "subs": [{"n": n, "codec": s["codec"], "language": s["language"], "text": s["codec"] in _TEXT_SUBS}
@@ -146,6 +147,17 @@ def audio_source_info(path: str) -> dict:
 def kind_of(spec) -> str:
     """Perfis salvos antes do áudio e das imagens não têm `kind`: são de vídeo."""
     return str(spec.get("kind") or "video") if isinstance(spec, dict) else "video"
+
+
+def output_info(path: str) -> dict:
+    """O que de fato saiu, para mostrar na tela: tamanho exibido e taxa de quadros."""
+    video = (tech.describe(run_ffprobe(Path(path)) or {})["video"]) or {}
+    if not video:
+        return {}
+    timing = tech.frame_timing(path)
+    return {"width": video["width"], "height": video["height"], "display_width": video["display_width"],
+            "fps": video["fps"], "fps_mode": timing.get("mode"), "fps_min": timing.get("fps_min"),
+            "fps_max": timing.get("fps_max"), "fps_irregular": timing.get("irregular")}
 
 
 def output_path(videos_path: str, video_id: int, source: str, cid: int, ext: str) -> Path:
@@ -205,6 +217,8 @@ def clean_spec(raw) -> dict:
             "subs": _pick(raw, "subs", SUBS), "sub_size": _pick(raw, "sub_size", tuple(SUB_SIZES)),
             "sub_color": _pick(raw, "sub_color", tuple(SUB_COLORS)), "sub_bg": _pick(raw, "sub_bg", SUB_BACKGROUNDS),
             "sub_pos": _pick(raw, "sub_pos", tuple(SUB_POSITIONS)), "sub_src": str(raw.get("sub_src") or "all")}
+    if spec["vcodec"] == "orig":
+        spec["fps"] = "orig"                                    # copiando, os quadros não mudam
     if not _SUB_SRC.fullmatch(spec["sub_src"]):
         raise ConvertError("sub_src_invalid")
     if spec["subs"] == "burn" and spec["sub_src"] == "all":
@@ -523,11 +537,16 @@ def _video_args(spec: dict, src: dict, device: str, burn: str | None = None) -> 
         filters.append("scale='trunc(iw/2)*2':'trunc(ih/2)*2'")
     else:
         filters.append(f"scale=-2:{spec['res']}:flags=lanczos")
-    if spec["fps"] != "orig":
+    if spec["fps"] not in ("orig", "cfr"):
         filters.append(f"fps={spec['fps']}")
     if burn:                                                  # depois do tamanho final, para o texto sair nítido
         filters.append(_burn_filter(spec, burn))
     out = ["-vf", ",".join(filters)]
+    # original de taxa fixa sai fixo (pacote sem pts fazia o ffmpeg perder um quadro); variável só se pedido
+    if src.get("rate") and (spec["fps"] == "cfr" or (spec["fps"] == "orig" and src.get("fps_mode") == "cfr")):
+        out += ["-r", src["rate"], "-fps_mode", "cfr"]
+    elif spec["fps"] == "orig" and src.get("fps_mode") == "vfr":
+        out += ["-fps_mode", "vfr"]           # sem isso há versões do ffmpeg que repetem quadros
     if codec == "prores":
         return out + ["-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le"]
     fixed = spec["rate"] in BITRATES

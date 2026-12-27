@@ -656,6 +656,10 @@ personalizados, várias faixas de áudio.
 - [x] **Fase 4 — lote**: até 50 arquivos do mesmo tipo, pelo conversor ou pelo Acervo; o que não serve é pulado com o
       motivo; acompanhamento e cancelamento do lote (branch `redesign-dec-2026-converter-4-5`)
 - [x] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original (mesma branch)
+- [x] Áudio tirado de vídeo na aba Áudios do vídeo e no menu Áudios, um item por faixa ou trecho
+- [x] Taxa de quadros constante/variável: medida, filtrada e mantida ou fixada na conversão
+- [ ] Taxa constante também nas outras conversões (versões geradas no envio e cortes)
+- [ ] Medir a taxa das conversões feitas antes desta mudança
 
 ### 11.7 Edição de áudio (nível Audacity)
 
@@ -706,4 +710,13 @@ O que se espera de um MAM, além da seção 5:
 
 Ficou de fora: identificar fase/quem fala em faixas além da primeira, nomes de quem fala na busca e nas
 exportações de texto, preservar iXML nas conversões e edição em forma de onda (item 11.7).
+
+### 11.8 Eventos com várias faixas de gravação
+
+Ideia de 27/12/2026: um "evento" reúne as gravações de várias câmeras e gravadores do mesmo momento.
+
+- [ ] Cadastrar o evento e juntar nele vídeos e áudios do acervo
+- [ ] Sincronizar as faixas (pelo timecode ou pelo áudio), com ajuste manual
+- [ ] Assistir lado a lado e trocar de câmera no mesmo instante
+- [ ] Gerar um arquivo com várias faixas de vídeo (MKV) ou uma versão editada alternando câmeras
 

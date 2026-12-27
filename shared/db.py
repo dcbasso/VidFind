@@ -195,7 +195,11 @@ CREATE TABLE IF NOT EXISTS video_tech (
     orientation TEXT,              -- horizontal | vertical | square
     audio_tracks INTEGER,
     subtitle_tracks INTEGER,
-    probe_json TEXT
+    probe_json TEXT,
+    fps_mode TEXT,                 -- cfr | vfr | '' (não se aplica) | NULL (falta medir)
+    fps_min REAL,
+    fps_max REAL,
+    fps_irregular INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS video_audio_tracks (
@@ -691,6 +695,12 @@ def init_db(db_path: str | None = None) -> None:
             conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
         if "batch" not in {r["name"] for r in conn.execute("PRAGMA table_info(conversions)").fetchall()}:
             conn.execute("ALTER TABLE conversions ADD COLUMN batch TEXT NOT NULL DEFAULT ''")
+        if "info_json" not in {r["name"] for r in conn.execute("PRAGMA table_info(conversions)").fetchall()}:
+            conn.execute("ALTER TABLE conversions ADD COLUMN info_json TEXT")
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(video_tech)").fetchall()}
+        for name, kind in (("fps_mode", "TEXT"), ("fps_min", "REAL"), ("fps_max", "REAL"), ("fps_irregular", "INTEGER")):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE video_tech ADD COLUMN {name} {kind}")
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(video_files)").fetchall()}
         for name, kind in (("device", "TEXT"), ("seconds", "REAL")):
             if name not in cols:
@@ -1344,6 +1354,9 @@ USER_PREF_KEYS = ("debug", "assistant")     # ligado/desligado (valores "0"/"1")
 USER_PREF_CHOICES = {
     "theme": ("auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"),
     "lang": ("pt", "en", "es"),
+    # ordenação escolhida em cada menu do Acervo (mesma lista de SORTS em library.js)
+    **{f"sort_{section}": ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size",
+                           "-resolution", "resolution") for section in ("todos", "videos", "audios", "imagens")},
 }
 
 
@@ -3274,6 +3287,7 @@ def requeue_running_images(db_path: str | None = None) -> int:
 def _conversion_dict(row) -> dict:
     d = dict(row)
     d["spec"], d["tracks"] = json.loads(d.pop("spec_json")), json.loads(d.pop("tracks_json"))
+    d["info"] = json.loads(d.pop("info_json", None) or "null")
     return d
 
 
@@ -3306,11 +3320,12 @@ def set_conversion_job(ids: list[int], job_id: int, db_path: str | None = None) 
         conn.close()
 
 
-def set_conversion_output(cid: int, path: str, size: int, device: str, db_path: str | None = None) -> None:
+def set_conversion_output(cid: int, path: str, size: int, device: str, db_path: str | None = None,
+                          info: dict | None = None) -> None:
     conn = get_db(db_path)
     try:
-        conn.execute("UPDATE conversions SET output_path = ?, size_bytes = ?, device = ? WHERE id = ?",
-                     (path, size, device, cid))
+        conn.execute("UPDATE conversions SET output_path = ?, size_bytes = ?, device = ?, info_json = ? WHERE id = ?",
+                     (path, size, device, json.dumps(info) if info else None, cid))
     finally:
         conn.close()
 
@@ -3335,6 +3350,18 @@ def list_conversions(video_id: int | None = None, user_id: int | None = None, li
     try:
         rows = conn.execute(f"{_CONVERSIONS}WHERE {where} ORDER BY c.id DESC LIMIT ?", (*args, limit)).fetchall()
         return [_conversion_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def list_audio_conversions(video_id: int | None = None, db_path: str | None = None) -> list[dict]:
+    where, args = "json_extract(c.spec_json, '$.kind') = 'audio' AND c.output_path IS NOT NULL", []
+    if video_id is not None:
+        where, args = where + " AND c.video_id = ?", [video_id]
+    conn = get_db(db_path)
+    try:
+        sql = _CONVERSIONS.replace("v.play_path, ", "v.play_path, v.raw_path, ")
+        return [_conversion_dict(r) for r in conn.execute(f"{sql}WHERE {where} ORDER BY c.id DESC", args)]
     finally:
         conn.close()
 

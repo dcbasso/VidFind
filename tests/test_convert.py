@@ -431,3 +431,80 @@ def test_batch_plan_skips_what_does_not_fit_and_groups_results(env, tmp_path):
     rows = c.get("/api/convert", query_string={"batch": "lote0001abc"}).get_json()["conversions"]
     assert sorted(r["video_name"] for r in rows) == ["filme", "outro"] and {r["batch"] for r in rows} == {"lote0001abc"}
     assert client("bia").get("/api/convert", query_string={"batch": "lote0001abc"}).get_json()["conversions"] == []
+
+
+def test_timing_classifies_constant_and_variable():
+    from shared import tech
+    assert tech.classify_timing([i / 25 for i in range(100)])["mode"] == "cfr"
+    jitter = tech.classify_timing([round(i / 29.97, 3) for i in range(300)])      # MKV em milissegundos
+    assert jitter["mode"] == "cfr" and 29.9 < jitter["fps_max"] < 30.1
+    gap = tech.classify_timing([i / 25 for i in range(100) if i != 40])
+    assert gap == {"mode": "vfr", "fps_min": 12.5, "fps_max": 25.0, "irregular": 1}
+    assert tech.classify_timing([0.0]) == {}
+
+
+def test_frame_rate_is_kept_or_fixed_and_shown(env, tmp_path):
+    client, db, idx, video, audio = env
+    from shared import tech
+    path = Path(video["raw_path"])
+    odd = path.with_name("variavel.mp4")            # sem um quadro no meio: taxa variável de verdade
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vf", "select='not(eq(n,20))'", "-fps_mode",
+                    "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy", str(odd)], check=True)
+    other = db.upsert_video(raw_path=str(odd), play_path=str(odd), folder="RAW", name="variavel", duration=2.0)
+    tech.scan()
+    c = client("ana")
+    source = lambda v: c.get("/api/convert/source", query_string={"video_path": v["play_path"]}).get_json()["source"]
+    assert source(video)["fps_mode"] == "cfr" and source(other)["fps_mode"] == "vfr"
+    library = c.get("/api/library", query_string={"fpsmode": "vfr"}).get_json()
+    assert [i["video_name"] for i in library["items"]] == ["variavel"]
+
+    def made(item, spec):
+        r = _convert(c, item, [{"spec": spec}])
+        assert r.status_code == 201, r.get_json()
+        _run(db, idx, r.get_json()["job_id"])
+        row = c.get("/api/convert", query_string={"video_path": item["play_path"]}).get_json()["conversions"][0]
+        assert row["state"] == "ready", row["error"]
+        return row["info"]
+
+    assert made(video, _spec())["fps_mode"] == "cfr"
+    assert made(other, _spec())["fps_mode"] == "vfr"             # variável continua variável…
+    fixed = made(other, _spec(fps="cfr"))                        # …a não ser que se peça
+    assert fixed["fps_mode"] == "cfr" and fixed["width"] == 640
+
+
+def test_old_sheets_are_measured_again(env):
+    client, db, idx, video, audio = env
+    from shared import tech
+    tech.scan()
+    conn = db.get_db()
+    conn.execute("UPDATE video_tech SET fps_mode = NULL")
+    conn.close()
+    assert tech.scan() == 1                                      # só o vídeo; o áudio não tem quadros
+    assert tech.get(video["id"])["video"]["fps_mode"] == "cfr" and tech.scan() == 0
+
+
+def test_extracted_audio_is_grouped_by_content(env):
+    client, db, idx, video, audio = env
+    c = client("ana")
+    from shared import tech
+    tech.scan()
+    r = _convert(c, video, [{"preset": "a_mp3"}, {"preset": "a_flac"}])
+    _run(db, idx, r.get_json()["job_id"])
+    r = _convert(c, audio, [{"preset": "a_mp3"}])             # de um áudio não é "tirado de vídeo"
+    _run(db, idx, r.get_json()["job_id"])
+    get = lambda **q: client("bia").get("/api/convert/extracted", query_string=q).get_json()["items"]
+    [group] = get()
+    assert group["video_name"] == "filme" and group["track"] == 1 and group["language"] == "por"
+    assert sorted(f["spec"]["fmt"] for f in group["files"]) == ["flac", "mp3"]
+    assert not any(f["can_delete"] for f in group["files"])
+    assert "output_path" not in json.dumps(group) and "raw_path" not in json.dumps(group)
+    assert get(q="FIL") and get(q="nada") == [] and get(video_path=audio["play_path"]) == []
+
+
+def test_sort_preference_is_saved_per_menu(env):
+    client = env[0]
+    c = client("ana")
+    assert c.patch("/api/me/prefs", json={"sort_videos": "-created", "sort_audios": "size"}).status_code == 200
+    prefs = c.get("/api/me/prefs").get_json()["prefs"]
+    assert prefs["sort_videos"] == "-created" and prefs["sort_audios"] == "size" and prefs["sort_todos"] is None
+    assert c.patch("/api/me/prefs", json={"sort_videos": "drop table"}).status_code == 400

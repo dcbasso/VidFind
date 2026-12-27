@@ -76,6 +76,7 @@ from shared.media import (
     sanitize_filename as _sanitize_filename,
     sanitize_rel_folder as _sanitize_rel_folder,
 )
+from shared.media import is_audio
 from auth import admin_required, can_create, can_see_queue, load_current_user, login_required, scope_required
 from openapi import build_openapi_spec
 from ai_routes import bp as ai_bp
@@ -811,7 +812,12 @@ def video_library():
     """Acervo com ficha técnica: filtros, ordenação e páginas feitos no servidor (shared/library.py)."""
     result = library.query(library.attach_tech(_catalog_listing()), request.args)
     for item in result["items"]:
-        item.pop("raw_path", None)
+        raw = item.pop("raw_path", None)
+        if raw and is_audio(raw):                    # áudio salvo a partir de um vídeo mostra a origem
+            row = get_video_by_path(item["video_path"])
+            source = row and row.get("source_video_id") and get_video_by_id(row["source_video_id"])
+            if source:
+                item["source"] = {"video_name": source["name"], "video_path": source["play_path"]}
     return jsonify(result)
 
 

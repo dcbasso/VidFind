@@ -4,7 +4,7 @@
   const t = (k, v) => VFI18N.t(k, v);
   // chave do filtro → rótulo; os da primeira linha ficam sempre visíveis
   const MAIN = [["kind", "lib.kind"], ["quality", "aq.filter"], ["rights", "rt.filter"], ["folder", "coll.label"], ["tag", "lib.tag"], ["resolution", "lib.resolution"], ["audio", "lib.audio"], ["status", "lib.status"], ["review", "rv.label"]];
-  const MORE = [["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["role", "rt.role"], ["field", "fld.filter"]];
+  const MORE = [["fpsmode", "lib.fpsmode"], ["vcodec", "lib.vcodec"], ["acodec", "lib.acodec"], ["alang", "lib.alang"], ["slang", "lib.slang"], ["lang", "lib.lang"], ["role", "rt.role"], ["field", "fld.filter"]];
   const KEYS = [...MAIN, ...MORE].map(([k]) => k);
   const SORTS = ["name", "-name", "-created", "created", "-duration", "duration", "-size", "size", "-resolution", "resolution"];
   const RES = ["4k", "fhd", "hd", "sd", "vertical"];
@@ -13,11 +13,22 @@
 
   // cada menu é o Acervo com o tipo fixo, sem os filtros que não se aplicam a ele
   const SECTIONS = { todos: { kind: "", hide: [] }, videos: { kind: "video", hide: ["kind"] },
-    audios: { kind: "audio", hide: ["kind", "resolution", "audio", "vcodec", "slang"] },
-    imagens: { kind: "image", hide: ["kind", "quality", "role", "audio", "vcodec", "acodec", "alang", "slang", "lang"] } };
+    audios: { kind: "audio", hide: ["kind", "resolution", "fpsmode", "audio", "vcodec", "slang"] },
+    imagens: { kind: "image", hide: ["kind", "quality", "role", "fpsmode", "audio", "vcodec", "acodec", "alang", "slang", "lang"] } };
   let section = "todos";
   let root, h, data = null, items = [], seq = 0, timer = null, previewTimer = null, fieldNames = {};
   const state = { q: "", sort: "name", page: 1 };
+  let account = {};                     // ordenações salvas na conta: valem em qualquer computador
+  const savedSort = () => {
+    const value = account["sort_" + section] || localStorage.getItem("vf-sort-" + section);
+    return SORTS.includes(value) ? value : "name";
+  };
+  function saveSort(value) {
+    localStorage.setItem("vf-sort-" + section, value);
+    account["sort_" + section] = value;
+    fetch("/api/me/prefs", { method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ["sort_" + section]: value }) }).catch(() => null);
+  }
   const picked = new Set();
   let view = localStorage.getItem("vf-lib-view") === "table" ? "table" : "grid";
 
@@ -31,6 +42,7 @@
   }
   function label(key, value) {
     if (key === "kind") return t("lib.kind." + value);
+    if (key === "fpsmode") return t("lib.fpsmode." + value);
     if (key === "quality") return t("aq.issue." + value);
     if (key === "rights") return t("rt.state." + value);
     if (key === "role") return t("rt.role." + value);
@@ -100,7 +112,10 @@
       <p class="lib-note" hidden></p>
       <div class="lib-move"></div>
       <div class="lib-results"></div>
-      <nav class="lib-pager" aria-label="${t("lib.pages")}"></nav>`;
+      <nav class="lib-pager" aria-label="${t("lib.pages")}"></nav>
+      <section class="lib-extracted" aria-labelledby="lib-extracted-title" hidden>
+        <h2 class="section-title" id="lib-extracted-title">${t("va.extracted")}</h2><div></div></section>`;
+    VFExtracted.bind($(".lib-extracted > div"), extracted);
     $("#lib-sort").value = state.sort;
     markView();
   }
@@ -134,7 +149,7 @@
 
   function card(v, i) {
     const tc = v.tech;
-    const facts = tc && isAudio(v) ? tc.audio.slice(0, 1).flatMap((a) => [(a.codec || "?").toUpperCase(), khz(a), channels(a)]).filter(Boolean) : tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && `${num(tc.fps)} fps`,
+    const facts = tc && isAudio(v) ? tc.audio.slice(0, 1).flatMap((a) => [(a.codec || "?").toUpperCase(), khz(a), channels(a)]).filter(Boolean) : tc ? [tc.width && `${tc.width}×${tc.height}`, tc.video_codec && tc.video_codec.toUpperCase(), tc.fps && (tc.fps_mode === "vfr" ? t("lib.vfrBadge") + " (" + num(tc.fps_min) + "–" + num(tc.fps_max) + ")" : `${num(tc.fps)} fps`),
       tc.audio.length === 1 ? t("lib.tracks.one") : tc.audio.length ? t("lib.tracks.many", { n: tc.audio.length }) : t("lib.audio.0")].filter(Boolean) : [t("lib.noTech")];
     const vp = encodeURIComponent(v.video_path);
     if (isImage(v)) return imageCard(v, i, tc);
@@ -145,6 +160,7 @@
       <div class="lib-body">
         <div class="lib-titleline">${check(v, i)}<h2><a href="${href(v)}">${esc(v.video_name)}</a></h2></div>
         <p class="lib-facts">${facts.map(esc).join(" · ")}</p>
+        ${v.source ? `<p class="lib-facts">${t("va.from")} <a href="/video?path=${encodeURIComponent(v.source.video_path)}">${esc(v.source.video_name)}</a></p>` : ""}
         <p class="lib-facts">${esc(VFColl.label(v.folder))} · ${v.segment_count} ${t(v.segment_count === 1 ? "videos.segmentsOne" : "videos.segmentsMany")}</p>
         ${(v.tags || []).length ? `<div class="vtags">${v.tags.map((n) => `<span>${esc(n)}</span>`).join("")}</div>` : ""}
         ${reviewHtml(v)}
@@ -183,7 +199,7 @@
       <td>${clock(tc.duration) || "—"}</td>
       <td>${tc.width ? `${tc.width}×${tc.height}` : "—"}</td>
       <td>${tc.video_codec ? esc(tc.video_codec.toUpperCase()) : "—"}</td>
-      <td>${tc.fps ? num(tc.fps) : "—"}</td>
+      <td>${tc.fps_mode === "vfr" ? `${num(tc.fps_min)}–${num(tc.fps_max)} <small>${t("lib.vfrBadge")}</small>` : tc.fps ? num(tc.fps) : "—"}</td>
       <td>${rate(tc.bit_rate) || "—"}</td>
       <td>${v.tech ? esc(audioText(tc)) : "—"}</td>
       <td>${tc.size ? h.fmtBytes(tc.size) : "—"}</td>
@@ -223,6 +239,15 @@
       <button type="button" class="btn" data-page="${data.page - 1}" ${data.page <= 1 ? "disabled" : ""}>${t("lib.prev")}</button>
       <span>${t("lib.pageOf", { n: data.page, total: data.pages })}</span>
       <button type="button" class="btn" data-page="${data.page + 1}" ${data.page >= data.pages ? "disabled" : ""}>${t("lib.next")}</button>`;
+  }
+
+  // menu Áudios: o que foi tirado de vídeos não é item do catálogo, aparece numa lista própria
+  async function extracted() {
+    const mine = seq, box = $(".lib-extracted");
+    const list = section === "audios" ? await VFExtracted.fetch({ q: state.q, sort: state.sort }) : [];
+    if (mine !== seq) return;
+    box.hidden = !list || !list.length;
+    box.querySelector("div").innerHTML = list && list.length ? VFExtracted.html(list, true) : "";
   }
 
   // ── seleção e mudança de coleção ──
@@ -282,8 +307,13 @@
     items = r.items;
     state.page = r.page;
     paint();
+    extracted();
   }
-  const change = (values) => { Object.assign(state, { page: 1 }, values); load(); };
+  const change = (values) => {
+    if (values.sort) saveSort(values.sort);
+    Object.assign(state, { page: 1 }, values);
+    load();
+  };
 
   // ── prévia ao passar o mouse (sem som; respeita "reduzir movimento") ──
   function preview(box) {
@@ -309,9 +339,14 @@
       section = q.get("tab");
       state.q = q.get("q") || "";
       KEYS.forEach((k) => { if (q.get(k) && !SECTIONS[section].hide.includes(k)) state[k] = q.get(k); });
-      if (SORTS.includes(q.get("sort"))) state.sort = q.get("sort");
       state.page = Number(q.get("page")) || 1;
     }
+    state.sort = SORTS.includes(q.get("sort")) ? q.get("sort") : savedSort();
+    fetch("/api/me/prefs").then((r) => (r.ok ? r.json() : null)).then((d) => {
+      account = (d && d.prefs) || {};
+      const sort = savedSort();
+      if (!q.get("sort") && sort !== state.sort) { state.sort = sort; $("#lib-sort").value = sort; load(); }
+    }).catch(() => null);
     skeleton();
 
     root.addEventListener("input", (e) => {
@@ -369,7 +404,7 @@
         stopPreview();
         section = next;
         KEYS.forEach((k) => { delete state[k]; });
-        Object.assign(state, { q: "", page: 1 });
+        Object.assign(state, { q: "", page: 1, sort: savedSort() });
         picked.clear();
         data = null;
         skeleton();

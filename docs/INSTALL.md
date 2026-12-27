@@ -113,6 +113,13 @@ conversion. The original never changes. Ready-made profiles or **Custom**, which
   lists and press **Convert**. The outputs are chosen once; what does not fit an item (for instance, burning subtitles
   on a video without any) is skipped and the screen says why before you start. The batch page shows the overall
   progress, downloads the ready files and cancels the rest. Outside audio tracks are not available in a batch.
+- **Audio taken from videos** shows up in the **Audio** tab of the video and in the **Audio** menu, under "Taken from
+  videos": one entry per track or clip, with every format inside, each to play, download or delete.
+- **Frame rate**: the technical sheet says whether a video is **constant** or **variable** (with the range), and the
+  archive can filter by it. In **Custom**, "Same as original" keeps a constant source constant and a variable one
+  variable; "Constant, same rate" or a number fixes it. Editors such as Kdenlive ask to transcode variable files.
+  Existing videos are measured in the background by the `indexer` after the update.
+- **Sorting** in the All, Video, Audio and Images menus is remembered per menu, in the browser and in the account.
 - Video and audio run on the `indexer` worker, on the same queue as everything else (H.264/H.265 use the NVIDIA card
   when conversion by GPU is enabled). Images are converted at once by the `web` container.
 - Files go to `VIDEOS_PATH/.converted/<item id>/` (hidden folder, not indexed). Deleting the item deletes them too.

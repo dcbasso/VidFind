@@ -20,6 +20,7 @@
   <script src="/static/conversion.js"></script>
   <script src="/static/collections.js"></script>
   <script src="/static/audio.js"></script>
+  <script src="/static/extracted.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -169,6 +170,7 @@
           <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Cenas</button>
           <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-files" data-pane="files" aria-controls="pane-files" aria-selected="false" tabindex="-1" data-i18n="vf.tab">Arquivos</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-audios" data-pane="audios" aria-controls="pane-audios" aria-selected="false" tabindex="-1" data-i18n="va.tab">Áudios</button>
           <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
           <button type="button" role="tab" class="detail-tab" id="tab-comments" data-pane="comments" aria-controls="pane-comments" aria-selected="false" tabindex="-1"><span data-i18n="cm.tab">Comentários</span> <span class="tab-count" id="comments-count" hidden></span></button>
         </div>
@@ -196,6 +198,11 @@
         <div class="meta-group" id="vf-conv-go"><a class="action-btn" id="vf-convert" data-i18n="cv.go">Converter</a></div>
         <div class="meta-group"><h2 data-i18n="vf.text">Texto</h2><ul class="vf-list" id="vf-text"></ul></div>
         <div class="meta-group" id="au-export" hidden></div>
+      </div>
+      <div class="detail-pane hidden" id="pane-audios" role="tabpanel" aria-labelledby="tab-audios" tabindex="0">
+        <p class="cut-note" data-i18n="va.help"></p>
+        <div id="va-box" role="status"></div>
+        <p><a class="action-btn" id="va-go" data-i18n="va.go">Tirar áudio no Conversor</a></p>
       </div>
       <div class="detail-pane hidden" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" tabindex="0">
       <form class="cut-form" id="suggest-form" hidden>
@@ -492,8 +499,18 @@
   });
   document.getElementById("manage-close").addEventListener("click", () => manageDialog.close());
 
+  async function loadAudios() {
+    document.getElementById("va-go").href = `/convert?path=${vp}`;
+    const items = await VFExtracted.fetch({ video_path: videoPath });
+    document.getElementById("va-box").innerHTML = items && items.length ? VFExtracted.html(items)
+      : `<p class="cut-note">${t(items ? "va.none" : "error.videos")}</p>`;
+  }
+  VFExtracted.bind(document.getElementById("va-box"), loadAudios);
+  VFI18N.onChange(() => { if (!document.getElementById("pane-audios").classList.contains("hidden")) loadAudios(); });
+
   // ── Tabs ──────────────────────────────────────────────────────────────────
-  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts"].includes(x.dataset.pane));
+  const tabs = [...document.querySelectorAll(".detail-tab")].filter(x => !isAudio || !["scenes", "cuts", "audios"].includes(x.dataset.pane));
+  if (isAudio) document.getElementById("tab-audios").hidden = true;
   function showTab(tab) {
     tabs.forEach(x => {
       const on = x === tab;
@@ -505,6 +522,7 @@
     if (tab.dataset.pane === "details") loadDetails();
     if (tab.dataset.pane === "files") loadFiles();
     if (tab.dataset.pane === "cuts") loadCuts();
+    if (tab.dataset.pane === "audios") loadAudios();
     if (tab.dataset.pane === "comments") VFComments.load();
   }
   tabs.forEach(x => x.addEventListener("click", () => showTab(x)));
@@ -734,7 +752,7 @@
     let html = group("video.metaGeneral", rows([["video.metaFormat", c.format_name || c.format], ["video.metaSize", fmtBytes(c.size)],
       ["video.metaDuration", fmtDuration(c.duration)], ["video.metaBitrate", kbps(c.bit_rate)], ["vp.tech.created", c.created], ["vp.tech.timecode", c.timecode]]));
     if (v) html += group("video.metaVideo", rows([["video.metaCodec", [v.codec, v.profile].filter(Boolean).join(" · ")],
-      ["video.metaResolution", v.width && `${v.width}×${v.height}`], ["video.metaFps", v.fps && `${v.fps} fps`], ["video.metaBitrate", kbps(v.bit_rate)],
+      ["video.metaResolution", v.width && `${v.width}×${v.height}`], ["fr.label", VFI18N.fpsText(v)], ["video.metaBitrate", kbps(v.bit_rate)],
       ["video.metaPixFmt", v.pix_fmt], ["vp.tech.color", [v.color_space, v.color_transfer, v.color_primaries].filter(Boolean).join(" / ")],
       ["vp.tech.rotation", v.rotation ? v.rotation + "°" : ""]]));
     const lang = (x) => x.language && x.language !== "und" ? x.language : t("vp.tech.noLang");

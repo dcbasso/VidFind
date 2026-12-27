@@ -807,6 +807,8 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         codec = next((s.get("codec_name") for s in probe.get("streams", []) if s.get("codec_type") == "audio"), None)
         externals[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
     video = get_video_by_id(job["video_id"])
+    src["fps_mode"] = (tech.get(job["video_id"]).get("video") or {}).get("fps_mode") \
+        or tech.frame_timing(source).get("mode")            # ficha ainda sem a medida: mede agora
     src.update(transcripts=convert.transcripts(VIDEOS_PATH, SRT_PATH, video), primary_lang=video.get("primary_lang"))
     spec, tracks = convert.validate(row["spec"], None if row["spec"]["acodec"] == "none" else row["tracks"], src, externals)
 
@@ -839,7 +841,8 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         tmp_path.unlink(missing_ok=True)
         work.cleanup()
     size = out_path.stat().st_size
-    set_conversion_output(row["id"], str(out_path), size, "" if spec["vcodec"] == "orig" else device)
+    set_conversion_output(row["id"], str(out_path), size, "" if spec["vcodec"] == "orig" else device,
+                          info=convert.output_info(str(out_path)))
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
 
 

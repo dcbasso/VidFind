@@ -48,7 +48,8 @@
     else {
       out.push(codec(spec.vcodec));
       out.push(spec.res === "orig" ? t("cv.origSize") : spec.res === "custom" ? spec.w + "×" + spec.h : RES[spec.res]);
-      if (spec.fps !== "orig") out.push(spec.fps + " fps");
+      if (spec.fps === "cfr") out.push(t("cv.fpsCfr"));
+      else if (spec.fps !== "orig") out.push(spec.fps + " fps");
       if (spec.vcodec !== "prores") out.push(/^\d+$/.test(spec.rate) ? spec.rate + " Mbps" : t("cv.q." + spec.rate));
     }
     if (spec.acodec === "none") out.push(t("cv.noAudio"));
@@ -250,7 +251,7 @@
     const tracks = () => src.tracks.map((a) => `${codec(a.codec)}${a.language ? " (" + a.language + ")" : ""}`).join(", ");
     if (src.kind === "image") return [["cv.format", src.ext.toUpperCase()], ["cv.dimensions", `${src.width}×${src.height}`],
       ["cv.location", t(src.gps ? "cv.hasGps" : "cv.noGps")], ["cv.size", size(src.size)]];
-    const video = src.kind === "video" ? [["cv.video", `${codec(src.vcodec)} · ${src.width}×${src.height}${src.fps ? " · " + src.fps + " fps" : ""}`]] : [];
+    const video = src.kind === "video" ? [["cv.video", `${codec(src.vcodec)} · ${src.width}×${src.height}`], ["fr.label", VFI18N.fpsText(src) || "?"]] : [];
     const subs = src.kind === "video" ? [["cv.subs", subSources().map((x) => x[1]).join(", ") || t("cv.noSubsShort")]] : [];
     return [["cv.container", src.ext.toUpperCase()], ...video, ["cv.audio", src.tracks.length ? tracks() : t("cv.noAudio")],
       ...subs, ["cv.duration", clock(src.duration)], ["cv.size", size(src.size)]];
@@ -282,7 +283,8 @@
         <button type="button" class="btn" data-act="player" data-k="player" aria-expanded="${shown}">${t(toggle)}</button></div>
       ${shown ? `${media}<p class="cv-note hidden" id="cv-noplay">${t("cv.noPlay")}</p>` : ""}
       <p><b>${esc(S.info.video.name)}</b></p>
-      <dl class="cv-tech">${factsOf(src).map(([k, v]) => `<dt>${t(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl></section>`;
+      <dl class="cv-tech">${factsOf(src).map(([k, v]) => `<dt>${t(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+      ${src.fps_mode === "vfr" ? `<p class="cv-warn">${t("fr.warn")} (${t("fr.odd", { n: src.fps_irregular })})</p>` : ""}</section>`;
   }
 
   function outputsHtml() {
@@ -384,7 +386,7 @@
         c === "orig" ? (S.batch ? t("cv.copyVideo") : t("cv.keepCodec", { codec: codec(src.vcodec) })) : codec(c))))
       + sel("res", t("cv.res"), [["orig", S.batch ? t("cv.origSize") : t("cv.keepRes", { h: src.height })], ...["4320", "2160", "1440", "1080", "720", "480"].map((r) => [r, RES[r]]), ["custom", t("cv.otherRes")]], copy)
       + (!copy && x.res === "custom" ? num("w", t("cv.width")) + num("h", t("cv.height")) : "")
-      + sel("fps", t("cv.fps"), [["orig", t("cv.asOriginal")], ...["24", "25", "30", "50", "60"].map((v) => [v, v])], copy)
+      + sel("fps", t("cv.fps"), [["orig", t("cv.fpsKeep")], ["cfr", t("cv.fpsCfr")], ...["24", "25", "30", "50", "60"].map((v) => [v, v])], copy)
       + sel("rate", t("cv.rate"), [["high", t("cv.q.high")], ["balanced", t("cv.q.balanced")], ["economy", t("cv.q.economy")], ...["4", "8", "16", "50"].map((v) => [v, v + " Mbps"])], copy || x.vcodec === "prores");
     const audio = sel("acodec", t("cv.acodec"), ["orig", "aac", "mp3", "opus", "flac", "pcm", "none"].map((c) => fits(ok.audio.concat(c === "orig" ? ["orig"] : []), c, c === "orig" ? t("cv.asOriginal") : c === "none" ? t("cv.noAudio") : codec(c))))
       + sel("abr", t("cv.abr"), ["96", "128", "192", "256", "320"].map((v) => [v, v + " kbps"]), keep || mute || x.acodec === "flac" || x.acodec === "pcm")
@@ -405,7 +407,7 @@
       <button type="button" class="btn" data-act="tadd" data-k="tadd" ${list.length >= S.info.max_tracks ? "disabled" : ""}>+ ${t("cv.addTrack")}</button>
       <p class="cv-note">${t("cv.tracksHelp")}</p></fieldset>`;
     return customBox(group(t("cv.output"), sel("cont", t("cv.container"), ["mp4", "mkv", "mov", "webm"].map((c) => [c, c.toUpperCase()])))
-      + group(t("cv.video"), video) + group(t("cv.audio"), audio) + tracks + subsHtml());
+      + group(t("cv.video"), video) + `<p class="cv-note">${t("cv.fpsHelp")}</p>` + group(t("cv.audio"), audio) + tracks + subsHtml());
   }
 
   function subsHtml() {
@@ -477,6 +479,10 @@
   }
   function editTracks(fn) { const list = tracksNow().map((x) => ({ ...x })); fn(list); S.form.tracks = list; changed(); }
 
+  // o que saiu de fato; com pixel não quadrado (DVD) a largura exibida difere da gravada
+  const outputText = (i) => [`${i.width}×${i.height}` + (i.display_width && i.display_width !== i.width ? ` (${i.display_width}×${i.height})` : ""),
+    VFI18N.fpsText(i)].filter(Boolean).join(" · ");
+
   // ── resultados ─────────────────────────────────────────────
   function renderResults() {
     if (!$("cv-rows")) $("cv-body").innerHTML = `<p class="muted" id="cv-status" role="status"></p><progress class="cv-progress hidden" id="cv-total" max="100"></progress><div id="cv-viewer"></div><ul class="cv-list" id="cv-rows"></ul><p class="cv-chips" id="cv-actions" style="margin-top:12px"></p>`;
@@ -495,6 +501,7 @@
       return `<li class="cv-item">
         <input type="checkbox" data-sel="${r.id}" data-k="sel${r.id}" aria-label="${esc(t("cv.select", { name }))}" ${S.selected.has(r.id) ? "checked" : ""} ${ready ? "" : "disabled"}>
         <div class="cv-name"><b>${esc(name)}</b><span>${esc(describe(r.spec, r.tracks))} · ${ready ? size(r.size_bytes) : "~" + size(r.estimate_bytes)}</span>
+          ${ready && r.info && r.info.width ? `<span>${esc(outputText(r.info))}</span>` : ""}
           ${r.error ? `<span class="cv-err">${esc(r.error.slice(-200))}</span>` : ""}
           ${r.state === "running" ? `<progress class="cv-progress" max="100" value="${r.progress}" aria-label="${esc(name)}"></progress>` : ""}</div>
         <span class="cv-state ${r.state}">${t("cv.st." + r.state)}${r.state === "running" ? " " + Math.round(r.progress) + "%" : ""}${ready && !r.playable ? " · " + t("cv.onlyDownload") : ""}</span>

@@ -17,6 +17,7 @@ from shared.db import (
     get_conversion,
     get_video_by_id,
     get_video_by_path,
+    list_audio_conversions,
     list_catalog_videos,
     list_conversions,
     list_convert_profiles,
@@ -74,6 +75,9 @@ def _source(video: dict) -> dict:
     if kind == "audio":
         return convert.audio_source_info(path)
     src = convert.source_info(path)
+    sheet = tech.get(video["id"]).get("video") or {}
+    src.update(fps_mode=sheet.get("fps_mode"), fps_min=sheet.get("fps_min"), fps_max=sheet.get("fps_max"),
+               fps_irregular=sheet.get("fps_irregular"))
     src.update(transcripts=convert.transcripts(VIDEOS_PATH, SRT_PATH, video), primary_lang=video.get("primary_lang"))
     return src
 
@@ -109,7 +113,7 @@ def _public(row: dict) -> dict:
         state = "running" if step == "running" else "queued"
     me = load_current_user()
     keys = ("id", "name", "preset", "spec", "tracks", "job_id", "batch", "video_name", "play_path", "size_bytes",
-            "estimate_bytes", "device", "created_at", "started_at", "finished_at")
+            "estimate_bytes", "device", "info", "created_at", "started_at", "finished_at")
     return {**{k: row.get(k) for k in keys}, "state": state, "progress": row.get("progress_pct") or 0,
             "playable": bool(row["playable"]), "error": row.get("error_message") if state == "failed" else None,
             "mine": row["user_id"] == me["id"], "can_delete": row["user_id"] == me["id"] or me["role"] == "admin"}
@@ -306,6 +310,40 @@ def listing():
     else:
         rows = list_conversions(user_id=load_current_user()["id"], limit=200)
     return jsonify({"conversions": [_public(r) for r in rows]})
+
+
+@bp.get("/api/convert/extracted")
+@scope_required("read")
+def extracted():
+    """Áudios tirados de vídeos, um item por conteúdo (vídeo, faixa e trecho) com os formatos dentro.
+    Com `video_path`, só os daquele vídeo; `q` filtra pelo nome do vídeo; `sort` = name|-name|-created|created."""
+    path, only = request.args.get("video_path", "").strip(), None
+    if path:
+        video = _item(path)
+        if not video:
+            return jsonify({"items": []})
+        only = video["id"]
+    q = request.args.get("q", "").strip().casefold()
+    groups, sheets = {}, {}
+    for row in list_audio_conversions(only):
+        spec, state = row["spec"], _public(row)
+        if state["state"] != "ready" or _kind(row) != "video" or q not in row["video_name"].casefold():
+            continue
+        key = (row["video_id"], spec.get("track") or 1, spec.get("start"), spec.get("end"))
+        if key not in groups:
+            tracks = sheets.setdefault(row["video_id"], tech.get(row["video_id"]).get("audio") or [])
+            n = key[1]
+            groups[key] = {"video_path": row["play_path"], "video_name": row["video_name"], "track": n,
+                           "tracks": len(tracks), "language": tracks[n - 1]["language"] if n <= len(tracks) else None,
+                           "start": key[2], "end": key[3], "created_at": row["created_at"], "files": []}
+        groups[key]["files"].append({k: state[k] for k in ("id", "spec", "size_bytes", "playable", "can_delete", "created_at")})
+    items = list(groups.values())                      # já vem do mais novo para o mais antigo
+    sort = request.args.get("sort", "name")
+    if sort.lstrip("-") == "name":
+        items.sort(key=lambda g: (g["video_name"].casefold(), g["track"], g["start"] or 0), reverse=sort == "-name")
+    elif sort == "created":
+        items.reverse()
+    return jsonify({"items": items})
 
 
 @bp.get("/api/convert/<int:cid>/file")

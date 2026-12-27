@@ -322,3 +322,12 @@ footer a, .footer a { text-decoration: underline !important; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* áudios tirados de vídeos (extracted.js) */
+.va-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.va-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--color-divider); border-radius: 8px; overflow-wrap: anywhere; font-size: 13px; }
+.va-item audio { width: 100%; }
+.va-item ul { list-style: none; }
+.va-item ul li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.va-item ul li span { flex: 1 1 110px; }
+.va-note { font-size: 12px; color: var(--color-neutral-400); }
