@@ -665,3 +665,21 @@ apagar a pessoa apaga os vetores e recortes, nada sai do servidor, e documentar 
 
 - [ ] Deixar explícito na tela uma opção "Manter só o original". Hoje já acontece quando nenhum perfil de
       conversão é marcado, mas não é óbvio; avisar quando o formato não toca no navegador
+
+### 11.10 Gestão de áudio (ficou de fora)
+
+**Anotado em 27/12/2026:** o redesenho não incluiu gestão de áudio. Áudio só aparece como parte do vídeo (faixas na
+ficha técnica, transcrição da fala e filtros do Acervo). A seção 5 já planejava upload, extração e melhoria; nada foi feito.
+
+O que se espera de um MAM, além da seção 5:
+
+- [ ] Áudio como item do acervo (WAV/BWF, FLAC, MP3, AAC), com coleção, tags, campos, comentários e revisão
+- [ ] Ficha técnica: codec, taxa de amostragem, profundidade de bits, canais e layout, bitrate, duração
+- [ ] Metadados embutidos: ID3, BWF e iXML (ler e preservar)
+- [ ] Papel e idioma de cada faixa: diálogo, música e efeitos, narração, audiodescrição
+- [ ] Player com forma de onda, comentários no instante e prévia leve
+- [ ] **Loudness**: LUFS integrado, true peak e faixa de loudness (EBU R128 / ATSC A/85), com normalização
+- [ ] Controle de qualidade automático: silêncio longo, clipping, canal mudo, fase invertida
+- [ ] Transcrição com identificação de quem fala
+- [ ] Extrair, substituir, adicionar e exportar faixas (liga com a seção 9.3)
+- [ ] Direitos e licenças de música e voz: autor, ISRC, licença, validade e onde foi usada
