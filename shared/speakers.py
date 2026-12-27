@@ -24,9 +24,10 @@ EMBEDDING = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-re
 MAX_SECONDS = 3 * 3600
 MAX_SPEAKERS = 20
 MAX_NAME = 60
-SAME_VOICE = 0.65          # semelhança média (cosseno) a partir da qual dois grupos são a mesma pessoa
+SAME_VOICE = 0.62          # semelhança média (cosseno) a partir da qual dois grupos são a mesma pessoa
 SOLID_LINE = 1.5           # linhas mais curtas não formam pessoa: vão para a voz mais parecida
 MIN_LINE = 0.4
+MIN_SHARE = 0.05           # voz com menos que isso da fala é resto: junta-se à principal mais parecida
 MAX_CLUSTERED = 3000
 
 
@@ -80,12 +81,21 @@ def assign(vectors, durations: list[float], count: int = 0) -> list[int]:
     solid = [i for i, d in enumerate(durations) if d >= SOLID_LINE] or list(range(len(durations)))
     if len(solid) > MAX_CLUSTERED:
         solid = solid[:: len(solid) // MAX_CLUSTERED + 1]
-    found = cluster(vectors[solid], count)
-    ids = sorted(set(found))
-    centers = np.stack([vectors[[i for i, g in zip(solid, found) if g == k]].mean(axis=0) for k in ids])
+    found = cluster(vectors[solid])
+    total = {k: sum(durations[i] for i, g in zip(solid, found) if g == k) for k in set(found)}
+    ranked = sorted(total, key=total.get, reverse=True)
+    if count and len(ranked) < count:          # pediram mais pessoas do que o limiar achou: divide até chegar
+        found = cluster(vectors[solid], count)
+        ranked = sorted(set(found))
+    elif count:
+        ranked = ranked[:count]
+    else:
+        ranked = [k for k in ranked if total[k] >= MIN_SHARE * sum(total.values())] or ranked[:1]
+    centers = np.stack([vectors[[i for i, g in zip(solid, found) if g == k]].mean(axis=0) for k in ranked])
     labels = [int(x) for x in np.argmax(vectors @ centers.T, axis=1)]
     for i, group in zip(solid, found):
-        labels[i] = ids.index(group)
+        if group in ranked:
+            labels[i] = ranked.index(group)
     return labels
 
 

@@ -49,3 +49,6 @@ def test_lines_are_grouped_by_voice():
     vectors = np.stack([a, b, a, b, (a * 0.9 + b * 0.436)])
     assert speakers.assign(vectors, [3, 3, 3, 3, 0.8]) in ([0, 1, 0, 1, 0], [1, 0, 1, 0, 1])   # a curta segue a voz
     assert len(set(speakers.assign(vectors[:4], [3, 3, 3, 3], count=1))) == 1
+    noise = np.stack([a] * 20 + [b * 0.9 - a * 0.436])          # um resto de 2 s não vira pessoa
+    assert set(speakers.assign(noise, [3] * 20 + [2])) == {0}
+    assert len(set(speakers.assign(noise, [3] * 20 + [2], count=2))) == 2
