@@ -1,205 +1,205 @@
-# Redesenho do VidFind: plano das etapas
+# VidFind redesign: stage plan
 
-Status: **aprovado em 25/12/2026**. Branch da interface nova: `redesign-dec-2026`.
-Protótipo de referência (privado, dados fictícios): https://claude.ai/artifact/Wourop49bVbSvE4fFvwj4B
+Status: **approved on 2026-12-25**. Branch of the new interface: `redesign-dec-2026`.
+Reference prototype (private, fictitious data): https://claude.ai/artifact/Wourop49bVbSvE4fFvwj4B
 
-**Aceito em 27/12/2026**: a interface nova vai para a `main` e a segunda interface (porta 8090) deixa de existir.
-As seções abaixo ficam como registro.
+**Accepted on 2026-12-27**: the new interface goes to `main` and the second interface (port 8090) ceases to exist.
+The sections below remain as a record.
 
-## Regras para todas as etapas
+## Rules for every stage
 
-- Vanilla JS/CSS, sem framework nem build. Nenhuma cor ou texto fixo; texto novo em pt, en e es.
-- Uma branch (`redesign-dec-2026-01`, `-02`, …) e um PR por etapa, sempre para `redesign-dec-2026`, testada na VM (`llms-env`) antes do merge. A `main` só muda no aceite.
-- Banco: só mudanças que acrescentam (tabelas e colunas novas). Cópia do `vidfind.db` antes do deploy.
-- Cada etapa sai com explicação na tela, `docs/INSTALL.md`, `scripts/install.sh`, `FRONTEND.md` e OpenAPI atualizados quando afetados.
-- Tela conferida em 1440 px e 390 px, nos quatro temas, e pelos critérios de "Acessibilidade".
+- Vanilla JS/CSS, no framework or build. No hardcoded color or text; new text in pt, en and es.
+- One branch (`redesign-dec-2026-01`, `-02`, …) and one PR per stage, always into `redesign-dec-2026`, tested on the VM (`llms-env`) before merging. `main` only changes at acceptance.
+- Database: additive changes only (new tables and columns). Copy of `vidfind.db` before the deploy.
+- Every stage ships with on-screen explanation and with `docs/INSTALL.md`, `scripts/install.sh`, `FRONTEND.md` and OpenAPI updated when affected.
+- Screen checked at 1440 px and 390 px, in the four themes, and against the "Accessibility" criteria.
 
-## Duas interfaces até o aceite
+## Two interfaces until acceptance
 
-| | Endereço | Código |
+| | Address | Code |
 |---|---|---|
-| Atual | http://192.168.3.147:8080 | `main` |
-| Nova | http://192.168.3.147:8090 | branch `redesign-dec-2026` |
+| Current | http://192.168.3.147:8080 | `main` |
+| New | http://192.168.3.147:8090 | branch `redesign-dec-2026` |
 
-- A nova é um segundo container web (`web-next`, em `docker-compose.next.yml`), construído de uma segunda pasta do repositório na VM. Só o web é duplicado.
-- Banco, vídeos, legendas, busca, fila e GPU são os mesmos. O que for enviado, editado ou **apagado na 8090 vale também na 8080**.
-- Mesmo `SECRET_KEY`: um login serve para as duas. Tema e idioma ficam separados por porta.
-- Tudo vai para a `redesign-dec-2026`, inclusive indexer e dados. Há um só indexer na VM, construído dessa branch; o que ele mudar precisa funcionar com a interface atual.
-- A tarefa que preenche a ficha técnica também pega o que for enviado pela 8080 e limpa sobras de vídeos apagados.
-- Se a `main` receber correções, elas são trazidas para a `redesign-dec-2026`.
+- The new one is a second web container (`web-next`, in `docker-compose.next.yml`), built from a second folder of the repository on the VM. Only web is duplicated.
+- Database, videos, subtitles, search, queue and GPU are the same. Whatever is uploaded, edited or **deleted on 8090 also applies to 8080**.
+- Same `SECRET_KEY`: one login works for both. Theme and language are kept separately per port.
+- Everything goes to `redesign-dec-2026`, including indexer and data. There is a single indexer on the VM, built from this branch; what it changes must work with the current interface.
+- The task that fills in the technical data also picks up what is uploaded through 8080 and cleans leftovers of deleted videos.
+- If `main` gets fixes, they are brought into `redesign-dec-2026`.
 
-### Aceite e troca
+### Acceptance and switch
 
-1. Lista de conferência com tudo o que a interface atual faz, marcado na nova.
-2. Você usa a 8090 e diz que está aceita.
-3. Tag da `main`, merge de `redesign-dec-2026` na `main`, a 8080 passa a ser a nova e o `web-next` é removido.
-4. Se algo falhar, a 8080 volta pela tag; o banco só ganhou tabelas e colunas, então a versão antiga continua lendo.
+1. Checklist with everything the current interface does, ticked in the new one.
+2. You use 8090 and say it is accepted.
+3. Tag `main`, merge `redesign-dec-2026` into `main`, 8080 becomes the new one and `web-next` is removed.
+4. If something fails, 8080 goes back through the tag; the database only gained tables and columns, so the old version keeps reading it.
 
-**Pendente de teste por você (anotado em 26/12/2026):** as etapas 5 (assistente), 6 (comentários e revisão) e 7 (Início e busca única) ainda não passaram por um teste completo seu. Fazer antes do aceite.
+**Pending your testing (noted on 2026-12-26):** stages 5 (assistant), 6 (comments and review) and 7 (Home and single search) have not yet gone through a full test by you. Do it before acceptance.
 
-## Idiomas
+## Languages
 
-Nada do que existe hoje sai.
+Nothing that exists today is removed.
 
-| O quê | Onde fica na interface nova | Etapa |
+| What | Where it lives in the new interface | Stage |
 |---|---|---|
-| Idioma da interface (pt, en, es), lembrado no navegador | seletor na barra superior e no login, em todas as páginas | 2 |
-| Idioma de cada faixa de áudio e legenda embutida | ficha técnica (quando o arquivo informa) e filtro | 1 e 3 |
-| Filtro por idioma do conteúdo | Acervo e busca | 3 e 7 |
-| Trocar o idioma da legenda e das cenas do vídeo | página do vídeo | 4 |
-| Idioma principal e traduções adicionais | Adicionar (upload, link e pasta de rede) | 8 |
+| Interface language (pt, en, es), remembered in the browser | selector in the top bar and on login, on every page | 2 |
+| Language of each audio track and embedded subtitle | technical data (when the file reports it) and filter | 1 and 3 |
+| Filter by content language | Library and search | 3 and 7 |
+| Change the language of the video's subtitles and scenes | video page | 4 |
+| Primary language and additional translations | Add (upload, link and network folder) | 8 |
 
-O assistente responde no idioma em que a pergunta for feita.
+The assistant answers in the language the question is asked in.
 
-## Acessibilidade
+## Accessibility
 
-Meta: WCAG 2.1 AA, conferida em cada etapa (não no final).
+Target: WCAG 2.1 AA, checked at every stage (not at the end).
 
-### Como está (medido em 25/12/2026: axe-core, teclado parcial e código)
+### Current state (measured on 2026-12-25: axe-core, partial keyboard and code)
 
-| Problema | Onde | Critério | Gravidade | Etapa |
+| Problem | Where | Criterion | Severity | Stage |
 |---|---|---|---|---|
-| Vídeo sem legenda no player, embora o SRT exista | atual e protótipo | 1.2.2 | crítica | 4 |
-| Linha da fala (salta no vídeo) só funciona com clique | atual, vídeo | 2.1.1 | crítica | 4 |
-| Área de soltar arquivo só funciona com clique (conferir se há outro botão) | atual, envio | 2.1.1 | alta | 8 |
-| Trilhas da linha do tempo só funcionam com clique | protótipo | 2.1.1 | alta | 4 |
-| Campos sem rótulo: filtro de idioma, filtro da fila, e-mail do perfil | atual | 4.1.2 | alta | 2 |
-| Campo de arquivo sem rótulo | protótipo, Adicionar | 4.1.2 | alta | 8 |
-| Texto com contraste baixo: slogan (3,8:1); status no tema Claro (3,5:1); mínimo 4,5:1 | atual / protótipo | 1.4.3 | média | 2 |
-| Link do rodapé diferenciado só pela cor | atual | 1.4.1 | média | 2 |
-| Foco dos campos é só uma troca de cor da borda | atual | 2.4.7 | média | 2 |
-| Páginas sem título `h1`; várias sem região `main` | atual | 1.3.1 | média | 2 |
-| Nome falado do link do perfil não bate com o texto visível | protótipo | 2.5.3 | média | 2 |
-| Animações não respeitam "reduzir movimento" | atual | boa prática | baixa | 2 |
-| Muitos controles com menos de 24 px (91 de 111 no Admin) | atual | boa prática (WCAG 2.2) | baixa | 2 e 8 |
-| Admin rola para o lado em tela de 320 px | atual | 1.4.10 | baixa | 8 |
+| Video with no captions in the player, although the SRT exists | current and prototype | 1.2.2 | critical | 4 |
+| Speech line (seeks the video) only works with a click | current, video | 2.1.1 | critical | 4 |
+| File drop area only works with a click (check if there is another button) | current, upload | 2.1.1 | high | 8 |
+| Timeline tracks only work with a click | prototype | 2.1.1 | high | 4 |
+| Unlabeled fields: language filter, queue filter, profile email | current | 4.1.2 | high | 2 |
+| Unlabeled file field | prototype, Add | 4.1.2 | high | 8 |
+| Low-contrast text: slogan (3.8:1); status in the Light theme (3.5:1); minimum 4.5:1 | current / prototype | 1.4.3 | medium | 2 |
+| Footer link distinguished only by color | current | 1.4.1 | medium | 2 |
+| Field focus is only a border color change | current | 2.4.7 | medium | 2 |
+| Pages with no `h1` title; several with no `main` region | current | 1.3.1 | medium | 2 |
+| Spoken name of the profile link does not match the visible text | prototype | 2.5.3 | medium | 2 |
+| Animations do not respect "reduce motion" | current | good practice | low | 2 |
+| Many controls under 24 px (91 of 111 in Admin) | current | good practice (WCAG 2.2) | low | 2 and 8 |
+| Admin scrolls sideways on a 320 px screen | current | 1.4.10 | low | 8 |
 
-### Regras para toda tela nova
+### Rules for every new screen
 
-- Tudo funciona só com teclado, com foco visível (contorno) e ordem lógica.
-- Elemento que se clica é `button` ou `a`, não `div`.
-- Painéis (IA, Tarefas) e diálogos: foco entra ao abrir, Esc fecha, foco volta ao botão.
-- Atalhos de uma letra não disparam dentro de campos e podem ser desligados (2.1.4).
-- Status e cores sempre acompanhados de texto ou ícone.
-- Resposta do assistente e progresso são anunciados pelo leitor de tela.
-- Player: legenda ligável, no idioma escolhido.
+- Everything works with the keyboard alone, with visible focus (outline) and a logical order.
+- A clickable element is a `button` or `a`, not a `div`.
+- Panels (AI, Tasks) and dialogs: focus moves in on open, Esc closes, focus returns to the button.
+- Single-letter shortcuts do not fire inside fields and can be turned off (2.1.4).
+- Status and colors are always accompanied by text or an icon.
+- The assistant's answer and progress are announced by the screen reader.
+- Player: captions can be turned on, in the chosen language.
 
-### Pronto quando (cada etapa)
+### Done when (each stage)
 
-1. axe-core sem falhas nas telas da etapa, nos quatro temas.
-2. Percurso principal feito só com teclado.
-3. Sem rolagem lateral em 320 px.
+1. axe-core with no failures on the stage's screens, in the four themes.
+2. Main path completed with the keyboard only.
+3. No sideways scrolling at 320 px.
 
-Antes do aceite: um percurso com leitor de tela (Orca ou NVDA). **Ainda não foi feito.**
+Before acceptance: one run with a screen reader (Orca or NVDA). **Not done yet.**
 
-## Etapas
+## Stages
 
-### 1. Ficha técnica (sem mudança visual)
+### 1. Technical data (no visual change)
 
-Base para filtros, tabela e assistente.
+Base for filters, table and assistant.
 
-- `shared/media.py`: ler contêiner, vídeo, **todas** as faixas de áudio e legendas embutidas. Hoje `probe_video` devolve só o primeiro vídeo e o primeiro áudio. O formato atual continua sendo devolvido para quem já usa.
-- Gravar no banco: campos filtráveis (resolução, codec, fps, taxa de bits, número de faixas), uma linha por faixa de áudio e o JSON bruto do ffprobe.
-- Preencher no upload, inbox, download e ao promover um corte.
-- Tarefa de fundo para ler o acervo que já existe, visível em Tarefas, retomável. Não altera arquivos.
-- `GET /api/video/tech?video_path=`; apagar vídeo apaga a ficha.
-- **Pronto quando:** um arquivo com 2 faixas de áudio aparece com as 2 na API, e todo o acervo da VM tem ficha ou um erro registrado.
+- `shared/media.py`: read container, video, **all** audio tracks and embedded subtitles. Today `probe_video` returns only the first video and first audio. The current format keeps being returned for those already using it.
+- Save to the database: filterable fields (resolution, codec, fps, bit rate, number of tracks), one row per audio track and the raw ffprobe JSON.
+- Fill it on upload, inbox, download and when promoting a cut.
+- Background task to read the existing archive, visible in Tasks, resumable. Does not change files.
+- `GET /api/video/tech?video_path=`; deleting a video deletes its technical data.
+- **Done when:** a file with 2 audio tracks shows both in the API, and the whole VM archive has technical data or a recorded error.
 
-### 2. Base visual
+### 2. Visual base
 
-- Cria a branch `redesign-dec-2026` e sobe a nova interface na porta 8090.
-- Menu lateral, barra superior e logo em texto, iguais em todas as páginas (hoje há três cabeçalhos).
-- Temas Grafite (padrão), Lago, Ameixa e Claro. Quem usa um tema antigo passa para o mais próximo.
-- Botões, campos, abas e tabelas padronizados em `theme.css`.
-- As páginas atuais passam a usar a base sem mudar por dentro.
+- Creates the `redesign-dec-2026` branch and brings up the new interface on port 8090.
+- Side menu, top bar and text logo, the same on every page (today there are three headers).
+- Graphite (default), Lake, Plum and Light themes. Whoever uses an old theme moves to the closest one.
+- Buttons, fields, tabs and tables standardized in `theme.css`.
+- Current pages start using the base without changing inside.
 
-### 3. Acervo
+### 3. Library
 
-- Grade com prévia ao passar o mouse e tabela técnica.
-- Filtros por coleção, tag, resolução (4K, FHD, HD, vertical), áudio, codec e status.
-- Filtragem no servidor, com paginação.
+- Grid with preview on hover and technical table.
+- Filters by collection, tag, resolution (4K, FHD, HD, vertical), audio, codec and status.
+- Server-side filtering, with pagination.
 
-### 4. Página do vídeo
+### 4. Video page
 
-Feita na branch `redesign-dec-2026-05`.
+Done on branch `redesign-dec-2026-05`.
 
-- Player, linha do tempo (falas, cenas, cortes) e painel lateral.
-- **Detalhes** com a ficha completa e a visão em tela larga.
-- "Gerenciar" reúne baixar, mover, miniatura, tags e apagar.
-- Manter o que já existe: progresso ao vivo, idiomas, resoluções, skills.
+- Player, timeline (speech, scenes, cuts) and side panel.
+- **Details** with the complete technical data and the wide-screen view.
+- "Manage" gathers download, move, thumbnail, tags and delete.
+- Keep what already exists: live progress, languages, resolutions, skills.
 
-### 5. Assistente em qualquer tela
+### 5. Assistant on any screen
 
-Feita antes da etapa 4, a pedido (branch `redesign-dec-2026-04`): balão que pode ser desligado no Perfil, conversa que
-acompanha a navegação, agente sempre ligado com a ficha técnica e espera compacta com palavras do ofício.
+Done before stage 4, on request (branch `redesign-dec-2026-04`): a bubble that can be turned off in Profile, a
+conversation that follows navigation, the agent always on with the technical data and a compact wait with trade words.
 
 
-- Painel lateral (botão **IA** e Ctrl+J) e página cheia, com o mesmo conteúdo.
-- Conversas: criar, renomear, apagar, agrupadas por data. Aproveita `ai_conversations`.
-- Ferramenta **só de leitura** no agente (`shared/agent.py`) para consultar a ficha técnica: contagens e listas vêm do banco, não do texto.
-- Sabe qual vídeo está aberto.
-- **Pronto quando:** "quais vídeos têm 2 áudios?" devolve o mesmo resultado que o filtro do Acervo.
+- Side panel (**AI** button and Ctrl+J) and full page, with the same content.
+- Conversations: create, rename, delete, grouped by date. Reuses `ai_conversations`.
+- **Read-only** tool in the agent (`shared/agent.py`) to query the technical data: counts and lists come from the database, not from text.
+- Knows which video is open.
+- **Done when:** "which videos have 2 audio tracks?" returns the same result as the Library filter.
 
-### 6. Comentários e status de revisão
+### 6. Comments and review status
 
-Feita na branch `redesign-dec-2026-06`: comentários com instante, respostas e resolver; marcadores na linha do tempo;
-"criar corte daqui"; status no vídeo, filtro e selo no Acervo e no assistente.
+Done on branch `redesign-dec-2026-06`: comments at an instant, replies and resolve; markers on the timeline;
+"create cut from here"; status on the video, filter and badge in the Library and in the assistant.
 
-- Comentário com o instante do vídeo, respostas e resolver; marcadores na linha do tempo; "criar corte daqui".
-- Status: em revisão, ajustar, aprovado.
-- Só usuários com login. Link para gente de fora fica para depois.
+- Comment with the video instant, replies and resolve; markers on the timeline; "create cut from here".
+- Status: in review, needs changes, approved.
+- Logged-in users only. A link for outsiders is left for later.
 
-### 7. Início e busca única
+### 7. Home and single search
 
-Feita na branch `redesign-dec-2026-07`: Início, busca na barra do topo em todas as telas, resultados agrupados por vídeo;
-Legendas e Cenas viraram o filtro "Onde buscar".
+Done on branch `redesign-dec-2026-07`: Home, search in the top bar on every screen, results grouped by video;
+Subtitles and Scenes became the "Where to search" filter.
 
-- Início: para revisar, comentários abertos, adicionados há pouco.
-- Uma busca no topo para falas e cenas, com os resultados agrupados por vídeo.
+- Home: to review, open comments, recently added.
+- One search at the top for speech and scenes, with results grouped by video.
 
-### 8. Demais telas
+### 8. Other screens
 
-Feita na branch `redesign-dec-2026-08`, junto com a 9: Adicionar (arquivo, link e pasta de rede), menu com Assistente
-e Criar (Receitas dentro), Admin em Fila, Acervo, IA e Sistema, perfil em duas colunas.
+Done on branch `redesign-dec-2026-08`, together with 9: Add (file, link and network folder), menu with Assistant
+and Create (Recipes inside), Admin in Queue, Archive, AI and System, profile in two columns.
 
-- **Adicionar**: upload, link e pasta de rede juntos.
-- Criar (vídeos, imagens, elementos, receitas), Admin em quatro grupos, perfil e login.
-- Perguntar passa a ser o Assistente; os endereços antigos redirecionam.
+- **Add**: upload, link and network folder together.
+- Create (videos, images, elements, recipes), Admin in four groups, profile and login.
+- Ask becomes the Assistant; old addresses redirect.
 
-### 9. Campos personalizados
+### 9. Custom fields
 
-Feita na branch `redesign-dec-2026-08`. Não há lista pronta: o admin cria os campos que quiser em Admin > Campos.
+Done on branch `redesign-dec-2026-08`. There is no ready-made list: the admin creates whatever fields they want in Admin > Fields.
 
-- Campos definidos pelo admin por coleção, pesquisáveis.
-- Sugestão de preenchimento pela IA, sempre revisada por uma pessoa.
+- Fields defined by the admin per collection, searchable.
+- AI fill suggestion, always reviewed by a person.
 
-### 10. Revisão dos temas
+### 10. Theme review
 
-Antes do aceite, com as telas já prontas e em uso.
+Before acceptance, with the screens ready and in use.
 
-Na branch `redesign-dec-2026-10`: os quatro atuais ficam; entram Estúdio, Alto contraste, Sépia, Papel e Automático.
-Nomes na tela (MDM): Core, Data Hub, Linhagem, Staging, Baseline, Validação (alto contraste), Legado e Dicionário.
-Falta a sua aprovação.
+On branch `redesign-dec-2026-10`: the current four stay; Studio, High contrast, Sepia, Paper and Automatic are added.
+On-screen names (MDM): Core, Data Hub, Lineage, Staging, Baseline, Validation (high contrast), Legacy and Dictionary.
+Your approval is pending.
 
-- Rever Grafite, Lago, Ameixa e Claro em todas as telas: cores, contraste, destaque, estados (foco, erro, seleção).
-- Decidir o tema padrão, se algum sai, entra ou muda, e se vale seguir o claro/escuro do sistema.
-- Levar ao mesmo padrão o que ainda tiver estilo próprio nas telas antigas (botões, rótulos em maiúsculas, tabelas).
-- **Pronto quando:** você aprovar os temas na 8090 e o axe-core não apontar falhas em nenhum deles.
+- Review Graphite, Lake, Plum and Light on every screen: colors, contrast, highlight, states (focus, error, selection).
+- Decide the default theme, whether any is removed, added or changed, and whether to follow the system's light/dark.
+- Bring to the same standard whatever still has its own style in the old screens (buttons, uppercase labels, tables).
+- **Done when:** you approve the themes on 8090 and axe-core reports no failures in any of them.
 
-## Decisões em aberto
+## Open decisions
 
-Se nada for dito, vale a coluna "Proposta".
+If nothing is said, the "Proposal" column applies.
 
-| Pergunta | Proposta |
+| Question | Proposal |
 |---|---|
-| Vídeo com várias faixas de áudio: qual transcrever? | manter como hoje (o ffmpeg escolhe uma); escolher a faixa fica para depois |
-| Menu lateral ou no topo? | lateral |
-| Quem muda o status de revisão? | admin e editor |
-| Lista dos campos personalizados | definir antes da etapa 9 |
+| Video with several audio tracks: which one to transcribe? | keep as today (ffmpeg picks one); choosing the track is left for later |
+| Side or top menu? | side |
+| Who changes the review status? | admin and editor |
+| List of custom fields | define before stage 9 |
 
-## Ajustes finos depois das etapas (branch redesign-dec-2026-11)
+## Fine-tuning after the stages (branch redesign-dec-2026-11)
 
-- [x] Menu: Fila separada do Admin; Admin só para administradores
-- [x] Admin escolhe se editores veem a fila (padrão: veem)
-- [x] Área criativa liberada ou bloqueada por usuário
-- [ ] Teste do usuário
+- [x] Menu: Queue separate from Admin; Admin only for administrators
+- [x] Admin chooses whether editors see the queue (default: they do)
+- [x] Creative area allowed or blocked per user
+- [ ] User testing
