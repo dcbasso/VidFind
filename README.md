@@ -136,11 +136,13 @@ http://localhost:8080
 
 ---
 
-## New in the redesign (preview)
+## New in the redesigned interface
 
-These are on the `redesign-dec-2026` branch, not on `main` yet. The new interface runs next to the current one, on
-port 8090, over the same data ([how to start it](docs/INSTALL.md#testing-the-new-interface-side-by-side-temporary)).
 Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
+
+Upgrading from an earlier version: `docker compose build web indexer && docker compose up -d web indexer`.
+The database only gains tables and columns. After the upgrade the worker creates a web copy of every video the
+browser cannot open, which uses CPU and disk space.
 
 | Feature | What it does |
 |---|---|

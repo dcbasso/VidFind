@@ -3,6 +3,9 @@
 Status: **aprovado em 25/12/2026**. Branch da interface nova: `redesign-dec-2026`.
 Protótipo de referência (privado, dados fictícios): https://claude.ai/artifact/Wourop49bVbSvE4fFvwj4B
 
+**Aceito em 27/12/2026**: a interface nova vai para a `main` e a segunda interface (porta 8090) deixa de existir.
+As seções abaixo ficam como registro.
+
 ## Regras para todas as etapas
 
 - Vanilla JS/CSS, sem framework nem build. Nenhuma cor ou texto fixo; texto novo em pt, en e es.

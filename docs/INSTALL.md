@@ -233,33 +233,11 @@ voice model (about 30 MB, 3D-Speaker CAM++, Apache 2.0) on first use into the da
 internet that first time. Update the `indexer` image to get it (`docker compose build indexer && docker compose up -d
 --no-deps indexer`).
 
-## Images (new interface)
+## Images
 
 Nothing to configure: rebuild the `web` container. Upload JPG, PNG, WebP or GIF on the **Add** screen (or through the network folder). Images skip the processing queue and show up right away under **Images**, with thumbnail, dimensions, the data the camera recorded (date, camera, exposure, GPS), collection, tags, custom fields and rights. SVG, HEIC, TIFF and RAW are not accepted. A file whose content does not match its extension is refused.
 
 Not included yet: finding faces or objects in images, searching by what the picture shows, and comments on images.
-
-## Testing the new interface side by side (temporary)
-
-While the redesign is on `redesign-dec-2026`, a second `web` container can serve it on port 8090 while 8080 keeps
-the current screens. Database, videos, search, queue and GPU are **shared**: anything uploaded, edited or deleted on
-8090 also changes on 8080. From the installation folder:
-
-```bash
-git fetch && git worktree add --detach ../vidfind-next origin/redesign-dec-2026
-# .env: append ":../vidfind-next/docker-compose.next.yml" to COMPOSE_FILE
-#       (create COMPOSE_FILE=docker-compose.yml:... if absent) and add NEXT_SOURCE=../vidfind-next
-docker compose build web-next && docker compose up -d --no-deps web-next
-```
-
-To update it: `git -C ../vidfind-next fetch && git -C ../vidfind-next checkout --detach origin/redesign-dec-2026`, then
-run the last command again. Do not rebuild `web` from a folder that already has the new screens.
-The worker is **not** duplicated. Features that need it (audio quality, and later audio steps) require building the
-`indexer` from the new code too: `docker-compose.next.yml` points its build at the same folder, so run
-`docker compose build indexer && docker compose up -d --no-deps indexer`. To go back, remove the `indexer` block from
-that file (or the two `.env` lines) and build the indexer again.
-
-To remove it: `docker compose rm -sf web-next`, then undo the two `.env` lines.
 
 ## Área criativa (vídeos e ebooks)
 
