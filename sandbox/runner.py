@@ -1,14 +1,14 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Runner do sandbox: executa scripts de skills importadas, um por vez, o mais preso possível.
+"""Sandbox runner: runs scripts of imported skills, one at a time, as confined as possible.
 
-Camadas (o container também é endurecido no docker-compose: sem rede, fs somente leitura,
-capabilities só para o supervisor, limites de memória/CPU/pids):
-  - o acervo e o banco NÃO estão montados aqui; o script só vê os arquivos do pedido;
-  - o script roda como uid 65534 (nobody), sem grupos, em pasta própria numa tmpfs;
-  - rlimits: CPU, memória, processos, tamanho de arquivo, descritores; timeout de parede;
-  - ambiente mínimo (nenhuma variável herdada); stdout/stderr truncados;
-  - ao fim, mata tudo que sobrou do uid do script (inclusive quem fez setsid).
+Layers (the container is also hardened in docker-compose: no network, read-only fs,
+capabilities only for the supervisor, memory/CPU/pid limits):
+  - the archive and the database are NOT mounted here; the script only sees the files of the request;
+  - the script runs as uid 65534 (nobody), without groups, in its own folder on a tmpfs;
+  - rlimits: CPU, memory, processes, file size, descriptors; wall-clock timeout;
+  - minimal environment (no inherited variable); truncated stdout/stderr;
+  - at the end, kills everything left of the script's uid (including whoever did setsid).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-import sandbox as proto          # copiado de shared/sandbox.py
+import sandbox as proto          # copied from shared/sandbox.py
 
 SPOOL = Path(os.environ.get("SANDBOX_SPOOL", "/spool"))
 WORK = Path(os.environ.get("SANDBOX_WORK", "/work"))
@@ -45,7 +45,7 @@ def _limits(timeout: int):
 
 
 def reap_uid(uid: int = UID) -> int:
-    """Mata todo processo do uid do script (sobreviventes de setsid/daemonização)."""
+    """Kills every process of the script's uid (survivors of setsid/daemonization)."""
     n = 0
     for p in Path("/proc").iterdir():
         if not p.name.isdigit():
@@ -67,7 +67,7 @@ def _write_tree(base: Path, files: dict) -> None:
         dest.chmod(0o444)
         for d in dest.relative_to(base).parents:
             if str(d) != ".":
-                (base / d).chmod(0o755)          # subpastas: do root, o script só lê
+                (base / d).chmod(0o755)          # subfolders: owned by root, the script only reads
 
 
 def _collect(work: Path, known: set) -> dict:
@@ -84,7 +84,7 @@ def _collect(work: Path, known: set) -> dict:
 
 
 def execute(req: dict, work_root: Path = WORK, uid: int = UID, gid: int = GID, drop: bool = True) -> dict:
-    """Roda UM pedido já validado. `drop=False` só existe para teste sem root."""
+    """Runs ONE already validated request. `drop=False` only exists for testing without root."""
     t0 = time.monotonic()
     work = work_root / req["id"]
     io_dir = work_root / ".io"
@@ -118,7 +118,7 @@ def execute(req: dict, work_root: Path = WORK, uid: int = UID, gid: int = GID, d
         res["stdout"] = out_p.read_bytes()[: proto.MAX_OUT].decode("utf-8", "replace")
         res["stderr"] = err_p.read_bytes()[: proto.MAX_OUT].decode("utf-8", "replace")
         res["files"] = _collect(work, set(req["files"]) | set(req["inputs"]))
-    except Exception as e:          # falha do supervisor, nunca do script
+    except Exception as e:          # supervisor failure, never the script's
         res["error"] = type(e).__name__
     finally:
         if drop:
@@ -137,7 +137,7 @@ def _atomic_write(path: Path, data: dict) -> None:
 
 
 def serve_once(req_dir: Path, res_dir: Path, **kw) -> int:
-    """Atende os pedidos pendentes (um por vez). Devolve quantos."""
+    """Serves the pending requests (one at a time). Returns how many."""
     n = 0
     for f in sorted(req_dir.glob("*.json")):
         try:
@@ -170,9 +170,9 @@ def main() -> None:
     req_dir, res_dir = SPOOL / "req", SPOOL / "res"
     for d in (req_dir, res_dir):
         d.mkdir(parents=True, exist_ok=True)
-    SPOOL.chmod(0o700)              # o uid do script não entra aqui
+    SPOOL.chmod(0o700)              # the script's uid does not get in here
     WORK.chmod(0o711)
-    print("skill-runner pronto", flush=True)
+    print("skill-runner ready", flush=True)
     last_sweep = 0.0
     while True:
         (SPOOL / "heartbeat").touch()
@@ -180,8 +180,8 @@ def main() -> None:
             serve_once(req_dir, res_dir)
             if time.time() - last_sweep > 60:
                 sweep(req_dir); sweep(res_dir); last_sweep = time.time()
-        except Exception as e:      # o laço nunca cai por causa de um pedido
-            print("erro no laço:", type(e).__name__, file=sys.stderr, flush=True)
+        except Exception as e:      # the loop never dies because of one request
+            print("error in the loop:", type(e).__name__, file=sys.stderr, flush=True)
         time.sleep(0.4)
 
 

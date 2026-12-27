@@ -1,6 +1,6 @@
-"""Exclusão de vídeo: prévia do que vai junto e a exclusão em si.
+"""Video deletion: preview of what goes along and the deletion itself.
 
-Só com sessão de navegador (não dá para desfazer) e só para o admin ou quem enviou o vídeo.
+Browser session only (it cannot be undone) and only for the admin or whoever uploaded the video.
 """
 
 import os
@@ -29,12 +29,12 @@ def _clear_index(paths: list[str]) -> None:
         r = requests.post(f"{MEILI_URL}/indexes/{index}/documents/delete",
                           headers={"Authorization": f"Bearer {MEILI_KEY}"},
                           json={"filter": f"video_path IN [{quoted}]"}, timeout=10)
-        if r.status_code != 404:            # índice ainda não criado: não há o que apagar
+        if r.status_code != 404:            # index not created yet: there is nothing to delete
             r.raise_for_status()
 
 
 def _target():
-    """(vídeo, None) ou (None, resposta de erro)."""
+    """(video, None) or (None, error response)."""
     me = load_current_user()
     path = request.args.get("video_path", "").strip()
     video = get_video_by_path(path) if path else None

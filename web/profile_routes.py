@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Perfil do usuário: dados da conta, troca de senha e preferências (modo debug, assistente, tema e idioma)."""
+"""User profile: account data, password change and preferences (debug mode, assistant, theme and language)."""
 
 from flask import Blueprint, jsonify, render_template, request
 
@@ -9,7 +9,7 @@ from auth import load_current_user, login_required
 
 bp = Blueprint("profile", __name__)
 
-MIN_PASSWORD = 6          # mesmo mínimo do cadastro
+MIN_PASSWORD = 6          # same minimum as sign-up
 
 
 @bp.get("/profile")
@@ -40,7 +40,7 @@ def prefs_patch():
 @bp.patch("/api/me/profile")
 @login_required
 def profile_patch():
-    """Muda nome e/ou senha. Trocar a senha exige a senha atual e só vale em sessão de navegador."""
+    """Changes name and/or password. Changing the password requires the current password and only works in a browser session."""
     me = load_current_user()
     if me.get("auth_type") != "session":
         return jsonify({"error": "session_required"}), 403

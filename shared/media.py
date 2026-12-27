@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Nomes seguros, ffprobe e escolha de resoluções: usado pelo web (upload, inbox) e pelo downloader."""
+"""Safe names, ffprobe and resolution choice: used by web (upload, inbox) and by the downloader."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 from shared.db import get_setting
 
 
-# Áudio entra no mesmo catálogo dos vídeos; o que o separa é a extensão. Só formatos que o navegador toca.
+# Audio goes into the same catalog as videos; what separates it is the extension. Only formats the browser plays.
 AUDIO_EXTS = {".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus"}
 AUDIO_MIME = {".wav": "audio/wav", ".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
               ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
@@ -23,7 +23,7 @@ def is_audio(path: str | None) -> bool:
     return Path(str(path or "")).suffix.lower() in AUDIO_EXTS
 
 
-# Imagem também é item do catálogo, sem etapas no worker. SVG fica de fora (pode levar script).
+# An image is also a catalog item, with no worker steps. SVG is left out (it may carry script).
 IMAGE_MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
 IMAGE_EXTS = set(IMAGE_MIME)
 
@@ -33,8 +33,8 @@ def is_image(path: str | None) -> bool:
 
 
 def free_name(folder: Path, filename: str) -> Path:
-    """Destino que não sobrescreve nada. A legenda é guardada pelo nome sem extensão, então um áudio
-    nem uma imagem podem ter o mesmo nome de outro item na pasta (vídeos entre si podem: a.mov e a.mp4)."""
+    """Destination that overwrites nothing. Subtitles are stored by the name without extension, so neither an audio
+    nor an image can have the same name as another item in the folder (videos among themselves can: a.mov and a.mp4)."""
     dest = folder / filename
     stem, suffix = dest.stem, dest.suffix
     clash = dest.exists() or any(p.stem == stem and (is_audio(filename) or is_audio(p.name) or is_image(filename) or is_image(p.name))
@@ -63,7 +63,7 @@ def sanitize_filename(filename: str) -> str:
 
 
 def run_ffprobe(video_file: Path) -> dict | None:
-    """JSON completo do ffprobe (formato e todas as faixas), ou None se o arquivo não puder ser lido."""
+    """Full ffprobe JSON (format and all tracks), or None if the file cannot be read."""
     try:
         proc = subprocess.run(
             [
@@ -80,7 +80,7 @@ def run_ffprobe(video_file: Path) -> dict | None:
 
 
 def probe_video(video_file: Path) -> dict | None:
-    """Resumo com o primeiro vídeo e o primeiro áudio; a ficha completa está em shared/tech.py."""
+    """Summary with the first video and the first audio; the full record is in shared/tech.py."""
     probe = run_ffprobe(video_file)
     if not probe:
         return None

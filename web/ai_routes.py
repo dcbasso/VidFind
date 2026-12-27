@@ -1,7 +1,7 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Rotas de provedores/modelos de IA. Admin gerencia; qualquer usuário logado
-lista os modelos liberados para o seu perfil."""
+"""AI provider/model routes. The admin manages; any logged-in user
+lists the models allowed for their role."""
 
 import sqlite3
 import time
@@ -103,7 +103,7 @@ def ai_provider_discover(pid: int):
         return jsonify({"error": "not_found"}), 404
     try:
         return jsonify({"models": ai.discover_models(prov)})
-    except Exception as exc:  # servidor fora do ar, URL errada, resposta inesperada
+    except Exception as exc:  # server down, wrong URL, unexpected answer
         return jsonify({"error": "unreachable", "detail": str(exc)[:300]}), 502
 
 
@@ -182,7 +182,7 @@ def _avg(vals: list[float]):
 @bp.get("/api/ai/metrics")
 @admin_required
 def ai_metrics():
-    """Medições de cada chamada ao modelo: `?limit=200&since=<ISO>&format=csv`. Sem texto de perguntas/respostas."""
+    """Measurements of each model call: `?limit=200&since=<ISO>&format=csv`. No question/answer text."""
     try:
         limit = int(request.args.get("limit", 200))
     except ValueError:

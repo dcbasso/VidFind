@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Vídeo (fase 4): narração pelo serviço `tts` e montagem das cenas com ffmpeg.
+"""Video (phase 4): narration by the `tts` service and scene assembly with ffmpeg.
 
-Cada cena vira um segmento com o mesmo formato (tamanho, 24 fps, H.264 + AAC): o trecho animado,
-se houver, ou o quadro com zoom lento. Depois os segmentos são emendados sem recodificar.
+Each scene becomes a segment with the same format (size, 24 fps, H.264 + AAC): the animated clip,
+if there is one, or the frame with a slow zoom. Then the segments are joined without re-encoding.
 """
 
 from __future__ import annotations
@@ -19,26 +19,26 @@ import requests
 
 SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960)}
 FPS = 24
-# vozes do Kokoro por idioma do conteúdo (a primeira é a padrão)
+# Kokoro voices by content language (the first one is the default)
 VOICES = {"pt-BR": ("pf_dora", "pm_alex", "pm_santa"), "en": ("af_heart", "am_adam"),
           "es": ("ef_dora", "em_alex", "em_santa")}
 TRANSITIONS = ("none", "fade")
 FADE = 0.4
-# trilha enviada pela pessoa: extensão -> formato forçado no ffmpeg (nada de playlist que leia outros arquivos)
+# soundtrack uploaded by the person: extension -> format forced in ffmpeg (no playlist that reads other files)
 MUSIC_FORMATS = {"mp3": "mp3", "m4a": "mov", "ogg": "ogg", "wav": "wav", "flac": "flac"}
 MAX_MUSIC = 20 * 1024 * 1024
 MUSIC_VOLUME = 0.25
 AUDIOBOOK_FORMATS = ("m4b", "mp3")
-CHUNK = 1500            # caracteres por pedido ao tts
+CHUNK = 1500            # characters per request to tts
 TTS_LANG = {"pt-BR": "pt-br", "en": "en-us", "es": "es"}
 
 
 class VideoError(RuntimeError):
-    """Código curto mostrado na tela."""
+    """Short code shown on screen."""
 
 
 def music_kind(head: bytes) -> str | None:
-    """Extensão pelos primeiros bytes."""
+    """Extension from the first bytes."""
     if head.startswith(b"ID3") or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE6 in (0xE2, 0xE4, 0xE6)):
         return "mp3"
     if head[4:8] == b"ftyp":
@@ -70,7 +70,7 @@ def tts_ready() -> bool:
 
 
 def speak(text: str, voice: str, language: str, out: Path) -> float:
-    """Grava o WAV e devolve a duração em segundos."""
+    """Writes the WAV and returns the duration in seconds."""
     try:
         r = requests.post(f"{tts_url()}/tts", timeout=300,
                           json={"text": text, "voice": voice, "lang": TTS_LANG[language]})
@@ -103,12 +103,12 @@ def _timestamp(seconds: float) -> str:
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
 
 
-MAX_CLIP = 60          # segundos de um trecho tirado do acervo
+MAX_CLIP = 60          # seconds of an excerpt taken from the archive
 FRAME_WIDTH = 1920
 
 
 def grab_frame(src: str, seconds: float, out: Path) -> None:
-    """Um quadro do vídeo, na resolução original (até Full HD), em PNG."""
+    """A frame of the video, at the original resolution (up to Full HD), in PNG."""
     out.parent.mkdir(parents=True, exist_ok=True)
     _ffmpeg(["-ss", f"{seconds:.3f}", "-i", str(src), "-frames:v", "1", "-vf",
              f"scale=trunc(iw*sar/2)*2:ih,scale='min({FRAME_WIDTH},iw)':-2,setsar=1", str(out.resolve())], out.parent)
@@ -117,11 +117,11 @@ def grab_frame(src: str, seconds: float, out: Path) -> None:
 
 
 def last_frame(src: str, out: Path, end: float = 0) -> None:
-    """O último quadro de uma animação (ou o do ponto `end`, se ela foi cortada): de onde a próxima parte."""
+    """The last frame of an animation (or the one at the `end` point, if it was cut): where the next one starts from."""
     if end and end < _duration(src):
         return grab_frame(src, max(end - 1 / FPS, 0), out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    # cada quadro do último segundo sobrescreve o anterior: sobra o último
+    # each frame of the last second overwrites the previous one: the last one remains
     _ffmpeg(["-sseof", "-1", "-i", str(Path(src).resolve()), "-update", "1", str(out.resolve())], out.parent)
     if not out.is_file():
         raise VideoError("ffmpeg_failed: sem quadro neste instante")
@@ -138,7 +138,7 @@ def image_size(path: str) -> tuple[int, int]:
 
 
 def convert_image(src: str, out: Path, size: tuple[int, int] | None = None) -> None:
-    """Converte (PNG, JPEG ou WebP, pela extensão de `out`) e, se pedido, redimensiona com Lanczos."""
+    """Converts (PNG, JPEG or WebP, by the extension of `out`) and, if requested, resizes with Lanczos."""
     cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(src)]
     if size:
         cmd += ["-vf", f"scale={size[0]}:{size[1]}:flags=lanczos"]
@@ -152,7 +152,7 @@ def convert_image(src: str, out: Path, size: tuple[int, int] | None = None) -> N
 
 
 def cut_clip(src: str, start: float, end: float, out: Path) -> None:
-    """Copia o trecho (com o áudio) para um MP4 que toca no navegador. O original não muda."""
+    """Copies the excerpt (with audio) into an MP4 that plays in the browser. The original does not change."""
     out.parent.mkdir(parents=True, exist_ok=True)
     _ffmpeg(["-ss", f"{start:.3f}", "-i", str(src), "-t", f"{end - start:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
              "-vf", "scale=trunc(iw*sar/2)*2:ih,scale='min(1920,iw)':-2,setsar=1,format=yuv420p",
@@ -167,8 +167,8 @@ def _has_audio(path) -> bool:
 
 
 def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: dict) -> float:
-    """Gera `work/seg<index>.mp4`. `scene`: image|clip (caminho), seconds, lines [str], keep_audio
-    (trecho do acervo: dura o que o trecho dura e mantém o som, mais baixo sob a narração)."""
+    """Generates `work/seg<index>.mp4`. `scene`: image|clip (path), seconds, lines [str], keep_audio
+    (archive excerpt: lasts as long as the excerpt lasts and keeps the sound, lower under the narration)."""
     width, height = size
     seconds, audio, narration = float(scene["seconds"]), None, " ".join(scene["lines"]).strip()
     original = bool(scene.get("keep_audio") and scene.get("clip"))
@@ -187,12 +187,12 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
         start, end = scene.get("trim") or (0, 0)
         cut = ""
         if start or end:
-            # o trecho pode ser mais curto que o pedido (cena encurtada depois de animar)
+            # the excerpt may be shorter than requested (scene shortened after animating)
             start = min(start, max(_duration(scene["clip"]) - 0.5, 0))
             cut = f"trim=start={start:.3f}" + (f":end={end:.3f}" if end > start else "") + ",setpts=PTS-STARTPTS,"
         video = f"{cut}{cover},fps={FPS},tpad=stop_mode=clone:stop_duration={seconds:.3f}"
     else:
-        # amplia antes do zoompan: sem folga o movimento treme
+        # upscale before zoompan: without slack the movement shakes
         source = ["-i", str(scene["image"])]
         video = (f"scale={width * 3}:{height * 3}:force_original_aspect_ratio=increase,"
                  f"crop={width * 3}:{height * 3},"
@@ -201,9 +201,9 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
     if narration and spec["subtitles"]:
         (work / f"sub{index}.srt").write_text(
             f"1\n{_timestamp(0)} --> {_timestamp(seconds)}\n{narration}\n", encoding="utf-8")
-        # nome relativo (cwd=work): o filtro não precisa de escape de caminho
+        # relative name (cwd=work): the filter needs no path escaping
         video += f",subtitles=sub{index}.srt:force_style='FontSize=16,MarginV=24,Outline=1'"
-    if spec.get("transition") == "fade":        # depois das legendas, para elas sumirem junto
+    if spec.get("transition") == "fade":        # after the subtitles, so they fade out together
         video += f",fade=t=in:st=0:d={FADE},fade=t=out:st={max(seconds - FADE, 0):.3f}:d={FADE}"
     sound = ["-i", str(audio)] if audio else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
     mix = "[1:a]apad[a]"
@@ -220,7 +220,7 @@ def segment(index: int, scene: dict, size: tuple[int, int], work: Path, spec: di
 
 
 def _add_music(music: Path, seconds: float, work: Path) -> None:
-    """Trilha repetida até o fim, baixa, mais baixa ainda enquanto há fala. A imagem não é recodificada."""
+    """Soundtrack repeated until the end, low, lower still while there is speech. The picture is not re-encoded."""
     mix = ("[0:a]asplit[voice][key];"
            f"[1:a]aresample=48000,volume={MUSIC_VOLUME}[m];"
            "[m][key]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];"
@@ -233,7 +233,7 @@ def _add_music(music: Path, seconds: float, work: Path) -> None:
 
 
 def assemble(spec: dict, out: Path, music: Path | None = None) -> None:
-    """`spec`: format, language, voice, narration, subtitles, scenes[...]. Grava o MP4 em `out`."""
+    """`spec`: format, language, voice, narration, subtitles, scenes[...]. Writes the MP4 to `out`."""
     size = SIZES[spec["format"]]
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
@@ -250,7 +250,7 @@ def assemble(spec: dict, out: Path, music: Path | None = None) -> None:
 
 
 def chunks(text: str, limit: int = CHUNK) -> list[str]:
-    """Divide em pedaços que o tts aceita, sem cortar frase (só palavra a palavra se ela não couber)."""
+    """Splits into pieces tts accepts, without cutting a sentence (only word by word if it does not fit)."""
     out: list[str] = []
     for paragraph in filter(None, (p.strip() for p in text.split("\n"))):
         current = ""
@@ -266,13 +266,13 @@ def chunks(text: str, limit: int = CHUNK) -> list[str]:
 
 
 def _meta(value: str) -> str:
-    """Escape do formato FFMETADATA."""
+    """Escaping of the FFMETADATA format."""
     return re.sub(r"([=;#\\\n])", r"\\\1", value)
 
 
 def audiobook(spec: dict, out: Path, cover: Path | None = None) -> None:
-    """`spec`: format, voice, language, title, author, comment, chapters [{title, text}]. Um arquivo,
-    com marcas de capítulo (M4B e MP3)."""
+    """`spec`: format, voice, language, title, author, comment, chapters [{title, text}]. A single file,
+    with chapter marks (M4B and MP3)."""
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         work = Path(tmp)

@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Perfis de conversão: os do sistema valem para todos (só leitura); os pessoais são de cada usuário."""
+"""Conversion profiles: the system ones apply to everyone (read-only); personal ones belong to each user."""
 
 import json
 
@@ -26,7 +26,7 @@ def _body() -> dict:
 
 
 def _server() -> dict:
-    """O que o perfil "Automático" faz neste servidor, para a tela explicar antes de o usuário escolher."""
+    """What the "Automatic" profile does on this server, so the screen can explain before the user chooses."""
     try:
         codecs = json.loads(get_setting("conversion_gpu", "") or "{}").get("codecs") or []
     except ValueError:

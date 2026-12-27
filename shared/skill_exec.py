@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Executa uma skill COM scripts: o modelo pode pedir `run_script`, o sandbox roda, o resultado volta como dado.
+"""Runs a skill WITH scripts: the model can ask for `run_script`, the sandbox runs it, the result comes back as data.
 
-O modelo só escolhe QUAL script da skill rodar e com quais argumentos (lista de textos, sem shell).
-Não existe ferramenta para escrever código novo, baixar nada ou tocar no acervo.
+The model only chooses WHICH script of the skill to run and with which arguments (a list of texts, no shell).
+There is no tool to write new code, download anything or touch the archive.
 """
 
 from __future__ import annotations
@@ -57,18 +57,18 @@ def build_messages(skill: dict, video_name: str, transcript: str, instruction: s
 
 def run_skill(chat_fn, skill: dict, messages: list[dict], transcript: str, instruction: str,
               run_fn=sandbox.run, max_steps: int = MAX_STEPS):
-    """Gerador: ("tool", {name,args}) por script rodado e ("final", texto). `run_fn` é injetável (testes)."""
+    """Generator: ("tool", {name,args}) per script run and ("final", text). `run_fn` is injectable (tests)."""
     names = sorted(skill["script_files"])
     tools = tool_spec(names)
     inputs = {"transcript.txt": transcript, "instruction.txt": instruction or ""}
-    required = [n for n in names if n in skill["body"]]        # scripts que as instruções mandam rodar
+    required = [n for n in names if n in skill["body"]]        # scripts the instructions say to run
     ran, nudged = False, False
     for _ in range(max_steps):
         msg = chat_fn(messages, tools).choices[0].message
         calls = getattr(msg, "tool_calls", None) or []
         if not calls:
             if required and not ran and not nudged:
-                # modelos pequenos pulam o script e INVENTAM o resultado: o servidor não aceita essa resposta
+                # small models skip the script and MAKE UP the result: the server does not accept that answer
                 nudged = True
                 messages.append({"role": "assistant", "content": msg.content or ""})
                 messages.append({"role": "user", "content": "Você não executou o script exigido pela skill ("

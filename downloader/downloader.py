@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Serviço Downloader: baixa os links da fila com yt-dlp, move para RAW/ e cria o job de indexação."""
+"""Downloader service: downloads the queued links with yt-dlp, moves them to RAW/ and creates the indexing job."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ class Failed(Exception):
 
 
 def _tmp_root() -> Path:
-    # dentro do acervo (pasta oculta, ignorada pelo indexer): o move final é um rename no mesmo disco
+    # inside the archive (hidden folder, ignored by the indexer): the final move is a rename on the same disk
     return Path(VIDEOS_PATH) / ".downloads"
 
 
@@ -63,11 +63,11 @@ def update_ytdlp() -> None:
         r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-cache-dir", "-U",
                             "yt-dlp[default,curl-cffi,deno]"], capture_output=True, text=True, timeout=300)
         if r.returncode:
-            print(f"⚠️  yt-dlp não atualizado: {r.stderr.strip()[-300:]}", flush=True)
+            print(f"⚠️  yt-dlp not updated: {r.stderr.strip()[-300:]}", flush=True)
         v = subprocess.run([sys.executable, "-m", "yt_dlp", "--version"], capture_output=True, text=True, timeout=60)
         print(f"📦 yt-dlp {v.stdout.strip()}", flush=True)
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"⚠️  yt-dlp não atualizado: {e}", flush=True)
+        print(f"⚠️  yt-dlp not updated: {e}", flush=True)
 
 
 def _num(s: str) -> float | None:
@@ -78,7 +78,7 @@ def _num(s: str) -> float | None:
 
 
 def _stop(proc: subprocess.Popen) -> None:
-    """Encerra o yt-dlp e os filhos (ffmpeg, deno): estão todos na sessão criada para ele."""
+    """Ends yt-dlp and its children (ffmpeg, deno): they are all in the session created for it."""
     for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 5)):
         try:
             os.killpg(proc.pid, sig)
@@ -91,7 +91,7 @@ def _stop(proc: subprocess.Popen) -> None:
 
 
 def run_ytdlp(cmd: list[str], download_id: int) -> list[str]:
-    """Roda o yt-dlp acompanhando progresso e cancelamento; devolve os arquivos prontos."""
+    """Runs yt-dlp following progress and cancellation; returns the finished files."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
     lines: queue.Queue = queue.Queue()
@@ -142,7 +142,7 @@ def run_ytdlp(cmd: list[str], download_id: int) -> list[str]:
     finally:
         if proc.poll() is None:
             _stop(proc)
-    if files:       # numa playlist, um item com erro não descarta os que deram certo
+    if files:       # in a playlist, an item with an error does not discard those that worked
         return files
     if errors:
         raise Failed(classify_error(errors[-1]), errors[-1][:500])
@@ -152,14 +152,14 @@ def run_ytdlp(cmd: list[str], download_id: int) -> list[str]:
 
 
 def _final_name(path: Path) -> str:
-    # "pão" → "pao" (e não "p_o"): tira os acentos antes da limpeza padrão
+    # "pão" → "pao" (and not "p_o"): remove the accents before the default cleanup
     ascii_name = unicodedata.normalize("NFKD", path.name).encode("ascii", "ignore").decode()
     stem = Path(ascii_name).stem.strip(" .-_") or "video"
     return sanitize_filename(f"{stem}{path.suffix.lower()}")
 
 
 def ingest(path: Path, d: dict) -> int | None:
-    """Move para RAW/<pasta>, cataloga e enfileira a indexação (mesmo caminho do upload). None = não é vídeo."""
+    """Moves to RAW/<folder>, catalogs and queues the indexing (same path as upload). None = not a video."""
     opts = d["options"]
     folder = opts["folder"]
     dest_dir = Path(VIDEOS_PATH) / "RAW" / folder
@@ -190,7 +190,7 @@ def ingest(path: Path, d: dict) -> int | None:
 
 
 def process(d: dict) -> None:
-    print(f"⬇️  Download #{d['id']} iniciado", flush=True)
+    print(f"⬇️  Download #{d['id']} started", flush=True)
     work = _tmp_root() / str(d["id"])
     shutil.rmtree(work, ignore_errors=True)
     cookies_copy = None
@@ -204,7 +204,7 @@ def process(d: dict) -> None:
         except DownloadError as e:
             raise Failed(str(e))
         if cookies_path().is_file():
-            # o yt-dlp regrava o arquivo de cookies: trabalha numa cópia, fora do acervo compartilhado
+            # yt-dlp rewrites the cookie file: it works on a copy, outside the shared archive
             cookies_copy = cookies_path().with_name(f"downloader-cookies-{d['id']}.run")
             shutil.copy(cookies_path(), cookies_copy)
         cmd = build_command(d["url"], d["options"], str(work), str(cookies_copy) if cookies_copy else None, MAX_FILESIZE)
@@ -221,9 +221,9 @@ def process(d: dict) -> None:
         if not video_ids:
             raise Failed("no_video")
         finish_download(d["id"], "completed", video_ids)
-        print(f"✅ Download #{d['id']}: {len(video_ids)} vídeo(s) na fila de indexação", flush=True)
+        print(f"✅ Download #{d['id']}: {len(video_ids)} video(s) in the indexing queue", flush=True)
     except Canceled:
-        print(f"🛑 Download #{d['id']} cancelado", flush=True)
+        print(f"🛑 Download #{d['id']} canceled", flush=True)
     except Failed as e:
         finish_download(d["id"], "failed", video_ids, e.code, str(e))
         print(f"❌ Download #{d['id']}: {e.code}", flush=True)
@@ -241,12 +241,12 @@ def main() -> None:
     if AUTO_UPDATE:
         update_ytdlp()
     last_update = time.monotonic()
-    for leftover in cookies_path().parent.glob("downloader-cookies-*.run"):   # sobra de queda de energia
+    for leftover in cookies_path().parent.glob("downloader-cookies-*.run"):   # left over from a power cut
         leftover.unlink(missing_ok=True)
     n = requeue_running_downloads()
     if n:
-        print(f"🔄 {n} download(s) retomado(s) após reinício", flush=True)
-    print("🚀 Downloader pronto", flush=True)
+        print(f"🔄 {n} download(s) resumed after restart", flush=True)
+    print("🚀 Downloader ready", flush=True)
     while True:
         d = claim_next_download()
         if d:

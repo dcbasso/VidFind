@@ -1,4 +1,4 @@
-"""Serviço de narração: POST /tts {text, voice, lang} -> WAV. GET /health. Uma síntese por vez."""
+"""Narration service: POST /tts {text, voice, lang} -> WAV. GET /health. One synthesis at a time."""
 import io
 import json
 import threading
@@ -36,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
                 samples, rate = kokoro.create(text, voice=str(d["voice"]), speed=1.0, lang=str(d["lang"]))
             out = io.BytesIO()
             soundfile.write(out, samples, rate, format="WAV")
-        except Exception as e:          # pedido ruim não derruba o serviço
+        except Exception as e:          # a bad request does not bring the service down
             return self._send(400, json.dumps({"error": str(e)[:200]}).encode())
         self._send(200, out.getvalue(), "audio/wav")
 

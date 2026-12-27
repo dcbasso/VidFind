@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Ataca o sandbox de skills de dentro: sobe o skill-runner com as MESMAS flags do docker-compose e
-roda scripts hostis. Precisa de Docker; rode na VM de testes, não na estação de trabalho.
+"""Attacks the skill sandbox from the inside: starts the skill-runner with the SAME flags as docker-compose and
+runs hostile scripts. Needs Docker; run it on the test VM, not on the workstation.
 
     python3 scripts/test-sandbox.py
 """
@@ -50,8 +50,8 @@ def attack(code, name="a.py", timeout=8):
         r = json.loads(p.stdout.strip().splitlines()[-1])
     except Exception:
         r = {"error": "driver: " + p.stdout[-200:] + p.stderr[-200:]}
-    if r.get("error"):                       # falha do supervisor/protocolo: nunca conta como "contido"
-        print("  !! erro do sandbox em vez do script:", r["error"])
+    if r.get("error"):                       # supervisor/protocol failure: never counts as "contained"
+        print("  !! sandbox error instead of the script's:", r["error"])
         FAILS.append("supervisor: " + str(r["error"]))
     r.setdefault("stdout", "")
     return r
@@ -70,7 +70,7 @@ def main():
     start()
     import time
     time.sleep(2)
-    print("sandbox de pé; atacando…")
+    print("sandbox up; attacking…")
 
     r = attack("print('oi', open('transcript.txt').read())")
     check("script normal roda e lê transcript.txt", r.get("ok") and "oi oi" in r["stdout"], r)
@@ -126,7 +126,7 @@ def main():
 
     sh("docker", "rm", "-f", NAME)
     sh("docker", "rmi", "-f", IMAGE)
-    print("\nFALHAS:" if FAILS else "\nTudo certo.", FAILS or "")
+    print("\nFAILURES:" if FAILS else "\nTudo certo.", FAILS or "")
     sys.exit(1 if FAILS else 0)
 
 

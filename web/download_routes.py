@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Downloader: enfileira links (YouTube, Instagram, TikTok…) para o serviço `downloader`. Cada um vê só os seus."""
+"""Downloader: queues links (YouTube, Instagram, TikTok…) for the `downloader` service. Each one only sees their own."""
 
 from flask import Blueprint, jsonify, request
 
@@ -58,7 +58,7 @@ def downloads_create():
         urls = downloads.clean_urls(b.get("urls") or b.get("url"))
         options = downloads.clean_options(b, get_setting("default_language", "pt-BR"),
                                           get_setting("default_timebox_interval", "10"))
-        if "profile_ids" in b:      # só o que foi escolhido; lista vazia = guardar só o original
+        if "profile_ids" in b:      # only what was chosen; empty list = keep only the original
             options.update(conversions=resolve_conversions(b["profile_ids"], me["id"]), resolutions=[])
     except (downloads.DownloadError, conversion.ConversionError) as e:
         return jsonify({"error": str(e)}), 400

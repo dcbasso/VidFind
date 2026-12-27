@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Upscaling: catálogo de motores, estado de cada um neste servidor e escolha do "Automático".
+"""Upscaling: engine catalog, state of each one on this server and the "Automatic" choice.
 
-Comum ao web e ao indexer. Motor novo = uma entrada em ENGINES e a execução dele no worker. Enquanto
-`implemented` for False ele aparece na tela (com o que exige), mas não pode ser escolhido. Os motores
-com `service` rodam no container opcional `upscaler`: sem ele, ficam como "não instalado".
+Common to web and the indexer. A new engine = one entry in ENGINES and its execution in the worker. While
+`implemented` is False it shows on screen (with what it requires), but cannot be chosen. Those
+with `service` run in the optional `upscaler` container: without it they stay as "not installed".
 """
 
 from __future__ import annotations
@@ -15,17 +15,17 @@ import subprocess
 import urllib.error
 import urllib.request
 
-HEIGHTS = (1080, 1440, 2160, 4320)  # FHD, 2K, 4K, 8K; lado menor da saída: 1080p vale para vídeo deitado e em pé
+HEIGHTS = (1080, 1440, 2160, 4320)  # FHD, 2K, 4K, 8K; shorter side of the output: 1080p applies to landscape and upright video
 CONTENTS = ("real", "drawing")
 AUTO = "auto"
 FALLBACK = "lanczos"
-# os que ampliam uma imagem parada (o SeedVR2 só trabalha com vídeo)
+# those that upscale a still image (SeedVR2 only works with video)
 IMAGE_ENGINES = ("lanczos", "realesrgan", "realesrgan_anime", "realcugan", "rtx_vsr")
 IMAGE_FACTORS = (2, 3, 4)
 IMAGE_MAX_SIDE = 7680
 
-# cpu: roda sem placa de vídeo. min_vram: GB exigidos numa NVIDIA (None = não usa placa).
-# auto: prioridade na escolha automática (0 = só se a pessoa pedir: IA pesada ou lenta).
+# cpu: runs without a video card. min_vram: GB required on an NVIDIA card (None = does not use the card).
+# auto: priority in the automatic choice (0 = only if the person asks: heavy or slow AI).
 ENGINES = {
     "lanczos":          {"content": CONTENTS,    "cpu": True,  "min_vram": None, "auto": 1,  "implemented": True},
     "realesrgan":       {"content": ("real",),    "cpu": True,  "min_vram": 4,    "auto": 10, "implemented": True, "service": True},
@@ -38,7 +38,7 @@ ENGINES = {
 
 
 def detect_hardware() -> dict:
-    """Placa NVIDIA visível para o container (nome e VRAM). Sem `nvidia-smi` = sem GPU."""
+    """NVIDIA card visible to the container (name and VRAM). No `nvidia-smi` = no GPU."""
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True, timeout=30)
@@ -52,7 +52,7 @@ def detect_hardware() -> dict:
 
 
 def call(method: str, path: str, body: dict | None = None, timeout: float = 10) -> dict:
-    """Fala com o serviço `upscaler`. Levanta OSError se ele não estiver configurado ou não responder."""
+    """Talks to the `upscaler` service. Raises OSError if it is not configured or does not answer."""
     base = os.environ.get("UPSCALER_URL", "").rstrip("/")
     if not base:
         raise OSError("UPSCALER_URL não configurado")
@@ -78,16 +78,16 @@ def parse_disabled(raw: str | None) -> list[str]:
 
 
 def _runs_on(engine: dict, hw: dict) -> str | None:
-    """"nvidia", "cpu" ou None (este hardware não roda). Placas de "12 GB" informam um pouco menos."""
+    """"nvidia", "cpu" or None (this hardware does not run it). "12 GB" cards report a little less."""
     if engine["min_vram"] and hw.get("nvidia") and hw.get("vram_gb", 0) >= engine["min_vram"] - 0.5:
         return "nvidia"
     return "cpu" if engine["cpu"] else None
 
 
 def catalog(hw: dict, disabled, service=()) -> list[dict]:
-    """Todos os motores com o estado neste servidor. `status`: ready, disabled_admin, needs_gpu,
-    low_vram, coming_soon (o hardware serve, mas o VidFind ainda não o executa) ou not_installed
-    (falta subir o serviço `upscaler`). `service`: motores que o serviço no ar executa."""
+    """All engines with their state on this server. `status`: ready, disabled_admin, needs_gpu,
+    low_vram, coming_soon (the hardware is fine, but VidFind does not run it yet) or not_installed
+    (the `upscaler` service still needs to be started). `service`: engines the running service executes."""
     out = []
     for key, e in ENGINES.items():
         runs = _runs_on(e, hw)
@@ -107,9 +107,9 @@ def catalog(hw: dict, disabled, service=()) -> list[dict]:
 
 
 def resolve(choice: str | None, default: str, content: str, hw: dict, disabled, service=()) -> str | None:
-    """Motor que vai rodar. Pedido explícito: ele mesmo, ou None se não estiver disponível.
-    Sem pedido (`auto`): o padrão do admin, se servir para o conteúdo; senão o melhor disponível.
-    IA só entra sozinha com placa NVIDIA: na CPU ela é lenta demais para acontecer sem a pessoa pedir."""
+    """Engine that will run. Explicit request: that one, or None if it is not available.
+    Without a request (`auto`): the admin default, if it works for the content; otherwise the best available.
+    AI only gets in by itself with an NVIDIA card: on the CPU it is too slow to happen without the person asking."""
     ready = {e["id"]: e for e in catalog(hw, disabled, service) if e["status"] == "ready"}
     if choice and choice != AUTO:
         return choice if choice in ready else None
@@ -121,7 +121,7 @@ def resolve(choice: str | None, default: str, content: str, hw: dict, disabled, 
 
 
 def source_side(width: int | None, height: int | None, vertical: str | None = None) -> int:
-    """Lado menor do que será ampliado (o recorte 9:16 usa só o miolo da imagem)."""
+    """Shorter side of what will be upscaled (the 9:16 crop uses only the middle of the image)."""
     if not width or not height:
         return 0
     if vertical == "crop":

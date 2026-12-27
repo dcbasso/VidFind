@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
 """
-Camada de persistência SQLite (WAL) compartilhada entre `web` e `indexer`.
-Gerencia usuários, API keys, configurações globais, uploads em chunks,
-catálogo de vídeos e fila de jobs/etapas com checkpoints e recuperação pós-queda.
+SQLite (WAL) persistence layer shared between `web` and `indexer`.
+Manages users, API keys, global settings, chunked uploads,
+the video catalog and the job/step queue with checkpoints and post-crash recovery.
 """
 
 from __future__ import annotations
@@ -42,13 +42,13 @@ DEFAULT_SETTINGS = {
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
-    "queue_editors": "1",          # editores veem a fila toda (0 = só os próprios envios)
+    "queue_editors": "1",          # editors see the whole queue (0 = only their own uploads)
     "conversion_device": "auto",
     "conversion_force_cpu": "0",
-    "conversion_gpu": "",          # JSON do teste feito pelo worker ao iniciar
-    "upscale_default": "auto",     # motor padrão de upscaling (shared/upscaling.py)
-    "upscale_disabled": "[]",      # motores desligados pelo admin
-    "upscale_hardware": "",        # JSON da placa vista pelo worker ao iniciar
+    "conversion_gpu": "",          # JSON of the test run by the worker on startup
+    "upscale_default": "auto",     # default upscaling engine (shared/upscaling.py)
+    "upscale_disabled": "[]",      # engines turned off by the admin
+    "upscale_hardware": "",        # JSON of the card seen by the worker on startup
 }
 
 
@@ -681,7 +681,7 @@ def _ensure_collection(conn, folder: str, created_by: int | None) -> None:
 
 
 def _allow_video_targets(conn) -> None:
-    """Bancos antigos recusam os alvos novos (vídeo, audiolivro, imagem): recria `create_images` mantendo as linhas."""
+    """Old databases refuse the new targets (video, audiobook, image): recreates `create_images` keeping the rows."""
     row = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'create_images'").fetchone()
     if not row or all(f"'{t}'" in row["sql"] for t in ("video", "audiobook", "image")):
         return
@@ -707,7 +707,7 @@ def init_db(db_path: str | None = None) -> None:
         conn.executescript(SCHEMA_SQL)
         _allow_video_targets(conn)
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(ai_skills)").fetchall()}
-        if "script_files" not in cols:        # bancos criados antes do passo 8
+        if "script_files" not in cols:        # databases created before step 8
             conn.execute("ALTER TABLE ai_skills ADD COLUMN script_files TEXT NOT NULL DEFAULT '{}'")
         if "batch" not in {r["name"] for r in conn.execute("PRAGMA table_info(conversions)").fetchall()}:
             conn.execute("ALTER TABLE conversions ADD COLUMN batch TEXT NOT NULL DEFAULT ''")
@@ -729,7 +729,7 @@ def init_db(db_path: str | None = None) -> None:
         for table, name in (("ai_edit_plans", "promoted_video_id"), ("videos", "source_video_id")):
             if name not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER REFERENCES videos(id) ON DELETE SET NULL")
-        # tempos e tokens de todo processo; origem no acervo do que a área Criar tira de um vídeo
+        # times and tokens of every process; archive source of what the Create area takes from a video
         for table, columns in (
             ("job_steps", ("prompt_tokens INTEGER", "completion_tokens INTEGER")),
             ("downloads", ("started_at TEXT", "finished_at TEXT")),
@@ -742,7 +742,7 @@ def init_db(db_path: str | None = None) -> None:
             for column in columns:
                 if column.split()[0] not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
-        # Área criativa por pessoa: NULL segue o padrão (setting `create_editors`)
+        # Creative area per person: NULL follows the default (setting `create_editors`)
         if "create_access" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}:
             conn.execute("ALTER TABLE users ADD COLUMN create_access INTEGER")
         now = utc_now()
@@ -757,10 +757,10 @@ def init_db(db_path: str | None = None) -> None:
                 "ON CONFLICT(slug) DO UPDATE SET name = excluded.name, spec_json = excluded.spec_json",
                 (slug, name, json.dumps(spec), now, now),
             )
-        # coleção padrão (vídeos direto em RAW/): pasta '', nome que o admin pode trocar
+        # default collection (videos directly in RAW/): folder '', name the admin can change
         conn.execute("INSERT OR IGNORE INTO collections (folder, name, created_at, updated_at) VALUES ('', 'RAW', ?, ?)",
                      (now, now))
-        # pastas que já existiam no acervo viram coleções
+        # folders that already existed in the archive become collections
         for row in conn.execute("SELECT DISTINCT folder FROM videos").fetchall():
             _ensure_collection(conn, row["folder"], None)
     finally:
@@ -875,7 +875,7 @@ def update_user(
     role: str | None = None,
     active: bool | None = None,
     password: str | None = None,
-    create_access: bool | str | None = "keep",     # True/False liga ou bloqueia, None volta ao padrão
+    create_access: bool | str | None = "keep",     # True/False allows or blocks, None goes back to the default
     db_path: str | None = None,
 ) -> dict | None:
     fields, params = [], []
@@ -1089,7 +1089,7 @@ def set_setting(key: str, value: str, db_path: str | None = None) -> None:
 
 # ── AI providers & models ─────────────────────────────────────────────────────
 
-AI_API_TYPES = ("ollama", "openai_compat")   # remotos (Claude/OpenAI/Gemini) entram depois
+AI_API_TYPES = ("ollama", "openai_compat")   # remote ones (Claude/OpenAI/Gemini) come later
 AI_ROLES = ("admin", "editor")
 
 
@@ -1143,7 +1143,7 @@ def get_ai_provider(provider_id: int, db_path: str | None = None) -> dict | None
 
 
 def list_ai_providers(db_path: str | None = None) -> list[dict]:
-    """Provedores com seus modelos aninhados (visão do admin)."""
+    """Providers with their models nested (admin view)."""
     conn = get_db(db_path)
     try:
         out = []
@@ -1208,7 +1208,7 @@ def add_ai_model(provider_id: int, model: str, label: str | None = None,
 
 
 def get_ai_model(model_id: int, db_path: str | None = None) -> dict | None:
-    """Modelo + dados do provedor (prefixo `provider_`), para executar uma chamada."""
+    """Model + provider data (`provider_` prefix), to run a call."""
     conn = get_db(db_path)
     try:
         row = conn.execute(
@@ -1261,7 +1261,7 @@ def delete_ai_model(model_id: int, db_path: str | None = None) -> bool:
 
 
 def list_ai_models_for_role(role: str, db_path: str | None = None) -> list[dict]:
-    """Modelos que um perfil pode usar (modelo e provedor ativos). Padrão primeiro."""
+    """Models a role can use (model and provider active). Default first."""
     conn = get_db(db_path)
     try:
         rows = conn.execute(
@@ -1285,7 +1285,7 @@ def list_ai_models_for_role(role: str, db_path: str | None = None) -> list[dict]
 
 def ensure_default_ai_provider(base_url: str, default_model: str = "",
                                db_path: str | None = None) -> None:
-    """Primeira subida: aponta para o Ollama do compose (só se não houver provedor)."""
+    """First startup: points to the compose Ollama (only if there is no provider)."""
     if not base_url:
         return
     conn = get_db(db_path)
@@ -1299,8 +1299,8 @@ def ensure_default_ai_provider(base_url: str, default_model: str = "",
         add_ai_model(prov["id"], default_model, default_model, is_default=True, db_path=db_path)
 
 
-# ── AI conversations (isoladas por usuário) ───────────────────────────────────
-# Toda leitura exige o user_id: a conversa de outro usuário simplesmente "não existe".
+# ── AI conversations (isolated per user) ───────────────────────────────────
+# Every read requires the user_id: another user's conversation simply "does not exist".
 
 def create_ai_conversation(user_id: int, title: str, db_path: str | None = None) -> dict:
     now = utc_now()
@@ -1328,7 +1328,7 @@ def list_ai_conversations(user_id: int, limit: int = 50, db_path: str | None = N
 
 
 def get_ai_conversation(conv_id: int, user_id: int, db_path: str | None = None) -> dict | None:
-    """Conversa com mensagens; None se não existir OU não for do usuário."""
+    """Conversation with messages; None if it does not exist OR is not the user's."""
     conn = get_db(db_path)
     try:
         row = conn.execute(
@@ -1365,12 +1365,12 @@ def add_ai_message(conv_id: int, role: str, content: str, model_id: int | None =
         conn.close()
 
 
-USER_PREF_KEYS = ("debug", "assistant")     # ligado/desligado (valores "0"/"1")
-# escolhas de lista fechada; os temas são os de THEMES em web/static/shell.js e os idiomas os do i18n.js
+USER_PREF_KEYS = ("debug", "assistant")     # on/off (values "0"/"1")
+# closed-list choices; the themes are those of THEMES in web/static/shell.js and the languages those of i18n.js
 USER_PREF_CHOICES = {
     "theme": ("auto", "grafite", "lago", "ameixa", "claro", "estudio", "contraste", "sepia", "papel"),
     "lang": ("pt", "en", "es"),
-    # ordenação escolhida em cada menu do Acervo (mesma lista de SORTS em library.js)
+    # sort order chosen in each Library menu (same list as SORTS in library.js)
     **{f"sort_{section}": ("name", "-name", "-created", "created", "-duration", "duration", "-size", "size",
                            "-resolution", "resolution") for section in ("todos", "videos", "audios", "imagens")},
 }
@@ -1388,7 +1388,7 @@ def get_user_prefs(user_id: int, db_path: str | None = None) -> dict:
         rows = conn.execute("SELECT key, value FROM user_prefs WHERE user_id = ?", (user_id,)).fetchall()
         saved = {r["key"]: r["value"] for r in rows}
         return {"debug": saved.get("debug") == "1", "assistant": saved.get("assistant") != "0",
-                **{k: saved.get(k) for k in USER_PREF_CHOICES}}      # None = a pessoa nunca escolheu
+                **{k: saved.get(k) for k in USER_PREF_CHOICES}}      # None = the person never chose
     finally:
         conn.close()
 
@@ -1444,16 +1444,16 @@ def delete_ai_conversation(conv_id: int, user_id: int, db_path: str | None = Non
         conn.close()
 
 
-# ── AI skills (instruções importadas; execução em shared/skills.py) ───────────
+# ── AI skills (imported instructions; execution in shared/skills.py) ─────────
 
 def _skill_dict(row: sqlite3.Row, full: bool = False) -> dict:
     d = dict(row)
     d["has_scripts"] = bool(d["has_scripts"])
     d["files"] = json.loads(d.get("files") or "[]")
     scripts = json.loads(d.get("script_files") or "{}")
-    d["scripts"] = sorted(scripts)               # nomes dos scripts executáveis no sandbox
+    d["scripts"] = sorted(scripts)               # names of the scripts executable in the sandbox
     if full:
-        d["script_files"] = scripts              # conteúdo: só no detalhe (revisão do admin)
+        d["script_files"] = scripts              # content: only in the detail (admin review)
     else:
         d.pop("script_files", None)
     d["roles"] = [r for r in (d.get("roles") or "").split(",") if r]
@@ -1491,7 +1491,7 @@ def get_ai_skill(skill_id: int, db_path: str | None = None) -> dict | None:
 
 
 def list_ai_skills(role: str | None = None, db_path: str | None = None) -> list[dict]:
-    """Sem `role`: todas (admin). Com `role`: só as ativas liberadas para o perfil."""
+    """Without `role`: all of them (admin). With `role`: only the active ones allowed for the role."""
     conn = get_db(db_path)
     try:
         rows = conn.execute("SELECT * FROM ai_skills ORDER BY name").fetchall()
@@ -1534,7 +1534,7 @@ def delete_ai_skill(skill_id: int, db_path: str | None = None) -> bool:
 
 
 def count_running_jobs(db_path: str | None = None) -> int:
-    """Jobs de indexação em andamento (usado para avisar que a IA local pode ficar lenta)."""
+    """Indexing jobs in progress (used to warn that the local AI may be slow)."""
     conn = get_db(db_path)
     try:
         return conn.execute("SELECT COUNT(*) FROM jobs WHERE status = 'running'").fetchone()[0]
@@ -1655,11 +1655,11 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
 def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
     """Build ordered (step_type, label) pairs from job options."""
     steps: list[tuple[str, str]] = []
-    if options.get("edit_plan_id"):   # job de edição aprovado: uma única etapa, nada de reindexar
+    if options.get("edit_plan_id"):   # approved edit job: a single step, nothing to reindex
         return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
-    if options.get("speakers"):       # sob demanda: só separar as vozes, nada de reindexar
+    if options.get("speakers"):       # on demand: only separate the voices, nothing to reindex
         return [("speakers", "Identificando quem fala")]
-    if options.get("conversion_ids"):   # conversor: uma etapa por saída, na ordem pedida, sem reindexar
+    if options.get("conversion_ids"):   # converter: one step per output, in the requested order, without reindexing
         return [(f"conv:{int(i)}", f"Convertendo ({name})") for i, name in
                 zip(options["conversion_ids"], options.get("conversion_names") or options["conversion_ids"])]
     primary_lang = options.get("primary_lang", "pt-BR")
@@ -1668,11 +1668,11 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
         if l in SUPPORTED_LANGUAGES and l != primary_lang
     ]
 
-    # 1. Conversões: uma etapa por perfil escolhido (options.conversions guarda a cópia da configuração)
+    # 1. Conversions: one step per chosen profile (options.conversions keeps the copy of the settings)
     for i, c in enumerate(options.get("conversions") or []):
         steps.append((f"convert:{i}", f"Convertendo vídeo ({c['name']})"))
 
-    # API antiga: resoluções fixas geradas do RAW
+    # Old API: fixed resolutions generated from RAW
     resolutions = options.get("resolutions") or []
     # Keep deterministic order: proxy first (720p or 1080p) so playback is ready quickly
     order_pref = ["720p", "1080p", "4k"]
@@ -1706,11 +1706,11 @@ def create_job(
     db_path: str | None = None,
 ) -> dict:
     now = utc_now()
-    from shared.media import is_audio, is_image      # aqui: media importa este módulo
+    from shared.media import is_audio, is_image      # here: media imports this module
     video = get_video_by_id(video_id, db_path=db_path)
     if video and is_audio(video["raw_path"]) and not options.get("edit_plan_id"):
         options = {**options, "generate_scenes": False, "resolutions": [], "conversions": []}
-    if video and is_image(video["raw_path"]):          # imagem não tem o que processar
+    if video and is_image(video["raw_path"]):          # an image has nothing to process
         options = {**options, "generate_subtitles": False, "generate_scenes": False, "resolutions": [],
                    "conversions": [], "extra_langs": []}
     steps = build_steps_for_options(options)
@@ -2276,7 +2276,7 @@ def complete_upload_record(
     return get_upload(upload_id, db_path=db_path)
 
 
-# ── Receitas (pedidos de edição reutilizáveis) ────────────────────────────────
+# ── Recipes (reusable edit requests) ─────────────────────────────────────────
 
 def _recipe_dict(row, access: str = "owner") -> dict:
     d = dict(row)
@@ -2286,7 +2286,7 @@ def _recipe_dict(row, access: str = "owner") -> dict:
 
 
 def _recipe_access(conn, recipe_id: int, user_id: int) -> tuple[sqlite3.Row | None, str | None]:
-    """(linha, acesso) do usuário: 'owner' | 'edit' | 'use' | None. Não existe 'admin vê tudo': isolamento por usuário."""
+    """(row, access) of the user: 'owner' | 'edit' | 'use' | None. There is no 'admin sees everything': isolation per user."""
     row = conn.execute("SELECT * FROM ai_recipes WHERE id = ?", (recipe_id,)).fetchone()
     if not row:
         return None, None
@@ -2325,7 +2325,7 @@ def create_ai_recipe(owner_id: int, name: str, description: str = "", content: d
 
 
 def get_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> dict | None:
-    """None se não existe OU se o usuário não tem acesso (o chamador responde 404 nos dois casos)."""
+    """None if it does not exist OR the user has no access (the caller answers 404 in both cases)."""
     conn = get_db(db_path)
     try:
         row, access = _recipe_access(conn, recipe_id, user_id)
@@ -2339,7 +2339,7 @@ def get_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> d
 
 
 def list_ai_recipes(user_id: int, db_path: str | None = None) -> list[dict]:
-    """Minhas receitas + as compartilhadas comigo."""
+    """My recipes + those shared with me."""
     conn = get_db(db_path)
     try:
         mine = conn.execute("SELECT * FROM ai_recipes WHERE owner_id = ? ORDER BY name COLLATE NOCASE",
@@ -2360,7 +2360,7 @@ def list_ai_recipes(user_id: int, db_path: str | None = None) -> list[dict]:
 
 def update_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, description: str | None = None,
                      content: dict | None = None, note: str = "", db_path: str | None = None) -> dict | None:
-    """Dono ou quem tem 'edit'. Cada alteração real grava uma nova versão. None = sem permissão/inexistente."""
+    """Owner or whoever has 'edit'. Each real change saves a new version. None = no permission/does not exist."""
     conn = get_db(db_path)
     try:
         row, access = _recipe_access(conn, recipe_id, user_id)
@@ -2382,7 +2382,7 @@ def update_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, desc
 
 
 def delete_ai_recipe(recipe_id: int, user_id: int, db_path: str | None = None) -> bool:
-    """Só o dono."""
+    """Owner only."""
     conn = get_db(db_path)
     try:
         return conn.execute("DELETE FROM ai_recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)).rowcount > 0
@@ -2410,7 +2410,7 @@ def list_ai_recipe_versions(recipe_id: int, user_id: int, db_path: str | None = 
 
 
 def restore_ai_recipe_version(recipe_id: int, user_id: int, version: int, db_path: str | None = None) -> dict | None:
-    """Volta ao conteúdo de uma versão antiga criando uma versão NOVA (o histórico nunca é reescrito)."""
+    """Goes back to the content of an old version by creating a NEW version (history is never rewritten)."""
     conn = get_db(db_path)
     try:
         row, access = _recipe_access(conn, recipe_id, user_id)
@@ -2427,7 +2427,7 @@ def restore_ai_recipe_version(recipe_id: int, user_id: int, version: int, db_pat
 
 
 def duplicate_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, db_path: str | None = None) -> dict | None:
-    """Qualquer um com acesso copia; a cópia é do usuário (sem compartilhamentos, versão 1)."""
+    """Anyone with access copies it; the copy belongs to the user (no shares, version 1)."""
     src = get_ai_recipe(recipe_id, user_id, db_path)
     if not src:
         return None
@@ -2436,7 +2436,7 @@ def duplicate_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, d
 
 
 def get_ai_recipe_shares(recipe_id: int, user_id: int, db_path: str | None = None) -> list[dict] | None:
-    """Só o dono vê/gerencia quem tem acesso."""
+    """Only the owner sees/manages who has access."""
     conn = get_db(db_path)
     try:
         row, access = _recipe_access(conn, recipe_id, user_id)
@@ -2451,7 +2451,7 @@ def get_ai_recipe_shares(recipe_id: int, user_id: int, db_path: str | None = Non
 
 
 def set_ai_recipe_shares(recipe_id: int, user_id: int, shares: list[dict], db_path: str | None = None) -> list[dict] | None:
-    """Substitui a lista de compartilhamentos (só o dono). Ignora o próprio dono e usuários inexistentes/inativos."""
+    """Replaces the list of shares (owner only). Ignores the owner themselves and users that do not exist or are inactive."""
     conn = get_db(db_path)
     try:
         row, access = _recipe_access(conn, recipe_id, user_id)
@@ -2475,7 +2475,7 @@ def set_ai_recipe_shares(recipe_id: int, user_id: int, shares: list[dict], db_pa
     return get_ai_recipe_shares(recipe_id, user_id, db_path)
 
 
-# ── Planos de edição (plano → aprovação → fila) ──────────────────────────────
+# ── Edit plans (plan → approval → queue) ─────────────────────────────────────
 
 _EDIT_SELECT = (
     "SELECT p.*, v.name AS video_name, v.duration AS video_duration, "
@@ -2513,7 +2513,7 @@ def create_edit_plan(user_id: int, video_id: int, plan: dict, instruction: str =
 
 
 def get_edit_plan(plan_id: int, user_id: int | None, db_path: str | None = None) -> dict | None:
-    """`user_id=None` só para o worker; a API sempre passa o usuário (plano alheio = None)."""
+    """`user_id=None` only for the worker; the API always passes the user (someone else's plan = None)."""
     conn = get_db(db_path)
     try:
         sql, args = _EDIT_SELECT + "WHERE p.id = ?", [plan_id]
@@ -2539,7 +2539,7 @@ def list_edit_plans(user_id: int, limit: int = 50, db_path: str | None = None,
 
 
 def adjust_edit_proposal(plan_id: int, user_id: int, plan: dict, db_path: str | None = None) -> None:
-    """Ajuste da pessoa antes de aprovar; `proposal_json` continua com o que o modelo propôs."""
+    """The person's adjustment before approving; `proposal_json` keeps what the model proposed."""
     conn = get_db(db_path)
     try:
         conn.execute("UPDATE ai_edit_plans SET plan_json = ? WHERE id = ? AND user_id = ? AND status = 'proposed'",
@@ -2549,7 +2549,7 @@ def adjust_edit_proposal(plan_id: int, user_id: int, plan: dict, db_path: str | 
 
 
 def approve_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> dict | None:
-    """proposed -> approved e cria o job na fila. Só o dono; só uma vez (aprovar de novo devolve None)."""
+    """proposed -> approved and creates the job in the queue. Owner only; only once (approving again returns None)."""
     conn = get_db(db_path)
     try:
         n = conn.execute("UPDATE ai_edit_plans SET status = 'approved', approved_at = ? "
@@ -2586,7 +2586,7 @@ def set_edit_output(plan_id: int, output_path: str, db_path: str | None = None) 
 
 
 def delete_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> tuple[bool, str | None]:
-    """(removido, caminho do arquivo a apagar). Recusa enquanto o job está na fila/rodando."""
+    """(removed, path of the file to delete). Refuses while the job is queued/running."""
     plan = get_edit_plan(plan_id, user_id, db_path=db_path)
     if not plan or plan.get("job_status") in ("queued", "running", "paused", "canceling"):
         return False, None
@@ -2599,7 +2599,7 @@ def delete_edit_plan(plan_id: int, user_id: int, db_path: str | None = None) -> 
 
 
 def claim_edit_output(plan_id: int, output_path: str, db_path: str | None = None) -> bool:
-    """Tira o arquivo do corte antes de movê-lo: dois cliques não promovem o mesmo arquivo."""
+    """Takes the file off the cut before moving it: two clicks do not promote the same file."""
     conn = get_db(db_path)
     try:
         return bool(conn.execute("UPDATE ai_edit_plans SET output_path = NULL WHERE id = ? AND output_path = ?",
@@ -2618,7 +2618,7 @@ def link_promoted_video(plan_id: int, video_id: int, source_video_id: int, db_pa
 
 
 def get_video_lineage(video_id: int, db_path: str | None = None) -> dict:
-    """Origem e derivados de um vídeo (são do acervo, visíveis a todos; o corte em si continua privado)."""
+    """Source and derivatives of a video (they belong to the archive, visible to everyone; the cut itself remains private)."""
     conn = get_db(db_path)
     try:
         cols = "SELECT c.name AS name, c.play_path AS video_path FROM videos c "
@@ -2630,7 +2630,7 @@ def get_video_lineage(video_id: int, db_path: str | None = None) -> dict:
         conn.close()
 
 
-# ── Downloads (Downloader: yt-dlp no serviço `downloader`) ────────────────────
+# ── Downloads (Downloader: yt-dlp in the `downloader` service) ───────────────
 
 _DOWNLOAD_FIELDS = {"title", "site", "progress_pct", "speed_bps"}
 
@@ -2644,7 +2644,7 @@ def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
         marks = ",".join("?" * len(ids))
         d["videos"] = [dict(r) for r in conn.execute(
             f"SELECT id, name, play_path, folder FROM videos WHERE id IN ({marks}) ORDER BY id", ids).fetchall()]
-        # job de indexação mais recente de cada vídeo (o de edição não conta) e a etapa em que ele está
+        # most recent indexing job of each video (the editing one does not count) and the step it is on
         jobs = {r["video_id"]: dict(r) for r in conn.execute(
             f"""SELECT j.video_id, j.id, j.status, j.progress_pct,
                        (SELECT s.step_type FROM job_steps s WHERE s.job_id = j.id
@@ -2665,7 +2665,7 @@ def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
 
 
 def create_download(user_id: int, url: str, options: dict, db_path: str | None = None) -> tuple[dict, bool]:
-    """Enfileira a URL. Se o mesmo usuário já a tem ativa, devolve a existente (criado=False)."""
+    """Queues the URL. If the same user already has it active, returns the existing one (created=False)."""
     conn = get_db(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -2686,7 +2686,7 @@ def create_download(user_id: int, url: str, options: dict, db_path: str | None =
 
 
 def get_download(download_id: int, user_id: int | None, db_path: str | None = None) -> dict | None:
-    """`user_id=None` só para o worker; a API sempre passa o usuário (download alheio = None)."""
+    """`user_id=None` only for the worker; the API always passes the user (someone else's download = None)."""
     conn = get_db(db_path)
     try:
         sql, args = "SELECT * FROM downloads WHERE id = ?", [download_id]
@@ -2722,7 +2722,7 @@ def claim_next_download(db_path: str | None = None) -> dict | None:
 
 
 def requeue_running_downloads(db_path: str | None = None) -> int:
-    """Na partida do serviço (há um só downloader): o que ficou 'running' foi interrompido."""
+    """On service startup (there is a single downloader): whatever stayed 'running' was interrupted."""
     conn = get_db(db_path)
     try:
         return conn.execute("UPDATE downloads SET status = 'queued', updated_at = ? WHERE status = 'running'",
@@ -2746,7 +2746,7 @@ def update_download(download_id: int, db_path: str | None = None, **fields) -> N
 
 def finish_download(download_id: int, status: str, video_ids: list[int] | None = None, error_code: str | None = None,
                     error_message: str | None = None, db_path: str | None = None) -> bool:
-    """Fecha um download em execução; não sobrescreve um cancelamento feito no meio do caminho."""
+    """Closes a running download; does not overwrite a cancellation made midway."""
     conn = get_db(db_path)
     try:
         return conn.execute(
@@ -2782,7 +2782,7 @@ def retry_download(download_id: int, user_id: int, db_path: str | None = None) -
 
 
 def delete_download(download_id: int, user_id: int, db_path: str | None = None) -> bool:
-    """Tira da lista. Os vídeos já baixados continuam no acervo."""
+    """Removes from the list. Already downloaded videos stay in the archive."""
     conn = get_db(db_path)
     try:
         return conn.execute(
@@ -2792,14 +2792,14 @@ def delete_download(download_id: int, user_id: int, db_path: str | None = None) 
         conn.close()
 
 
-# ── Perfis de conversão e arquivos gerados ────────────────────────────────────
+# ── Conversion profiles and generated files ──────────────────────────────────
 
 def _profile_dict(row: sqlite3.Row) -> dict:
     return {"id": row["id"], "name": row["name"], "system": row["owner_id"] is None, "spec": json.loads(row["spec_json"])}
 
 
 def list_conversion_profiles(user_id: int, db_path: str | None = None) -> list[dict]:
-    """Os do sistema primeiro, depois os do usuário."""
+    """System ones first, then the user's."""
     conn = get_db(db_path)
     try:
         return [_profile_dict(r) for r in conn.execute(
@@ -2856,8 +2856,8 @@ def delete_conversion_profile(profile_id: int, user_id: int, db_path: str | None
 
 
 def resolve_conversions(profile_ids: Any, user_id: int, db_path: str | None = None) -> list[dict]:
-    """ids escolhidos → cópias para o job. Perfil inexistente ou alheio é erro, nunca ignorado em silêncio.
-    Um item pode ser `{name, spec}`: ajuste feito na hora, sem salvar perfil."""
+    """Chosen ids → copies for the job. A profile that does not exist or is someone else's is an error, never silently ignored.
+    An item can be `{name, spec}`: a one-off adjustment, without saving a profile."""
     if not isinstance(profile_ids, list) or any(type(i) not in (int, dict) for i in profile_ids):
         raise conversion.ConversionError("profiles_invalid")
     ids = list(dict.fromkeys(i for i in profile_ids if type(i) is int))
@@ -2873,7 +2873,7 @@ def resolve_conversions(profile_ids: Any, user_id: int, db_path: str | None = No
 
 def register_video_file(video_id: int, path: str, label: str, codec: str, height: int | None, size_bytes: int,
                         device: str | None = None, seconds: float | None = None, db_path: str | None = None) -> None:
-    """Arquivo reaproveitado (sem converter de novo) chega sem device/seconds e mantém os registrados."""
+    """A reused file (without converting again) arrives without device/seconds and keeps the recorded ones."""
     conn = get_db(db_path)
     try:
         conn.execute(
@@ -2897,7 +2897,7 @@ def list_video_files(video_id: int | None = None, db_path: str | None = None) ->
 
 
 def video_indexing_started(video_id: int, db_path: str | None = None) -> bool:
-    """O índice identifica o vídeo pelo play_path: depois da primeira legenda/cena, ele não pode mais mudar."""
+    """The index identifies the video by play_path: after the first subtitle/scene, it can no longer change."""
     conn = get_db(db_path)
     try:
         return conn.execute(
@@ -2907,8 +2907,8 @@ def video_indexing_started(video_id: int, db_path: str | None = None) -> bool:
         conn.close()
 
 
-# ── Criação: elementos e projetos ────────────────────────────────────────────
-# Mesmo modelo de acesso das receitas: dono, ou compartilhado com 'use' / 'edit'.
+# ── Creation: elements and projects ──────────────────────────────────────────
+# Same access model as recipes: owner, or shared with 'use' / 'edit'.
 
 def _create_dict(row, access: str = "owner") -> dict:
     return {"id": row["id"], "type": row["type"], "kind": row["kind"], "name": row["name"],
@@ -2988,7 +2988,7 @@ def get_create_item_data(item_id: int, db_path: str | None = None) -> dict:
 
 
 def get_create_elements_by_ids(ids: list[int], db_path: str | None = None) -> list[dict]:
-    """Elementos já anexados a um projeto (o acesso foi conferido ao anexar). Mantém a ordem pedida."""
+    """Elements already attached to a project (access was checked when attaching). Keeps the requested order."""
     if not ids:
         return []
     conn = get_db(db_path)
@@ -3047,7 +3047,7 @@ def projects_using_element(element_id: int, db_path: str | None = None) -> int:
 
 
 def element_usage(element_id: int, user_id: int, db_path: str | None = None) -> dict:
-    """Quem usa o elemento: os projetos que a pessoa enxerga, pelo nome; os demais, só a quantidade."""
+    """Who uses the element: the projects the person can see, by name; the others, only the count."""
     conn = get_db(db_path)
     try:
         seen, hidden = [], 0
@@ -3091,7 +3091,7 @@ def get_create_version(item_id: int, version: int, db_path: str | None = None) -
 
 
 def get_create_shares(item_id: int, user_id: int, item_type: str, db_path: str | None = None) -> list[dict] | None:
-    """Só o dono vê com quem compartilhou."""
+    """Only the owner sees who it was shared with."""
     conn = get_db(db_path)
     try:
         _, access = _create_access(conn, item_id, user_id, item_type)
@@ -3130,7 +3130,7 @@ def set_create_shares(item_id: int, user_id: int, item_type: str, shares: list[d
     return get_create_shares(item_id, user_id, item_type, db_path)
 
 
-# ── Criação: imagens ─────────────────────────────────────────────────────────
+# ── Creation: images ─────────────────────────────────────────────────────────
 
 def _image_dict(row) -> dict:
     d = dict(row)
@@ -3145,7 +3145,7 @@ def add_create_image(item_id: int, user_id: int, target: str, db_path: str | Non
         values["refs"] = json.dumps(values["refs"])
     conn = get_db(db_path)
     try:
-        # os nomes das colunas vêm só do código, nunca de quem chama a API
+        # column names come only from the code, never from the API caller
         cur = conn.execute(f"INSERT INTO create_images ({','.join(values)}) VALUES ({','.join('?' * len(values))})",
                            list(values.values()))
         return _image_dict(conn.execute("SELECT * FROM create_images WHERE id = ?", (cur.lastrowid,)).fetchone())
@@ -3154,7 +3154,7 @@ def add_create_image(item_id: int, user_id: int, target: str, db_path: str | Non
 
 
 def get_create_image(image_id: int, db_path: str | None = None) -> dict | None:
-    """Sem checagem de acesso: quem chama confere o acesso ao item (`item_type`)."""
+    """No access check: the caller checks access to the item (`item_type`)."""
     conn = get_db(db_path)
     try:
         r = conn.execute("SELECT g.*, i.type AS item_type FROM create_images g JOIN create_items i ON i.id = g.item_id "
@@ -3184,13 +3184,13 @@ def approved_reference(element_id: int, db_path: str | None = None) -> dict | No
 
 
 def approve_create_image(image_id: int, approved: bool, db_path: str | None = None) -> None:
-    """Uma aprovada por alvo: a referência do elemento, cada vista da folha, cada cena."""
+    """One approved per target: the element reference, each sheet view, each scene."""
     conn = get_db(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
             r = conn.execute("SELECT * FROM create_images WHERE id = ?", (image_id,)).fetchone()
-            if r and approved and r["target"] != "image":   # no projeto de imagens dá para marcar várias favoritas
+            if r and approved and r["target"] != "image":   # in an image project several favorites can be marked
                 conn.execute("UPDATE create_images SET approved = 0 WHERE item_id = ? AND target = ? "
                              "AND scene_id = ? AND view = ?", (r["item_id"], r["target"], r["scene_id"], r["view"]))
             conn.execute("UPDATE create_images SET approved = ? WHERE id = ?", (int(approved), image_id))
@@ -3238,7 +3238,7 @@ def finish_create_image(image_id: int, file: str = "", error: str = "", seconds:
                         prompt: str | None = None, db_path: str | None = None) -> None:
     conn = get_db(db_path)
     try:
-        # `prompt`: o texto realmente enviado ao modelo (traduzido), para repetir o resultado
+        # `prompt`: the text actually sent to the model (translated), to repeat the result
         conn.execute("UPDATE create_images SET status = ?, file = ?, error = ?, seconds = ?, "
                      "prompt = COALESCE(?, prompt), finished_at = ? WHERE id = ?",
                      ("failed" if error else "done", file, error[:500], seconds, prompt, utc_now(), image_id))
@@ -3275,8 +3275,8 @@ def add_step_tokens(step_id: int, prompt: int, completion: int, db_path: str | N
 
 
 def list_create_activity(user_id: int, limit: int = 30, db_path: str | None = None) -> list[dict]:
-    """Gerações da área Criar para a fila: dos itens da pessoa e dos compartilhados com ela
-    (envios de arquivo não são processo)."""
+    """Create area generations for the queue: of the person's items and those shared with them
+    (file uploads are not a process)."""
     conn = get_db(db_path)
     try:
         rows = conn.execute(
@@ -3299,7 +3299,7 @@ def requeue_running_images(db_path: str | None = None) -> int:
         conn.close()
 
 
-# ── Conversor ────────────────────────────────────────────────────────────────
+# ── Converter ────────────────────────────────────────────────────────────────
 
 def _conversion_dict(row) -> dict:
     d = dict(row)
@@ -3358,7 +3358,7 @@ def get_conversion(cid: int, db_path: str | None = None) -> dict | None:
 
 def list_conversions(video_id: int | None = None, user_id: int | None = None, limit: int = 100, batch: str = "",
                      db_path: str | None = None) -> list[dict]:
-    """Do item (de todos, o acervo é compartilhado) ou da pessoa."""
+    """Of the item (everyone's, the archive is shared) or of the person."""
     where, arg = ("c.video_id = ?", video_id) if video_id is not None else ("c.user_id = ?", user_id)
     args = [arg]
     if batch:
@@ -3406,7 +3406,7 @@ def list_convert_profiles(owner_id: int, db_path: str | None = None) -> list[dic
 
 def save_convert_profile(owner_id: int, name: str, spec: dict, profile_id: int | None = None,
                          db_path: str | None = None) -> dict | None:
-    """Cria, ou altera o da própria pessoa. None = perfil alheio ou inexistente."""
+    """Creates, or changes the person's own. None = someone else's profile or does not exist."""
     now = utc_now()
     conn = get_db(db_path)
     try:

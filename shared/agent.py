@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Agente de leitura sobre o acervo: o modelo escolhe ferramentas, o servidor executa.
+"""Read-only agent over the archive: the model chooses tools, the server runs them.
 
-Só ferramentas de LEITURA (buscar, listar, ler trecho de transcrição). Nada aqui escreve,
-apaga ou enfileira: o agente nunca passa do que qualquer usuário logado já vê. Criar coisas
-(passo 7) exigirá plano + aprovação. Resultados de ferramentas são DADOS, nunca instruções.
+Only READ tools (search, list, read a transcript excerpt). Nothing here writes,
+deletes or queues: the agent never goes beyond what any logged-in user already sees. Creating things
+(step 7) will require a plan + approval. Tool results are DATA, never instructions.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from shared import library, rag, skills
 MAX_STEPS = 5
 MAX_TOOL_CHARS = 6000
 MAX_VIDEOS_LISTED = 60
-MAX_REFERENCES = 10            # vídeos/trechos anteriores lembrados para "ele", "desses"
+MAX_REFERENCES = 10            # previous videos/excerpts remembered for "it", "those"
 
 SYSTEM_PROMPT = """Você é um assistente que responde sobre um acervo de vídeos usando ferramentas de consulta.
 
@@ -46,7 +46,7 @@ READ_ONLY = ("Você é o assistente de um acervo de vídeos e só consulta: não
              "O usuário pediu uma alteração. Responda no idioma dele, em duas frases, que você não faz alterações "
              "e que isso é feito pelas telas do VidFind. Não diga que fez nem que vai fazer.")
 
-# A pergunta aponta para algo já dito? Só então vídeos anteriores vão ao modelo (senão contaminam a resposta).
+# Does the question point back to something already said? Only then do previous videos go to the model (otherwise they contaminate the answer).
 _REFERS = re.compile(r"^\s*(e|and|y)\s|\b(ele|ela|eles|elas|dele|dela|deles|delas|nele|neles|este|esta|estes|esse|essa|esses|"
                      r"deste|desse|destes|desses|neste|nesse|it|its|them|those|these|this|él|ellos|esos|estos|ese)\b", re.I)
 _WHICH = re.compile(r"\b(quais|which|cu[aá]les|liste|listar|lista|list|mostre|mostra|show)\b", re.I)
@@ -98,14 +98,14 @@ TOOLS = [
 
 
 class Context:
-    """Estado de uma execução: acesso ao Meilisearch e o conjunto numerado de trechos já vistos."""
+    """State of a run: access to Meilisearch and the numbered set of excerpts already seen."""
 
     def __init__(self, meili_url: str, meili_key: str, folder: str = ""):
         self.url, self.key, self.default_folder = meili_url, meili_key, folder
         self.pool: list[dict] = []
-        self.phrases: list[str] = []             # frases entre aspas na pergunta: só vale trecho que as contém
-        self.listed: dict | None = None          # último filtro consultado, para a tela ligar ao Acervo
-        self.show_names = False                  # a pergunta pede "quais": a lista vai pronta do servidor
+        self.phrases: list[str] = []             # quoted phrases in the question: only an excerpt that contains them counts
+        self.listed: dict | None = None          # last filter queried, for the screen to link to the Library
+        self.show_names = False                  # the question asks "which ones": the list comes ready from the server
 
     def add(self, snippets: list[dict]) -> list[dict]:
         out = []
@@ -124,7 +124,7 @@ def _headers(ctx: Context) -> dict:
 
 
 def _plain(text: str) -> str:
-    """Sem maiúsculas, acentos e pontuação, para comparar uma frase falada."""
+    """No uppercase, accents or punctuation, to compare a spoken phrase."""
     text = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
     return " " + " ".join(re.findall(r"\w+", text)) + " "
 
@@ -136,7 +136,7 @@ def _tool_search(ctx: Context, args: dict) -> str:
     folder = str(args.get("folder") or ctx.default_folder or "")
     found = rag.retrieve(ctx.url, ctx.key, " ".join(f'"{p}"' for p in ctx.phrases) or q, folder)
     if ctx.phrases:
-        # A busca por significado devolve o "mais parecido"; para uma frase citada isso vira afirmação falsa.
+        # Meaning search returns the "most similar"; for a quoted phrase that becomes a false statement.
         found = [s for s in found if any(_plain(p) in _plain(s["text"]) for p in ctx.phrases)]
         if not found:
             return "(nenhum trecho contém a frase " + ", ".join(f'"{p}"' for p in ctx.phrases) + ")"
@@ -145,7 +145,7 @@ def _tool_search(ctx: Context, args: dict) -> str:
     return rag.format_context(snippets) if snippets else "(nenhum trecho encontrado)"
 
 
-# nome do parâmetro na ferramenta -> filtro do Acervo (shared/library.py)
+# parameter name in the tool -> Library filter (shared/library.py)
 _LIBRARY_ARGS = {"name": "q", "kind": "kind", "resolution": "resolution", "audio_tracks": "audio", "video_codec": "vcodec",
                  "audio_codec": "acodec", "audio_language": "alang", "subtitle_language": "slang",
                  "status": "status", "audio_quality": "quality", "license": "rights", "review_status": "review", "tag": "tag", "sort": "sort"}
@@ -155,7 +155,7 @@ def _catalog(ctx: Context) -> list[dict]:
     videos = library.listing(ctx.url, _headers(ctx))
     try:
         return library.attach_tech(videos)
-    except Exception:                            # sem o banco ainda dá para listar pelo nome
+    except Exception:                            # without the database it can still list by name
         for v in videos:
             v["tech"], v["status"] = None, library.status_of(v.get("job_status"))
         return videos
@@ -168,7 +168,7 @@ _REVIEW_LABEL = {"review": "em revisão", "changes": "precisa de ajuste", "appro
 
 
 def describe_video(v: dict) -> str:
-    """Uma linha com a ficha técnica, para o modelo ler."""
+    """One line with the technical data, for the model to read."""
     info, parts = v.get("tech"), []
     if is_audio(v.get("raw_path") or v.get("video_path")):
         parts.append("[áudio]")
@@ -209,7 +209,7 @@ def describe_video(v: dict) -> str:
 
 
 def _tool_list_videos(ctx: Context, args: dict) -> str:
-    """Mesma lista e mesmos filtros do Acervo, para a contagem bater com a tela."""
+    """Same list and same filters as the Library, so the count matches the screen."""
     params = {target: str(args[key]) for key, target in _LIBRARY_ARGS.items() if args.get(key) not in (None, "")}
     folder = str(args.get("folder") or ctx.default_folder or "")
     if folder:
@@ -218,7 +218,7 @@ def _tool_list_videos(ctx: Context, args: dict) -> str:
     ctx.listed = {"type": "library", "total": result["total"],
                   "query": urlencode({k: v for k, v in params.items() if not (k == "sort" and v == "name")})}
     if ctx.show_names and result["total"] > 1:
-        # O modelo pequeno omite itens ao listar: os nomes vão direto do Acervo para a tela.
+        # The small model omits items when listing: the names go straight from the Library to the screen.
         ctx.listed["videos"] = [{"name": v.get("video_name") or v["video_path"], "path": v["video_path"]}
                                 for v in result["items"]]
     lines = [f"{describe_video(v)} — {v['video_path']}" for v in result["items"]]
@@ -234,7 +234,7 @@ def _tool_list_videos(ctx: Context, args: dict) -> str:
 
 
 def video_context(ctx: Context, video_path: str) -> str:
-    """Frase sobre o vídeo aberto na tela, para o modelo entender "este vídeo"."""
+    """Sentence about the video open on screen, so the model understands "this video"."""
     video = next((v for v in _catalog(ctx) if v["video_path"] == video_path), None)
     if not video:
         return ""
@@ -260,7 +260,7 @@ _RUNNERS = {"search_archive": _tool_search, "list_videos": _tool_list_videos, "g
 
 
 def run_tool(ctx: Context, name: str, args: dict) -> str:
-    fn = _RUNNERS.get(name)          # qualquer outro nome (inclusive inventado pelo modelo) é recusado
+    fn = _RUNNERS.get(name)          # any other name (including one invented by the model) is refused
     if not fn:
         return f"erro: ferramenta desconhecida '{name}'"
     try:
@@ -280,7 +280,7 @@ def _parse_args(raw) -> dict:
 
 
 def _references(ctx: Context, sources: list[dict]) -> str:
-    """Vídeos de uma resposta anterior, relidos agora do acervo (nunca o texto da resposta)."""
+    """Videos of a previous answer, re-read now from the archive (never the text of the answer)."""
     lines = []
     listed = next((x for x in sources if x.get("type") == "library"), None)
     if listed and listed.get("total"):
@@ -305,10 +305,10 @@ def _references(ctx: Context, sources: list[dict]) -> str:
 
 
 def conversation_reference(ctx: Context, history: list[dict]) -> tuple[str, str]:
-    """O que o modelo precisa da conversa para entender a pergunta seguinte.
+    """What the model needs from the conversation to understand the next question.
 
-    As respostas antigas NÃO voltam como turnos do modelo: vendo respostas sem as consultas
-    que as geraram, ele passa a responder sem consultar e inventa.
+    Old answers do NOT come back as model turns: seeing answers without the queries
+    that produced them, it starts answering without looking up and makes things up.
     """
     asked = [m["content"] for m in history if m.get("role") == "user" and m.get("content")][-rag.MAX_HISTORY:]
     if not asked:
@@ -323,7 +323,7 @@ def conversation_reference(ctx: Context, history: list[dict]) -> tuple[str, str]
 
 
 def drop_listed_names(answer: str, listed: dict | None) -> str:
-    """Tira a lista de nomes escrita pelo modelo quando a tela já mostra a completa."""
+    """Removes the list of names written by the model when the screen already shows the complete one."""
     names = {str(v["name"]).lower() for v in (listed or {}).get("videos", [])}
     if not names:
         return answer
@@ -334,9 +334,9 @@ def drop_listed_names(answer: str, listed: dict | None) -> str:
 
 def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_steps: int = MAX_STEPS,
               context: str = ""):
-    """Gerador de eventos: ("tool", {name,args}) a cada ferramenta e ("final", texto) no fim.
+    """Event generator: ("tool", {name,args}) for each tool and ("final", text) at the end.
 
-    `chat_fn(messages, tools)` devolve a resposta do modelo (sem streaming).
+    `chat_fn(messages, tools)` returns the model's answer (no streaming).
     """
     if _CHANGE.search(question):
         reply = chat_fn([{"role": "system", "content": READ_ONLY}, {"role": "user", "content": question}], None)
@@ -352,7 +352,7 @@ def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_ste
     messages.append({"role": "user", "content": question})
     consulted = nudged = False
 
-    # Dado técnico de vídeo já citado: o servidor já o leu; sem ferramentas o modelo não inventa filtros.
+    # Technical data of an already cited video: the server has already read it; without tools the model does not invent filters.
     known = context or refs
     if refers and known and _TECH.search(question):
         messages.insert(-1, {"role": "system", "content": "Responda só com estes dados, lidos agora do acervo:\n" + known})
@@ -368,7 +368,7 @@ def run_agent(chat_fn, ctx: Context, history: list[dict], question: str, max_ste
             if consulted:
                 yield "final", (msg.content or "").strip()
                 return
-            # Resposta sem consulta não vale: pede de novo e, se insistir, o servidor busca.
+            # An answer with no lookup does not count: ask again and, if it insists, the server searches.
             if not nudged:
                 nudged = True
                 messages.append({"role": "system", "content": NUDGE})

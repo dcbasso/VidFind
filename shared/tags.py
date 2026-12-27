@@ -1,4 +1,4 @@
-"""Tags dos vídeos: compartilhadas por todos. Qualquer um cria e marca; só o admin apaga do cadastro."""
+"""Video tags: shared by everyone. Anyone creates and tags; only the admin deletes from the registry."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def of_video(video_id: int, db_path: str | None = None) -> list[dict]:
 
 
 def by_video(db_path: str | None = None) -> dict[int, list[str]]:
-    """video_id → nomes, para a listagem do acervo (uma consulta só)."""
+    """video_id → names, for the archive listing (a single query)."""
     out: dict[int, list[str]] = {}
     for r in _query("SELECT vt.video_id, t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id", db_path=db_path):
         out.setdefault(r["video_id"], []).append(r["name"])
@@ -49,7 +49,7 @@ def by_video(db_path: str | None = None) -> dict[int, list[str]]:
 
 
 def attach(video_id: int, name: str, user_id: int | None, db_path: str | None = None) -> None:
-    """Marca o vídeo, criando a tag se ainda não existe (maiúsculas não diferenciam)."""
+    """Tags the video, creating the tag if it does not exist yet (case-insensitive)."""
     name, now = clean_name(name), db.utc_now()
     conn = db.get_db(db_path)
     try:

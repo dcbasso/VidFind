@@ -1,4 +1,4 @@
-"""API de Coleções. Qualquer usuário cria; renomear/apagar é do admin ou de quem criou."""
+"""Collections API. Any user creates; rename/delete is for the admin or the creator."""
 
 from __future__ import annotations
 

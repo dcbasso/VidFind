@@ -1,4 +1,4 @@
-"""API de comentários e revisão. Ler: qualquer usuário. Escrever: escopo write."""
+"""Comments and review API. Read: any user. Write: write scope."""
 
 from __future__ import annotations
 

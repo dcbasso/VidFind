@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Motores de upscaling: estado de cada um neste servidor e, para o admin, o padrão e o que fica ligado."""
+"""Upscaling engines: state of each one on this server and, for the admin, the default and what stays on."""
 
 import json
 
@@ -19,7 +19,7 @@ def server_state() -> dict:
     except ValueError:
         hw = {}
     health = upscaling.service_health() or {}
-    hw = health.get("hardware") or hw           # o que vale é a placa que o serviço enxerga
+    hw = health.get("hardware") or hw           # what counts is the card the service sees
     return {"hardware": hw, "tested": bool(hw), "service": health.get("engines") or [],
             "service_images": bool(health.get("images")),
             "default": get_setting("upscale_default", upscaling.AUTO),

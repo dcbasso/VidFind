@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Imagens da aba Criar: opções do elemento, ajustes, aprovação, folha de referência e quadros das cenas.
+"""Images of the Create tab: element options, adjustments, approval, reference sheet and scene frames.
 
-A geração é assíncrona: aqui só se enfileira; o worker do indexer chama o serviço `imagegen`.
-Ver a imagem exige ver o item; gerar, aprovar e apagar exigem poder editá-lo.
+Generation is asynchronous: here it is only queued; the indexer worker calls the `imagegen` service.
+Seeing the image requires seeing the item; generating, approving and deleting require being able to edit it.
 """
 
 import io
@@ -45,13 +45,13 @@ from upscale_routes import server_state
 
 bp = Blueprint("create_images", __name__)
 
-MAX_PENDING = 24        # por usuário: ninguém enche a fila da placa sozinho
+MAX_PENDING = 24        # per user: nobody fills the card's queue on their own
 IMAGE_FORMATS = ("png", "jpg", "webp")
 _cache: tuple[float, str, list] = (0.0, "", [])
 
 
 def _engines() -> list[dict]:
-    """O estado consulta o ComfyUI: guarda por alguns segundos."""
+    """The state queries ComfyUI: cache it for a few seconds."""
     global _cache
     at, url, value = _cache
     if url != imagegen.url() or time.monotonic() - at > 10 or not value:
@@ -77,7 +77,7 @@ def _view(img: dict) -> dict:
 
 
 def _origin(img: dict) -> dict | None:
-    """De que vídeo do acervo isto saiu. O nome fica mesmo que o vídeo seja apagado (`path` vira None)."""
+    """Which archive video this came from. The name stays even if the video is deleted (`path` becomes None)."""
     if not img.get("source_name"):
         return None
     video_row = get_video_by_id(img["source_video_id"]) if img.get("source_video_id") else None
@@ -89,7 +89,7 @@ SOURCE_KEYS = ("source_video_id", "source_name", "source_start", "source_end")
 
 
 def _inherited(ref_ids: list[int]) -> dict:
-    """O que é gerado a partir de um quadro do acervo leva a mesma origem."""
+    """What is generated from an archive frame carries the same source."""
     for rid in ref_ids:
         ref = get_create_image(rid)
         if ref and ref["source_name"]:
@@ -122,12 +122,12 @@ def _editable(group: str, iid: int):
 
 
 def _is_gallery(item: dict) -> bool:
-    """Projeto de imagens (os outros projetos são de vídeo/ebook)."""
+    """Image project (the other projects are video/ebook ones)."""
     return item["type"] == "project" and item["kind"] == creation.GALLERY
 
 
 def _source(item: dict, source_id) -> dict | None:
-    """Imagem do próprio item usada como base de um ajuste."""
+    """Image of the item itself used as the base of an adjustment."""
     img = get_create_image(source_id) if isinstance(source_id, int) else None
     return img if img and img["item_id"] == item["id"] and img["status"] == "done" else None
 
@@ -138,7 +138,7 @@ def _adjust_prompt(instruction: str) -> str:
 
 
 def _plan(item: dict, b: dict) -> list[dict]:
-    """Monta o que entra na fila (sem engine nem seed). Levanta ImageError."""
+    """Builds what goes into the queue (without engine or seed). Raises ImageError."""
     target = b.get("target")
     instruction = str(b.get("instruction") or "").strip()[:creation.MAX_FIELD]
     if (target == "image") != _is_gallery(item):
@@ -178,7 +178,7 @@ def _plan(item: dict, b: dict) -> list[dict]:
                 if len(refs) > imagegen.MAX_REFERENCES:
                     raise imagegen.ImageError("too_many_references")
                 prompt = imagegen.gallery_prompt(instruction, used, others, creation.KINDS)
-        # `view` separa quem partiu de elementos de quem é ajuste de outra imagem (as duas têm `refs`)
+        # `view` separates those that started from elements from adjustments of another image (both have `refs`)
         view = {"view": "elements"} if refs and not source else {}
         return [{"target": target, "prompt": prompt, "refs": refs, "instruction": instruction,
                  "width": width, "height": height, **view}] * count
@@ -219,7 +219,7 @@ def _plan(item: dict, b: dict) -> list[dict]:
         chapters = (item["data"].get("book") or {}).get("chapters", [])
         chapter = next((c for c in chapters if c["id"] == key), None)
         scene = next((s for s in item["data"]["scenes"] if s["id"] == key), None)
-        if not scene and (chapter or key == "cover"):      # ilustração do ebook
+        if not scene and (chapter or key == "cover"):      # ebook illustration
             who = chapter["elements"] if chapter else item["data"]["element_ids"]
             scene = {"id": key, "elements": who, "book": True}
         if not scene or (source and source["scene_id"] != scene["id"]):
@@ -282,7 +282,7 @@ def video_options():
 @bp.post("/api/create/projects/<int:iid>/video")
 @creator_required("write")
 def video_build(iid: int):
-    """Enfileira a montagem: trecho animado aprovado ou, na falta, o quadro aprovado de cada cena."""
+    """Queues the assembly: the approved animated clip or, failing that, the approved frame of each scene."""
     me = load_current_user()
     item, err = _editable("projects", iid)
     if err:
@@ -333,7 +333,7 @@ def video_build(iid: int):
 @bp.get("/api/create/projects/<int:iid>/music")
 @creator_required("read")
 def music_get(iid: int):
-    """Trilha do projeto: `?file=1` toca o arquivo; sem isso, só diz se existe."""
+    """Project soundtrack: `?file=1` plays the file; without it, only says whether it exists."""
     if not get_create_item(iid, load_current_user()["id"], "project"):
         return _err("not_found", 404)
     path = video.music_file(imagegen.folder(iid))
@@ -411,7 +411,7 @@ def images_generate(group: str, iid: int):
 @bp.post(BASE + "/<int:iid>/images/upload")
 @creator_required("write")
 def images_upload(group: str, iid: int):
-    """Foto ou desenho próprio como ponto de partida."""
+    """The person's own photo or drawing as a starting point."""
     me = load_current_user()
     item, err = _editable(group, iid)
     if err:
@@ -440,8 +440,8 @@ def images_upload(group: str, iid: int):
 @bp.post(BASE + "/<int:iid>/images/from-video")
 @creator_required("write")
 def images_from_video(group: str, iid: int):
-    """Quadro (`time`) ou trecho (`start`, `end`) de um vídeo do acervo, escolhido pela pessoa.
-    O quadro sai na hora; o trecho entra na fila."""
+    """Frame (`time`) or excerpt (`start`, `end`) of an archive video, chosen by the person.
+    The frame comes out on the spot; the excerpt goes into the queue."""
     me = load_current_user()
     item, err = _editable(group, iid)
     if err:
@@ -500,7 +500,7 @@ def images_from_video(group: str, iid: int):
 
 
 def _measure(image_id: int, path) -> None:
-    """Guarda o tamanho real do que veio de fora (foto enviada ou quadro do acervo)."""
+    """Keeps the real size of what came from outside (uploaded photo or archive frame)."""
     try:
         set_create_image_size(image_id, *video.image_size(str(path)))
     except video.VideoError:
@@ -508,7 +508,7 @@ def _measure(image_id: int, path) -> None:
 
 
 def _image(image_id: int, write: bool):
-    """(imagem, None) se a pessoa pode ver (ou editar) o item dela."""
+    """(image, None) if the person can see (or edit) its item."""
     img = get_create_image(image_id)
     item = img and get_create_item(img["item_id"], load_current_user()["id"], img["item_type"])
     if item:
@@ -527,9 +527,9 @@ def images_file(image_id: int):
     path = imagegen.folder(img["item_id"]) / img["file"]
     if img["status"] != "done" or not path.is_file():
         return _err("not_found", 404)
-    # conditional: o player pede trechos (byte-range)
+    # conditional: the player requests ranges (byte-range)
     download, name = request.args.get("download") == "1", path.name
-    if download:        # quem baixa recebe o nome do projeto, não o número interno
+    if download:        # whoever downloads gets the project name, not the internal number
         item = get_create_item(img["item_id"], load_current_user()["id"], img["item_type"])
         title = re.sub(r"[^\w -]+", "", item["name"]).strip()
         name = (title or f"vidfind-{image_id}") + path.suffix
@@ -566,17 +566,17 @@ def _download_image(img: dict, path, wanted: str, name: str):
     return send_file(io.BytesIO(data), as_attachment=True, download_name=name)
 
 
-# ── Ampliar ──────────────────────────────────────────────────────────────────
+# ── Upscale ──────────────────────────────────────────────────────────────────
 
 def _upscalers() -> tuple[dict, list[dict]]:
-    """(estado do servidor, motores que ampliam imagem, cada um com o seu status)."""
+    """(server state, engines that upscale images, each with its status)."""
     st = server_state()
     out = []
     for e in upscaling.catalog(st["hardware"], st["disabled"], st["service"]):
         if e["id"] not in upscaling.IMAGE_ENGINES:
             continue
         if e["status"] == "ready" and upscaling.ENGINES[e["id"]].get("service") and not st["service_images"]:
-            e = {**e, "status": "outdated"}       # serviço antigo: só amplia vídeo
+            e = {**e, "status": "outdated"}       # old service: only upscales video
         out.append(e)
     return st, out
 
@@ -590,7 +590,7 @@ def upscalers():
 @bp.post("/api/create/images/<int:image_id>/upscale")
 @creator_required("write")
 def images_upscale(image_id: int):
-    """Amplia uma imagem do projeto. Refazer parte sempre do original, não da ampliação anterior."""
+    """Upscales a project image. Redoing always starts from the original, not from the previous upscale."""
     me = load_current_user()
     img, err = _image(image_id, True)
     if err:
@@ -628,12 +628,12 @@ def images_upscale(image_id: int):
     return jsonify({"images": [_view(made)]}), 202
 
 
-# ── Usar em um elemento ──────────────────────────────────────────────────────
+# ── Use in an element ────────────────────────────────────────────────────────
 
 @bp.post("/api/create/images/<int:image_id>/use")
 @creator_required("write")
 def images_use(image_id: int):
-    """A imagem vira a referência aprovada de um elemento (`element_id`, ou `name` + `kind` para criar)."""
+    """The image becomes the approved reference of an element (`element_id`, or `name` + `kind` to create one)."""
     me = load_current_user()
     img, err = _image(image_id, False)
     if err:
@@ -677,7 +677,7 @@ def images_approve(image_id: int):
 @bp.post("/api/create/images/<int:image_id>/continue")
 @creator_required("write")
 def images_continue(image_id: int):
-    """Cena seguinte a uma animação: o último quadro dela vira o quadro aprovado da nova cena."""
+    """Scene following an animation: its last frame becomes the approved frame of the new scene."""
     me = load_current_user()
     img, err = _image(image_id, True)
     if err:
@@ -699,10 +699,10 @@ def images_continue(image_id: int):
         length = video._duration(src)
     except (video.VideoError, OSError):
         return _err("frame_failed", 422)
-    # mesma câmera e elementos; o que acontece a seguir quem escreve é a pessoa
+    # same camera and elements; what happens next is written by the person
     new = {**previous, "id": None, "action": "", "dialogue": [], "seconds": 5, "approved": False,
            "trim_start": 0, "trim_end": 0}
-    # sem isto a cena anterior congelaria no último quadro até completar os segundos dela
+    # without this the previous scene would freeze on the last frame until its seconds are filled
     previous["seconds"] = min(previous["seconds"], max(1, int(length)))
     try:
         data = creation.clean_project_data({**item["data"], "scenes": [*scenes[:at + 1], new, *scenes[at + 1:]]},
@@ -712,7 +712,7 @@ def images_continue(image_id: int):
         return _err(str(e))
     item = update_create_item(item["id"], me["id"], "project", data=data)
     scene_id = item["data"]["scenes"][at + 1]["id"]
-    approve_create_image(image_id, True)        # quem continua daqui escolheu esta animação
+    approve_create_image(image_id, True)        # whoever continues from here chose this animation
     made = add_create_image(item["id"], me["id"], "scene", engine="upload", scene_id=scene_id, status="running",
                             **{k: img[k] for k in SOURCE_KEYS if img.get(k) is not None})
     name = f"{made['id']}.png"

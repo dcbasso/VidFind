@@ -2,16 +2,16 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
 """
-Worker persistente da pipeline de processamento do VidFind v3.0.
-- Consome fila priorizada em SQLite (WAL) com claim atômico (pronto para N workers)
-- Recupera automaticamente jobs interrompidos por queda de energia (heartbeat)
-- Suporta pause, resume e cancel preservando checkpoints por etapa/frame
-- Executa:
-  1. Transcodificação FFmpeg (720p / 1080p / 4k) com progresso real
-  2. Legendas Whisper no idioma principal (pt-BR, en, es)
-  3. Tradução de legendas via Ollama para idiomas adicionais
-  4. Descrição visual de cenas (LLaVA/Ollama) com intervalo configurável (2s–10s) e checkpoint frame a frame
-  5. Tradução de cenas via Ollama para idiomas adicionais
+Persistent worker of the VidFind v3.0 processing pipeline.
+- Consumes a prioritized queue in SQLite (WAL) with atomic claim (ready for N workers)
+- Automatically recovers jobs interrupted by a power cut (heartbeat)
+- Supports pause, resume and cancel, preserving per-step/frame checkpoints
+- Runs:
+  1. FFmpeg transcoding (720p / 1080p / 4k) with real progress
+  2. Whisper subtitles in the primary language (pt-BR, en, es)
+  3. Subtitle translation into additional languages via Ollama
+  4. Visual scene description (LLaVA/Ollama) with a configurable interval (2s–10s) and frame-by-frame checkpoint
+  5. Scene translation into additional languages via Ollama
 """
 
 from __future__ import annotations
@@ -82,19 +82,19 @@ MEILI_KEY              = os.environ.get("MEILI_KEY", "changeme123")
 WHISPER_URL            = os.environ.get("WHISPER_URL", "http://whisper-worker:9000")
 OLLAMA_URL             = os.environ.get("OLLAMA_URL", "http://ollama:11434")
 OLLAMA_MODEL           = os.environ.get("OLLAMA_MODEL", "qwen2.5vl:7b")
-# Whisper: filtro de voz (VAD) corta trechos sem fala (música, ruído), onde o
-# modelo tende a inventar frases. Só vale para ASR_ENGINE=faster_whisper.
+# Whisper: the voice filter (VAD) cuts excerpts without speech (music, noise), where the
+# model tends to make up sentences. Only applies to ASR_ENGINE=faster_whisper.
 WHISPER_VAD            = os.environ.get("WHISPER_VAD", "true").strip().lower() in ("1", "true", "yes")
-# Temperatura baixa reduz alucinação na descrição de cenas.
+# Low temperature reduces hallucination in scene descriptions.
 VISION_TEMPERATURE     = float(os.environ.get("OLLAMA_VISION_TEMPERATURE", "0.1"))
 OLLAMA_TRANSLATE_MODEL = os.environ.get("OLLAMA_TRANSLATE_MODEL", "") or OLLAMA_MODEL
 TIMEBOX_INTERVAL       = int(os.environ.get("TIMEBOX_INTERVAL", "10"))
-# Busca semântica: modelo de embeddings servido pelo Ollama (vazio = desativada).
-# O Meilisearch chama o Ollama diretamente para gerar os vetores dos documentos.
+# Semantic search: embedding model served by Ollama (empty = disabled).
+# Meilisearch calls Ollama directly to generate the document vectors.
 OLLAMA_EMBED_MODEL     = os.environ.get("OLLAMA_EMBED_MODEL", "paraphrase-multilingual").strip()
 EMBEDDER_NAME          = "default"
-# Segmentos de legenda curtos ("clientes.") geram vetores genéricos. Para o
-# embedding, cada segmento é vetorizado junto com os vizinhos até este tamanho.
+# Short subtitle segments ("clientes.") produce generic vectors. For the
+# embedding, each segment is vectorized together with its neighbors up to this size.
 CONTEXT_MIN_CHARS      = int(os.environ.get("EMBED_CONTEXT_MIN_CHARS", "200"))
 CONTEXT_MAX_RADIUS     = 2
 MAINTENANCE_VERSION    = "1"
@@ -102,17 +102,17 @@ INDEX_NAME             = "videos"
 SCENES_INDEX           = "video_scenes"
 POLL_SECONDS           = float(os.environ.get("WORKER_POLL_SECONDS", "3"))
 TECH_SCAN_SECONDS      = 15
-# Gravação no Meilisearch: com embedder configurado, cada task depende do Ollama
-# para gerar os vetores. Esperamos a task e tentamos de novo antes de falhar.
+# Writing to Meilisearch: with an embedder configured, each task depends on Ollama
+# to generate the vectors. We wait for the task and retry before failing.
 INDEX_TASK_TIMEOUT_S   = int(os.environ.get("INDEX_TASK_TIMEOUT", "900"))
 INDEX_WRITE_RETRIES    = int(os.environ.get("INDEX_WRITE_RETRIES", "3"))
 INDEX_RETRY_BACKOFF_S  = float(os.environ.get("INDEX_RETRY_BACKOFF", "5"))
-# Cenas: grava em lote a cada N frames (o checkpoint acompanha o lote).
+# Scenes: written in a batch every N frames (the checkpoint follows the batch).
 SCENES_FLUSH_EVERY     = max(1, int(os.environ.get("SCENES_FLUSH_EVERY", "10")))
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".mxf", ".mpg", ".mpeg", ".vob", ".ts", ".m2ts", ".mts", ".avi"}
 
-NVIDIA: dict = {"available": False, "codecs": []}      # preenchido pelo teste na partida
+NVIDIA: dict = {"available": False, "codecs": []}      # filled in by the startup test
 
 RES_HEIGHTS = {
     "720p": 720,
@@ -120,8 +120,8 @@ RES_HEIGHTS = {
     "4k": 2160,
 }
 
-# Prompt restritivo: modelos de visão tendem a "completar" a cena com objetos e
-# finalidades que não existem (ex.: escritório com estante numa cozinha).
+# Restrictive prompt: vision models tend to "complete" the scene with objects and
+# purposes that do not exist (e.g. an office with a bookshelf in a kitchen).
 DESCRIBE_PROMPTS = {
     "pt-BR": (
         "Descreva em português do Brasil apenas o que é claramente visível nesta imagem. "
@@ -210,26 +210,26 @@ def check_interrupt(job_id: int) -> None:
 
 
 def wait_for_service(url: str, name: str, retries: int = 20, delay: int = 5):
-    print(f"⏳ Aguardando {name}...", flush=True)
+    print(f"⏳ Waiting for {name}...", flush=True)
     for i in range(retries):
         try:
             r = requests.get(url, timeout=3)
             if r.status_code < 500:
-                print(f"✅ {name} disponível.", flush=True)
+                print(f"✅ {name} available.", flush=True)
                 return True
         except Exception:
             pass
-        print(f"   {name} tentativa {i+1}/{retries}...", flush=True)
+        print(f"   {name} attempt {i+1}/{retries}...", flush=True)
         time.sleep(delay)
-    print(f"⚠️  {name} não respondeu agora — o worker tentará novamente quando houver jobs.", flush=True)
+    print(f"⚠️  {name} did not respond for now — the worker will try again when there are jobs.", flush=True)
     return False
 
 
 # ── Embedding context & LLM refusal detection ───────────────────────────────
 
 def build_context(texts: list[str], i: int) -> str:
-    """Texto do segmento i acrescido dos vizinhos (ordem cronológica) até
-    CONTEXT_MIN_CHARS ou CONTEXT_MAX_RADIUS segmentos de cada lado."""
+    """Text of segment i plus its neighbors (chronological order) up to
+    CONTEXT_MIN_CHARS or CONTEXT_MAX_RADIUS segments on each side."""
     lo = hi = i
     def size() -> int:
         return sum(len(t) for t in texts[lo:hi + 1])
@@ -250,15 +250,15 @@ _REFUSAL_RE = re.compile(
 
 
 def is_refusal(text: str | None) -> bool:
-    """Resposta de recusa do LLM ("I'm sorry, I cannot assist…") em pt/en/es.
-    Só olha o início da resposta: recusas vêm logo na primeira frase."""
+    """LLM refusal answer ("I'm sorry, I cannot assist…") in pt/en/es.
+    Only looks at the start of the answer: refusals come in the very first sentence."""
     return bool(text) and bool(_REFUSAL_RE.search(text.strip()[:120]))
 
 
 # ── Meilisearch setup ────────────────────────────────────────────────────────
 
 class IndexWriteError(RuntimeError):
-    """Gravação no Meilisearch falhou mesmo após as novas tentativas."""
+    """Writing to Meilisearch failed even after the retries."""
 
 
 def _task_field(task, name: str):
@@ -273,12 +273,12 @@ def ollama_reachable() -> bool:
 
 
 def index_documents(index, docs, op: str = "add", job_id: int | None = None) -> None:
-    """Envia documentos ao Meilisearch, espera a task e confere o status.
+    """Sends documents to Meilisearch, waits for the task and checks the status.
 
-    `op`: add | update | delete (`docs` = lista de IDs) | delete_filter (`docs` = filtro).
-    Falha → novas tentativas com backoff; se persistir, levanta IndexWriteError
-    para o step terminar em erro (o job vai para a fila com retry). Os IDs são
-    determinísticos, então regravar o mesmo lote é idempotente."""
+    `op`: add | update | delete (`docs` = list of IDs) | delete_filter (`docs` = filter).
+    Failure → retries with backoff; if it persists, raises IndexWriteError
+    so the step ends in error (the job goes back to the queue with retry). The IDs are
+    deterministic, so rewriting the same batch is idempotent."""
     if not docs:
         return
     send = {"add": index.add_documents, "update": index.update_documents,
@@ -298,8 +298,8 @@ def index_documents(index, docs, op: str = "add", job_id: int | None = None) -> 
             err = _task_field(task, "error") or {}
             msg = err.get("message") if isinstance(err, dict) else str(err)
             last_err = f"task {status}: {msg or 'sem detalhes'}"
-            # O Meilisearch já tenta o embedding por ~9 min antes de falhar a
-            # task; se o Ollama segue fora, novas tentativas só travam a fila.
+            # Meilisearch already retries the embedding for ~9 min before failing the
+            # task; if Ollama is still down, further attempts only block the queue.
             if "embed" in (msg or "").lower() and not ollama_reachable():
                 raise IndexWriteError(
                     f"Ollama indisponível: falha ao gerar embeddings de {count} documento(s) "
@@ -307,11 +307,11 @@ def index_documents(index, docs, op: str = "add", job_id: int | None = None) -> 
                 )
         except IndexWriteError:
             raise
-        except Exception as e:  # rede, timeout da task, etc.
+        except Exception as e:  # network, task timeout, etc.
             last_err = f"{type(e).__name__}: {e}"
         tag = f"job #{job_id} " if job_id else ""
-        print(f"⚠️  {tag}gravação no índice '{getattr(index, 'uid', '?')}' falhou "
-              f"(tentativa {attempt}/{INDEX_WRITE_RETRIES}): {last_err}", flush=True)
+        print(f"⚠️  {tag}write to index '{getattr(index, 'uid', '?')}' failed "
+              f"(attempt {attempt}/{INDEX_WRITE_RETRIES}): {last_err}", flush=True)
         if attempt < INDEX_WRITE_RETRIES:
             time.sleep(INDEX_RETRY_BACKOFF_S * (2 ** (attempt - 1)))
     raise IndexWriteError(
@@ -347,7 +347,7 @@ def setup_indexes(client: meilisearch.Client):
         vis_index.update_filterable_attributes(["video_path", "folder", "lang"]),
         vis_index.update_sortable_attributes(["start"]),
     ])
-    print(f"✅ Índices '{INDEX_NAME}' e '{SCENES_INDEX}' configurados.", flush=True)
+    print(f"✅ Indexes '{INDEX_NAME}' and '{SCENES_INDEX}' configured.", flush=True)
     run_index_maintenance(sub_index, vis_index)
     setup_embedders(client, sub_index, vis_index)
     return sub_index, vis_index
@@ -356,18 +356,18 @@ def setup_indexes(client: meilisearch.Client):
 # ── Semantic search (embeddings) ─────────────────────────────────────────────
 
 def ensure_ollama_model(model: str) -> bool:
-    """Baixa o modelo no Ollama se ainda não existir (pull é idempotente)."""
+    """Downloads the model into Ollama if it is not there yet (pull is idempotent)."""
     try:
         tags = requests.get(f"{OLLAMA_URL}/api/tags", timeout=10).json().get("models", [])
         names = {m.get("name", "") for m in tags}
         if model in names or f"{model}:latest" in names:
             return True
-        print(f"⬇️  Baixando modelo de embeddings '{model}' no Ollama...", flush=True)
+        print(f"⬇️  Downloading embedding model '{model}' into Ollama...", flush=True)
         r = requests.post(f"{OLLAMA_URL}/api/pull", json={"model": model, "stream": False}, timeout=3600)
         r.raise_for_status()
         return True
     except Exception as e:
-        print(f"⚠️  Não foi possível preparar o modelo '{model}' no Ollama: {e}", flush=True)
+        print(f"⚠️  Could not prepare model '{model}' in Ollama: {e}", flush=True)
         return False
 
 
@@ -402,10 +402,10 @@ def _fetch_all_documents(index_uid: str, fields: list[str]) -> list[dict]:
 
 
 def run_index_maintenance(sub_index, vis_index) -> None:
-    """Manutenção única (versionada) do acervo já indexado:
-    - preenche `context` das legendas (embedding com vizinhos);
-    - remove cenas gravadas com recusa do LLM.
-    Só atualiza documentos que mudam; não reprocessa vídeos."""
+    """One-off (versioned) maintenance of the already indexed archive:
+    - fills in subtitle `context` (embedding with neighbors);
+    - removes scenes saved with an LLM refusal.
+    Only updates documents that change; does not reprocess videos."""
     if get_setting("index_maintenance_version", "") == MAINTENANCE_VERSION:
         return
     try:
@@ -429,29 +429,29 @@ def run_index_maintenance(sub_index, vis_index) -> None:
         if bad:
             index_documents(vis_index, bad, op="delete")
 
-        # Só marca a versão depois que todas as tasks terminaram com sucesso.
+        # Only records the version after all tasks finished successfully.
         set_setting("index_maintenance_version", MAINTENANCE_VERSION)
         print(
-            f"🧹 Manutenção do índice: {len(updates)} legenda(s) com contexto, "
-            f"{len(bad)} cena(s) com recusa do LLM removida(s).",
+            f"🧹 Index maintenance: {len(updates)} subtitle(s) with context, "
+            f"{len(bad)} scene(s) with an LLM refusal removed.",
             flush=True,
         )
     except Exception as e:
-        print(f"⚠️  Manutenção do índice falhou (tenta de novo no próximo início): {e}", flush=True)
+        print(f"⚠️  Index maintenance failed (will retry on the next start): {e}", flush=True)
 
 
 def setup_embedders(client: meilisearch.Client, sub_index, vis_index) -> None:
-    """Configura o embedder nos dois índices.
+    """Configures the embedder on both indexes.
 
-    Ao receber o embedder, o Meilisearch gera em background os vetores de TODOS
-    os documentos já indexados — vídeos antigos não precisam ser reprocessados.
-    Reenviar a mesma configuração não dispara nova vetorização.
+    On receiving the embedder, Meilisearch generates in the background the vectors of ALL
+    already indexed documents — old videos do not need to be reprocessed.
+    Sending the same configuration again does not trigger a new vectorization.
     """
     if not OLLAMA_EMBED_MODEL:
-        print("ℹ️  Busca semântica desativada (OLLAMA_EMBED_MODEL vazio).", flush=True)
+        print("ℹ️  Semantic search disabled (OLLAMA_EMBED_MODEL empty).", flush=True)
         return
     if not ensure_ollama_model(OLLAMA_EMBED_MODEL):
-        print("⚠️  Busca semântica indisponível; a busca por palavra-chave segue normal.", flush=True)
+        print("⚠️  Semantic search unavailable; keyword search keeps working.", flush=True)
         return
     try:
         tasks = [
@@ -460,15 +460,15 @@ def setup_embedders(client: meilisearch.Client, sub_index, vis_index) -> None:
             )}),
             vis_index.update_settings({"embedders": _embedder_settings("{{doc.description}}")}),
         ]
-        # Não espera a vetorização terminar: em acervos grandes pode levar horas
-        # e o worker deve seguir processando a fila.
+        # Does not wait for vectorization to finish: on large archives it can take hours
+        # and the worker must keep processing the queue.
         print(
-            f"🧠 Embedder '{OLLAMA_EMBED_MODEL}' configurado "
-            f"(tasks {', '.join(str(t.task_uid) for t in tasks)}); vetorização em background.",
+            f"🧠 Embedder '{OLLAMA_EMBED_MODEL}' configured "
+            f"(tasks {', '.join(str(t.task_uid) for t in tasks)}); vectorizing in the background.",
             flush=True,
         )
     except Exception as e:
-        print(f"⚠️  Falha ao configurar embedder no Meilisearch: {e}", flush=True)
+        print(f"⚠️  Failed to configure the embedder in Meilisearch: {e}", flush=True)
 
 
 # ── FFmpeg / Media helpers ───────────────────────────────────────────────────
@@ -501,14 +501,14 @@ def _target_transcode_path(raw_path: str, res_token: str) -> Path:
 
 
 def run_transcode_step(job: dict, step: dict, res_token: str, worker_id: str) -> str:
-    """API antiga (`resolutions`): H.264 fixo em 4k/1080p/720p."""
+    """Old API (`resolutions`): fixed H.264 in 4k/1080p/720p."""
     spec = {**conversion.DEFAULT_SPEC, "height": RES_HEIGHTS.get(res_token, 720)}
     out_path = _target_transcode_path(job["raw_path"], res_token)
     return _convert(job, step, conversion.effective(spec, None, None), out_path, res_token, worker_id)
 
 
 def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str | None:
-    """Um perfil de conversão = uma etapa. A configuração vem da cópia guardada no job."""
+    """One conversion profile = one step. The settings come from the copy stored in the job."""
     items = job["options"]["conversions"]
     item, raw_path = items[index], job["raw_path"]
     info = (probe_video(Path(raw_path)) or {}).get("video") or {}
@@ -517,7 +517,7 @@ def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str |
         e = conversion.effective(c["spec"], info.get("height"), info.get("fps"))
         plans.append((e, _device_for(c["spec"].get("device", "auto"), e["codec"])[0]))
     eff, pref = plans[-1][0], item["spec"].get("device", "auto")
-    if plans[-1] in plans[:-1]:      # ex.: 1080p e 4K de um original em 720p dariam o mesmo arquivo
+    if plans[-1] in plans[:-1]:      # e.g. 1080p and 4K from a 720p original would produce the same file
         update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "duplicate"})
         return None
     token = item["spec"].get("token")
@@ -529,7 +529,7 @@ def run_convert_step(job: dict, step: dict, index: int, worker_id: str) -> str |
     return _convert(job, step, eff, out_path, item["name"], worker_id, pref)
 
 
-UPSCALE_POLL = 2.0        # segundos entre consultas ao serviço de upscaling
+UPSCALE_POLL = 2.0        # seconds between queries to the upscaling service
 
 
 def detect_nvidia() -> None:
@@ -537,7 +537,7 @@ def detect_nvidia() -> None:
     NVIDIA.update(conversion.test_nvidia())
     set_setting("conversion_gpu", json.dumps(NVIDIA))
     set_setting("upscale_hardware", json.dumps(upscaling.detect_hardware()))
-    print("🎞️  Conversão por GPU NVIDIA: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
+    print("🎞️  Converting on the NVIDIA GPU: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
 
 
 def _device_for(pref: str, codec: str) -> tuple[str, str | None]:
@@ -562,7 +562,7 @@ def _convert(job: dict, step: dict, eff: dict, out_path: Path, label: str, worke
             except RuntimeError as exc:
                 if device != "nvidia":
                     raise
-                print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+                print(f"⚠️  GPU failed, redoing on the CPU: {exc}", flush=True)
                 done = {"device": "cpu", "gpu_error": str(exc)[-300:]}
                 started = time.monotonic()
                 encode("cpu")
@@ -596,7 +596,7 @@ def _run_ffmpeg(job: dict, step: dict, cmd: list[str], label: str, worker_id: st
                 if line.startswith("out_time_us=") and duration > 0:
                     try:
                         pct = int(line.split("=", 1)[1]) / 1_000_000 / duration * 100
-                    except ValueError:      # "N/A" no começo
+                    except ValueError:      # "N/A" at the start
                         continue
                     update_step(step["id"], progress_pct=min(99.0, max(0.0, pct)))
             rc = proc.wait()
@@ -615,7 +615,7 @@ def _run_ffmpeg(job: dict, step: dict, cmd: list[str], label: str, worker_id: st
 
 
 def _use_in_player(job: dict, path: str, height: int) -> None:
-    """Troca o arquivo do player por uma versão H.264 leve (até 1080p), só antes da primeira indexação."""
+    """Swaps the player file for a lightweight H.264 version (up to 1080p), only before the first indexing."""
     raw_path = job["raw_path"]
     current = job.get("play_path") or raw_path
     if current == path or video_indexing_started(job["video_id"]):
@@ -633,10 +633,10 @@ def _use_in_player(job: dict, path: str, height: int) -> None:
     job["play_path"] = path
 
 
-# ── Edição por plano aprovado ────────────────────────────────────────────────
+# ── Editing from an approved plan ────────────────────────────────────────────
 
 def _edit_ffmpeg(job: dict, step: dict, cmd: list[str], total: float, worker_id: str, lo: float, hi: float) -> None:
-    """Roda um ffmpeg da edição; o progresso dele ocupa a faixa lo–hi da etapa."""
+    """Runs one ffmpeg of the edit; its progress takes the lo–hi range of the step."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     last = 0.0
     try:
@@ -663,7 +663,7 @@ def _edit_ffmpeg(job: dict, step: dict, cmd: list[str], total: float, worker_id:
 
 
 def _ai_upscale(job: dict, step: dict, up: dict, src: Path, dst: Path, worker_id: str, lo: float, hi: float) -> None:
-    """Pede a ampliação ao serviço `upscaler` e acompanha. Pausar ou cancelar o job cancela lá também."""
+    """Asks the `upscaler` service for the upscale and follows it. Pausing or canceling the job cancels it there too."""
     body = {"engine": up["engine"], "src": str(src), "dst": str(dst), "side": up["height"]}
     try:
         run_id = upscaling.call("POST", "/run", body)["id"]
@@ -694,8 +694,8 @@ def _ai_upscale(job: dict, step: dict, up: dict, src: Path, dst: Path, worker_id
 
 
 def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None:
-    """Executa um plano de edição JÁ APROVADO. O comando ffmpeg é montado por shared.edits a partir
-    de um catálogo fechado; nada do que o modelo escreveu vira linha de comando. O original não é tocado."""
+    """Runs an ALREADY APPROVED edit plan. The ffmpeg command is built by shared.edits from
+    a closed catalog; nothing the model wrote becomes a command line. The original is not touched."""
     from shared import edits
 
     row = get_edit_plan(int(plan_id_s), None)
@@ -706,7 +706,7 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     if not Path(src).exists():
         raise RuntimeError("vídeo de origem não encontrado")
     duration = job.get("duration") or get_video_duration(src) or 0.0
-    plan = edits.validate_plan(row["plan"], duration)     # revalida: a duração pode ter mudado desde o plano
+    plan = edits.validate_plan(row["plan"], duration)     # revalidates: the duration may have changed since the plan
     segments = edits.base_segments(plan, duration)
     audio = has_audio_stream(src)
     vert = edits.op_of(plan, "vertical")
@@ -721,11 +721,11 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
         if side >= up["height"]:
             raise RuntimeError(f"o vídeo já tem {side}p: não há o que ampliar para {up['height']}p")
 
-    out_dir = Path(VIDEOS_PATH) / ".edits" / str(row["id"])     # pasta oculta: o scanner não reindexa
+    out_dir = Path(VIDEOS_PATH) / ".edits" / str(row["id"])     # hidden folder: the scanner does not reindex it
     out_dir.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(src).stem).strip("_")[:60] or "video"
     out_path = out_dir / f"{slug}_edit.mp4"
-    if out_path.exists() and out_path.stat().st_size > 0:        # retomada: já ficou pronto
+    if out_path.exists() and out_path.stat().st_size > 0:        # resume: it was already done
         set_edit_output(row["id"], str(out_path))
         update_step(step["id"], status="completed", progress_pct=100.0)
         return
@@ -768,11 +768,11 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
             except RuntimeError as exc:
                 if dev == "cpu":
                     raise
-                print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+                print(f"⚠️  GPU failed, redoing on the CPU: {exc}", flush=True)
 
     try:
         if up and upscaling.ENGINES[up["engine"]].get("service"):
-            # 1) corta e recorta no tamanho original  2) a IA amplia  3) tamanho final, nitidez e legenda
+            # 1) cut and crop at the original size  2) the AI upscales  3) final size, sharpness and subtitles
             _edit_ffmpeg(job, step, edits.build_ffmpeg(src, str(pre_path), segments, audio, mode, prepare=True),
                          total, worker_id, 5, 15)
             _ai_upscale(job, step, up, pre_path, big_path, worker_id, 15, 85)
@@ -789,9 +789,9 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
 
 
 def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None:
-    """Uma saída do conversor. O pedido é revalidado aqui; o original não muda."""
+    """One output of the converter. The request is revalidated here; the original does not change."""
     row = get_conversion(int(conv_id_s))
-    if not row:                                  # a pessoa excluiu antes de chegar a vez
+    if not row:                                  # the person deleted it before its turn came
         update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "deleted"})
         return
     source = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
@@ -808,7 +808,7 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         externals[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
     video = get_video_by_id(job["video_id"])
     src["fps_mode"] = (tech.get(job["video_id"]).get("video") or {}).get("fps_mode") \
-        or tech.frame_timing(source).get("mode")            # ficha ainda sem a medida: mede agora
+        or tech.frame_timing(source).get("mode")            # technical data without this measure yet: measure now
     src.update(transcripts=convert.transcripts(VIDEOS_PATH, SRT_PATH, video), primary_lang=video.get("primary_lang"))
     spec, tracks = convert.validate(row["spec"], None if row["spec"]["acodec"] == "none" else row["tracks"], src, externals)
 
@@ -829,10 +829,10 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         except RuntimeError as exc:
             if device != "nvidia":
                 raise
-            print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+            print(f"⚠️  GPU failed, redoing on the CPU: {exc}", flush=True)
             device = "cpu"
             encode(device, burn)
-        # original que não decodifica deixa o ffmpeg sair com sucesso e um arquivo sem nada dentro
+        # an original that does not decode lets ffmpeg exit successfully with a file with nothing in it
         made = run_ffprobe(tmp_path) or {}
         if not any(s.get("codec_type") == "video" for s in made.get("streams", [])):
             raise RuntimeError("a conversão saiu vazia: o original pode estar corrompido")
@@ -847,7 +847,7 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
 
 
 def _burn_source(source: str, spec: dict, src: dict, work: Path) -> str:
-    """A legenda escolhida num .srt com caminho seguro para o filtro do ffmpeg."""
+    """The chosen subtitle in an .srt with a path that is safe for the ffmpeg filter."""
     item, dest = convert.subtitles_of(spec, src)[0], work / "sub.srt"
     if "path" in item:
         shutil.copyfile(item["path"], dest)
@@ -860,7 +860,7 @@ def _burn_source(source: str, spec: dict, src: dict, work: Path) -> str:
 
 
 def _run_audio_conv(job: dict, step: dict, row: dict, source: str, worker_id: str) -> None:
-    """Saída só de áudio, de um item de áudio ou da faixa de um vídeo."""
+    """Audio-only output, from an audio item or from a video's track."""
     src = convert.audio_source_info(source) if is_audio(source) else convert.source_info(source)
     spec, _ = convert.validate(row["spec"], None, src)
     ext = convert.extension(spec)
@@ -884,15 +884,15 @@ def _run_audio_conv(job: dict, step: dict, row: dict, source: str, worker_id: st
     size = out_path.stat().st_size
     set_conversion_output(row["id"], str(out_path), size, "")
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
-    if not is_audio(source):                     # áudio tirado de vídeo vira item do acervo
+    if not is_audio(source):                     # audio taken from a video becomes an item of the archive
         try:
             derived.sync(VIDEOS_PATH)
-        except Exception as e:                   # a conversão está pronta; o laço da ficha tenta de novo
-            print(f"⚠️ Item do áudio extraído: {e}", flush=True)
+        except Exception as e:                   # the conversion is done; the technical data loop tries again
+            print(f"⚠️ Extracted audio item: {e}", flush=True)
 
 
 def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
-    """Separa as vozes do original. Não mexe em legenda nem no índice."""
+    """Separates the voices of the original. Does not touch subtitles or the index."""
     src = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
     if not Path(src).exists():
         raise RuntimeError("arquivo de origem não encontrado")
@@ -940,8 +940,8 @@ def _srt_dest_for_video(video_path: str, lang: str, is_primary: bool) -> Path:
     return dest
 
 
-# Frases que o Whisper "alucina" em trechos sem fala (vêm dos créditos de
-# legendas do treino). Segmento que é só isso é descartado.
+# Sentences that Whisper "hallucinates" in excerpts without speech (they come from the
+# subtitle credits in the training data). A segment that is only that is discarded.
 _WHISPER_HALLUCINATION_RE = re.compile(
     r"^\W*(legendas?\s+(pela|por)\s+.*|legendado\s+por\s+.*|.*amara\.org.*|"
     r"obrigad[oa]s?\s+por\s+assistir\W*|inscreva-se\s+no\s+canal.*|"
@@ -957,8 +957,8 @@ def is_whisper_hallucination(text: str | None) -> bool:
 
 
 def has_audio_stream(video_path: str) -> bool:
-    """True se o arquivo tem ao menos uma faixa de áudio (vídeos de produto/
-    catálogo costumam ser mudos). Na dúvida (ffprobe falhou), assume que tem."""
+    """True if the file has at least one audio track (product/catalog
+    videos are often silent). When in doubt (ffprobe failed), assumes it has."""
     try:
         r = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
@@ -987,7 +987,7 @@ def transcribe_audio(video_path: str, lang: str) -> str | None:
             wav_path,
         ], capture_output=True, timeout=300)
         if result.returncode != 0:
-            # O início do stderr é só o banner de versão; o erro real fica no fim.
+            # The start of stderr is just the version banner; the real error is at the end.
             raise RuntimeError(f"ffmpeg áudio falhou: {result.stderr.decode(errors='replace').strip()[-300:]}")
 
         with open(wav_path, "rb") as f:
@@ -1004,7 +1004,7 @@ def transcribe_audio(video_path: str, lang: str) -> str | None:
             os.remove(wav_path)
 
 
-_token_step: int | None = None      # etapa em execução: os tokens do modelo são somados nela
+_token_step: int | None = None      # running step: the model tokens are added to it
 
 
 def _count_tokens(body: dict) -> None:
@@ -1038,8 +1038,8 @@ def ollama_translate_batch(texts: list[str], source_lang: str, target_lang: str)
         m = re.match(r"^\s*\[(\d+)\]\s*(.+)$", line.strip())
         if m:
             idx = int(m.group(1))
-            # Recusa do modelo no lugar da tradução: mantém o texto original
-            # (a menos que o próprio original já seja uma frase desse tipo).
+            # A model refusal in place of the translation: keep the original text
+            # (unless the original itself is already a sentence of that kind).
             if 0 <= idx < len(translated) and (not is_refusal(m.group(2)) or is_refusal(texts[idx])):
                 translated[idx] = m.group(2).strip()
     return translated
@@ -1056,8 +1056,8 @@ def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: st
     update_heartbeat(job["id"], worker_id)
 
     if not has_audio_stream(source_video):
-        # Vídeo mudo (comum em vídeo de produto): sem legenda, mas as cenas seguem.
-        print(f"🔇 Sem faixa de áudio em {Path(source_video).name}; legenda pulada.", flush=True)
+        # Silent video (common for product videos): no subtitles, but the scenes carry on.
+        print(f"🔇 No audio track in {Path(source_video).name}; subtitles skipped.", flush=True)
         update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "no_audio"})
         return
 
@@ -1066,7 +1066,7 @@ def run_subtitle_step(job: dict, step: dict, lang: str, sub_index, worker_id: st
 
     segments = [s for s in parse_srt(srt_text or "") if not is_whisper_hallucination(s["text"])]
     if not segments:
-        # Tem áudio, mas sem fala reconhecível (só música/ruído).
+        # Has audio, but no recognizable speech (only music/noise).
         update_step(step["id"], status="skipped", progress_pct=100.0,
                     checkpoint={"segments": 0, "reason": "no_speech"})
         return
@@ -1191,9 +1191,9 @@ def describe_frame(frame_path: str, lang: str) -> str | None:
     prompt = DESCRIBE_PROMPTS.get(lang, DESCRIBE_PROMPTS["pt-BR"])
     with open(frame_path, "rb") as f:
         img_b64 = base64.b64encode(f.read()).decode()
-    # Modelos de visão às vezes recusam um frame comum ("I'm sorry, I cannot
-    # assist…"). Tenta de novo com instrução explícita; se insistir, descarta
-    # a cena em vez de indexar a recusa como descrição.
+    # Vision models sometimes refuse an ordinary frame ("I'm sorry, I cannot
+    # assist…"). Retry with an explicit instruction; if it insists, discard
+    # the scene instead of indexing the refusal as a description.
     retry_hint = " Esta é uma imagem comum de um vídeo; apenas descreva o que é visível."
     for attempt in range(2):
         payload = {
@@ -1204,15 +1204,15 @@ def describe_frame(frame_path: str, lang: str) -> str | None:
             "options": {"temperature": VISION_TEMPERATURE},
         }
         r = requests.post(f"{OLLAMA_URL}/api/generate", json=payload, timeout=180)
-        # Erro do Ollama (modelo fora, OOM…) falha o step em vez de pular a cena
-        # em silêncio: o checkpoint não avança e o retry refaz o frame.
+        # An Ollama error (model missing, OOM…) fails the step instead of silently skipping
+        # the scene: the checkpoint does not advance and the retry redoes the frame.
         r.raise_for_status()
         body = r.json()
         _count_tokens(body)
         text = body.get("response", "").strip()
         if text and not is_refusal(text):
             return text
-    print(f"⚠️  Modelo recusou descrever o frame {Path(frame_path).name}; cena ignorada.", flush=True)
+    print(f"⚠️  Model refused to describe frame {Path(frame_path).name}; scene ignored.", flush=True)
     return None
 
 
@@ -1231,16 +1231,16 @@ def run_scenes_step(job: dict, step: dict, lang: str, vis_index, worker_id: str)
     ckpt = step.get("checkpoint") or {}
     last_done_sec = ckpt.get("last_frame_sec", -1)
 
-    # Reprocessamento (ex.: troca do modelo de visão): apaga as cenas antigas do
-    # vídeo, em todos os idiomas, antes do primeiro frame. Sem isso sobrariam
-    # cenas de segundos que o novo intervalo não regrava. Só no início: um retry
-    # com checkpoint não apaga o que já foi refeito.
+    # Reprocessing (e.g. changing the vision model): delete the old scenes of the
+    # video, in all languages, before the first frame. Otherwise there would be leftover
+    # scenes at seconds that the new interval does not rewrite. Only at the start: a retry
+    # with a checkpoint does not delete what has already been redone.
     if job["options"].get("replace_scenes") and last_done_sec < 0:
         escaped = source_video.replace("\\", "\\\\").replace('"', '\\"')
         index_documents(vis_index, f'video_path = "{escaped}"', op="delete_filter", job_id=job["id"])
 
-    # Lote pendente: o checkpoint só avança depois que o lote foi gravado com
-    # sucesso, então um retry refaz no máximo SCENES_FLUSH_EVERY frames.
+    # Pending batch: the checkpoint only advances after the batch has been written
+    # successfully, so a retry redoes at most SCENES_FLUSH_EVERY frames.
     pending: list[dict] = []
     pending_frames = 0
 
@@ -1360,7 +1360,7 @@ def run_translate_scenes_step(job: dict, step: dict, target_lang: str, vis_index
 
 def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
     job_id = job["id"]
-    print(f"\n🎬 Executando job #{job_id} — {job['video_name']} (prioridade {job['priority']})", flush=True)
+    print(f"\n🎬 Running job #{job_id} — {job['video_name']} (priority {job['priority']})", flush=True)
 
     global _token_step
     failures: list[str] = []
@@ -1375,7 +1375,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
 
             stype = step["step_type"]
             kind, _, arg = stype.partition(":")
-            print(f"   ▶ Etapa: {step['label']} ({stype})", flush=True)
+            print(f"   ▶ Step: {step['label']} ({stype})", flush=True)
 
             if kind in ("transcode", "convert", "conv"):
                 try:
@@ -1387,7 +1387,7 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
                         run_transcode_step(job, step, arg, worker_id)
                 except JobInterrupted:
                     raise
-                except Exception as exc:      # uma conversão com erro não impede as outras nem a indexação
+                except Exception as exc:      # a conversion with an error does not stop the others or the indexing
                     print(f"⚠️  {step['label']}: {exc}", flush=True)
                     update_step(step["id"], status="failed", error_message=str(exc))
                     step["status"] = "failed"
@@ -1411,15 +1411,15 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
 
         if failures:
             finalize_job(job_id, "failed", error_message=" | ".join(failures)[:1000])
-            print(f"⚠️  Job #{job_id}: {len(failures)} conversão(ões) falharam; o resto foi concluído.", flush=True)
+            print(f"⚠️  Job #{job_id}: {len(failures)} conversion(s) failed; the rest was completed.", flush=True)
             return
         finalize_job(job_id, "completed")
-        print(f"✅ Job #{job_id} concluído!", flush=True)
+        print(f"✅ Job #{job_id} done!", flush=True)
     except JobInterrupted as intr:
         finalize_job(job_id, intr.reason)
-        print(f"⏸️  Job #{job_id} interrompido ({intr.reason}) com checkpoint salvo.", flush=True)
+        print(f"⏸️  Job #{job_id} interrupted ({intr.reason}) with checkpoint saved.", flush=True)
     except Exception as exc:
-        print(f"❌ Erro no job #{job_id}: {exc}", flush=True)
+        print(f"❌ Error in job #{job_id}: {exc}", flush=True)
         # Mark currently running step as failed
         for s in job["steps"]:
             if s["status"] == "running":
@@ -1433,7 +1433,7 @@ def enqueue_existing_videos() -> int:
     inbox_subdir = get_setting("inbox_subdir", "_inbox")
     scan_root = os.path.join(VIDEOS_PATH, SCAN_SUBDIR) if SCAN_SUBDIR else VIDEOS_PATH
     count = 0
-    generated = {f["path"] for f in list_video_files()}      # conversões não são vídeos novos
+    generated = {f["path"] for f in list_video_files()}      # conversions are not new videos
     for dirpath, dirnames, filenames in os.walk(scan_root):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in (inbox_subdir, "CONVERTED")]
         for f in sorted(filenames):
@@ -1477,7 +1477,7 @@ def _scene_seconds(project_id: int, scene_id: str) -> int:
 
 
 def _assemble_video(img: dict, started: float) -> None:
-    """Monta o MP4 do projeto com o que foi aprovado (não usa o serviço de imagem)."""
+    """Assembles the project MP4 from what was approved (does not use the image service)."""
     spec = json.loads(img["prompt"])
 
     def path_of(image_id):
@@ -1494,22 +1494,22 @@ def _assemble_video(img: dict, started: float) -> None:
         raise video.VideoError("music_missing")
     video.assemble(spec, imagegen.folder(img["item_id"]) / name, music)
     finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
-    print(f"🎬 Vídeo {img['id']} montado em {time.monotonic() - started:.0f}s", flush=True)
+    print(f"🎬 Video {img['id']} assembled in {time.monotonic() - started:.0f}s", flush=True)
 
 
 def _assemble_audiobook(img: dict, started: float) -> None:
-    """Narra os capítulos no serviço tts e grava o M4B ou MP3."""
+    """Narrates the chapters in the tts service and writes the M4B or MP3."""
     spec = json.loads(img["prompt"])
     ref = get_create_image(spec["cover"]) if spec["cover"] else None
     cover = imagegen.folder(ref["item_id"]) / ref["file"] if ref and ref["file"] else None
     name = f"{img['id']}.{spec['format']}"
     video.audiobook(spec, imagegen.folder(img["item_id"]) / name, cover)
     finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
-    print(f"🎧 Audiolivro {img['id']} em {time.monotonic() - started:.0f}s", flush=True)
+    print(f"🎧 Audiobook {img['id']} in {time.monotonic() - started:.0f}s", flush=True)
 
 
 def _cut_archive_clip(img: dict, started: float) -> None:
-    """Trecho de um vídeo do acervo pedido na área Criar (sem GPU)."""
+    """Excerpt of an archive video requested in the Create area (no GPU)."""
     source = get_video_by_id(img["source_video_id"]) if img["source_video_id"] else None
     src = source and next((p for p in (source.get("raw_path"), source.get("play_path")) if p and os.path.isfile(p)), None)
     if not src:
@@ -1517,12 +1517,12 @@ def _cut_archive_clip(img: dict, started: float) -> None:
     name = f"{img['id']}.mp4"
     video.cut_clip(src, img["source_start"], img["source_end"], imagegen.folder(img["item_id"]) / name)
     finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
-    print(f"✂️  Trecho {img['id']} do acervo em {time.monotonic() - started:.0f}s", flush=True)
+    print(f"✂️  Excerpt {img['id']} from the archive in {time.monotonic() - started:.0f}s", flush=True)
 
 
 def _upscale_image(img: dict, started: float) -> None:
-    """Ampliação de uma imagem do projeto. Lanczos sai daqui; os modelos rodam no serviço `upscaler`,
-    que só enxerga VIDEOS_PATH/.edits."""
+    """Upscale of a project image. Lanczos happens here; the models run in the `upscaler` service,
+    which only sees VIDEOS_PATH/.edits."""
     base = get_create_image(img["refs"][0]) if img["refs"] else None
     if not base or not base["file"]:
         raise imagegen.ImageError("reference_missing")
@@ -1533,7 +1533,7 @@ def _upscale_image(img: dict, started: float) -> None:
     if not upscaling.ENGINES[img["engine"]].get("service"):
         video.convert_image(str(src), out, size)
     else:
-        imagegen.free_memory()          # a placa fica livre para o modelo de ampliação
+        imagegen.free_memory()          # frees the card for the upscaling model
         imagegen.unload_ollama()
         work = Path(VIDEOS_PATH) / ".edits" / f"create-{img['id']}"
         work.mkdir(parents=True, exist_ok=True)
@@ -1552,15 +1552,15 @@ def _upscale_image(img: dict, started: float) -> None:
                 raise imagegen.ImageError("upscaler_unavailable")
             if state["status"] != "done" or not big.is_file():
                 raise imagegen.ImageError(f"upscale_failed: {state.get('error') or state['status']}")
-            video.convert_image(str(big), out, size)     # tamanho exato, qualquer que seja a escala do modelo
+            video.convert_image(str(big), out, size)     # exact size, whatever the model scale
         finally:
             shutil.rmtree(work, ignore_errors=True)
     finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1))
-    print(f"🔍 Imagem {img['id']} ampliada ({img['engine']}) em {time.monotonic() - started:.0f}s", flush=True)
+    print(f"🔍 Image {img['id']} upscaled ({img['engine']}) in {time.monotonic() - started:.0f}s", flush=True)
 
 
 def run_next_image() -> bool:
-    """Gera a próxima imagem da aba Criar. Divide o laço com os vídeos: um trabalho de GPU por vez."""
+    """Generates the next image of the Create tab. Shares the loop with the videos: one GPU task at a time."""
     if count_running_jobs():
         return False
     img = claim_create_image()
@@ -1589,7 +1589,7 @@ def run_next_image() -> bool:
         imagegen.last_usage = (0, 0)
         prompt = imagegen.translate(img["prompt"])
         add_create_image_tokens(img["id"], *imagegen.last_usage)
-        imagegen.unload_ollama()        # o tradutor sai da VRAM antes de o modelo de imagem entrar
+        imagegen.unload_ollama()        # the translator leaves VRAM before the image model comes in
         frames = 0
         if img["target"] == "clip":
             frames = imagegen.clip_frames(_scene_seconds(img["item_id"], img["scene_id"]))
@@ -1600,32 +1600,32 @@ def run_next_image() -> bool:
         name = f"{img['id']}.{'mp4' if img['target'] == 'clip' else 'png'}"
         (out / name).write_bytes(data)
         finish_create_image(img["id"], file=name, seconds=round(time.monotonic() - started, 1), prompt=prompt)
-        print(f"🖼️  Imagem {img['id']} ({img['engine']}) em {time.monotonic() - started:.0f}s", flush=True)
-    except Exception as e:          # uma imagem com erro nunca derruba o worker
+        print(f"🖼️  Image {img['id']} ({img['engine']}) in {time.monotonic() - started:.0f}s", flush=True)
+    except Exception as e:          # an image with an error never brings the worker down
         finish_create_image(img["id"], error=str(e) or e.__class__.__name__)
-        print(f"⚠️  Imagem {img['id']} falhou: {e}", flush=True)
+        print(f"⚠️  Image {img['id']} failed: {e}", flush=True)
     return True
 
 
 def _tech_loop() -> None:
-    """Ficha técnica em paralelo aos jobs: não usa GPU e não espera uma transcrição terminar."""
+    """Technical data in parallel with the jobs: uses no GPU and does not wait for a transcription to finish."""
     while True:
         try:
-            derived.sync(VIDEOS_PATH)        # áudios extraídos antes de existirem como itens
+            derived.sync(VIDEOS_PATH)        # audio extracted before it existed as items
             tech.scan()
-            webcopy.sweep()                  # MPEG-2, H.265 etc. ganham um MP4 que o navegador abre
+            webcopy.sweep()                  # MPEG-2, H.265 etc. get an MP4 that the browser can open
         except Exception as e:
-            print(f"⚠️ Ficha técnica: {e}", flush=True)
+            print(f"⚠️ Technical data: {e}", flush=True)
         time.sleep(TECH_SCAN_SECONDS)
 
 
 def _quality_loop() -> None:
-    """Loudness e forma de onda, um arquivo por vez, sem atrapalhar a fila: usa só CPU."""
+    """Loudness and waveform, one file at a time, without getting in the queue's way: uses only CPU."""
     while True:
         try:
             audio_quality.scan()
         except Exception as e:
-            print(f"⚠️ Qualidade do áudio: {e}", flush=True)
+            print(f"⚠️ Audio quality: {e}", flush=True)
         time.sleep(TECH_SCAN_SECONDS)
 
 
@@ -1649,16 +1649,16 @@ def main():
 
     recovered = recover_stale_jobs(stale_seconds=90)
     if recovered:
-        print(f"🔄 {recovered} job(s) recuperado(s) após reinício/queda de energia.", flush=True)
+        print(f"🔄 {recovered} job(s) recovered after restart/power cut.", flush=True)
 
     if args.scan_once:
         added = enqueue_existing_videos()
-        print(f"📂 Scan inicial: {added} vídeo(s) enfileirado(s).", flush=True)
+        print(f"📂 Initial scan: {added} video(s) queued.", flush=True)
 
     requeue_running_images()
     images_loaded = False
 
-    print(f"🚀 Worker '{worker_id}' pronto e aguardando jobs na fila...", flush=True)
+    print(f"🚀 Worker '{worker_id}' ready and waiting for jobs in the queue...", flush=True)
     last_recovery_check = time.monotonic()
 
     while True:
@@ -1672,7 +1672,7 @@ def main():
         except ValueError:
             max_conc = 1
 
-        # imagens primeiro: são curtas e há alguém olhando a tela
+        # images first: they are short and someone is looking at the screen
         if run_next_image():
             images_loaded = True
             continue
@@ -1685,7 +1685,7 @@ def main():
             execute_job(job, sub_index, vis_index, worker_id)
         else:
             if args.scan_once:
-                print("🏁 Fila vazia (--scan-once concluído).", flush=True)
+                print("🏁 Queue empty (--scan-once done).", flush=True)
                 break
             time.sleep(POLL_SECONDS)
 

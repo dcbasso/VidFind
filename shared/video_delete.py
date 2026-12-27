@@ -1,8 +1,8 @@
-"""Exclusão de um vídeo e de tudo que é só dele.
+"""Deletion of a video and of everything that is only its own.
 
-Regras: só entram na lista arquivos de nome exato (nada de prefixo ou "parecido"), dentro dos
-volumes de vídeos/legendas, e nunca um arquivo que outro vídeo usa. Vídeos criados a partir
-deste ficam: só perdem o vínculo (`videos.source_video_id` vira NULL).
+Rules: only exact-name files go into the list (no prefix or "similar"), inside the
+video/subtitle volumes, and never a file that another video uses. Videos created from
+this one stay: they only lose the link (`videos.source_video_id` becomes NULL).
 """
 
 import re
@@ -12,13 +12,13 @@ from typing import Callable
 from shared import derived as derived_items
 from shared.db import get_db
 
-# Pastas espelhadas onde a conversão grava as versões do mesmo clipe (ver indexer._target_transcode_path)
+# Mirrored folders where the conversion writes the versions of the same clip (see indexer._target_transcode_path)
 RESOLUTION_DIRS = ("4k", "1080p", "720p")
 _LANG_SRT = re.compile(r"\.([a-z]{2}(-[A-Z]{2})?)\.srt$")
 
 
 class Busy(Exception):
-    """Há um job deste vídeo em execução."""
+    """There is a running job for this video."""
 
 
 def _inside(path: str | Path, base: Path) -> Path | None:
@@ -36,14 +36,14 @@ def _running(conn, video_id: int) -> bool:
 
 
 def _srt_key(path: str, videos: Path) -> Path:
-    """Caminho da legenda sem extensão, relativo ao volume (mesma conta do indexer)."""
+    """Subtitle path without extension, relative to the volume (same computation as the indexer)."""
     p = Path(path).resolve()
     rel = p.relative_to(videos) if p.is_relative_to(videos) else Path(p.name)
     return rel.with_suffix("")
 
 
 def _mirrors(raw: str, videos: Path) -> list[Path]:
-    """Caminhos onde as versões em outras resoluções deste original estariam."""
+    """Paths where the other-resolution versions of this original would be."""
     p = Path(raw).resolve()
     if not p.is_relative_to(videos):
         return []
@@ -63,7 +63,7 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str, db_path: str | Non
 
     own = [video["raw_path"], video["play_path"]]
     own += [f["path"] for f in _rows(conn, "SELECT path FROM video_files WHERE video_id = ?", vid)]
-    # outro original com o mesmo nome (a.mov e a.mp4) geraria os mesmos espelhos: não dá para saber de quem são
+    # another original with the same name (a.mov and a.mp4) would generate the same mirrors: there is no way to know whose they are
     mirrors = set(_mirrors(video["raw_path"], videos))
     for o in others:
         mirrors -= set(_mirrors(o["raw_path"], videos))
@@ -74,7 +74,7 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str, db_path: str | Non
     outputs = [c["output_path"] for c in cuts if c["output_path"] and _inside(c["output_path"], edits_base)]
 
     converted_base = videos / ".converted"
-    formats = derived_items.conversions_of(vid, db_path)      # moram no vídeo de origem
+    formats = derived_items.conversions_of(vid, db_path)      # they live on the source video
     outputs += [c["output_path"] for c in formats
                 if c["output_path"] and _inside(c["output_path"], converted_base)]
     outputs += [c["output_path"] for c in _rows(conn, "SELECT output_path FROM conversions WHERE video_id = ?", vid)
@@ -116,9 +116,9 @@ def preview(video: dict, videos_path: str, srt_path: str, db_path: str | None = 
 
 def delete(video: dict, videos_path: str, srt_path: str, clear_index: Callable[[list[str]], None],
            db_path: str | None = None) -> dict:
-    """Apaga o vídeo. `clear_index(paths)` remove os documentos da busca; se ele falhar, nada é apagado.
+    """Deletes the video. `clear_index(paths)` removes the search documents; if it fails, nothing is deleted.
 
-    O lock de escrita fica preso até o COMMIT, então o worker não consegue pegar um job no meio."""
+    The write lock is held until the COMMIT, so the worker cannot pick up a job midway."""
     conn = get_db(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -128,7 +128,7 @@ def delete(video: dict, videos_path: str, srt_path: str, clear_index: Callable[[
                 raise Busy()
             clear_index(plan["index_paths"])
             conn.executemany("DELETE FROM conversions WHERE id = ?", [(i,) for i in plan["formats"]])
-            conn.execute("DELETE FROM videos WHERE id = ?", (video["id"],))   # jobs, cortes e arquivos em cascata
+            conn.execute("DELETE FROM videos WHERE id = ?", (video["id"],))   # jobs, cuts and files in cascade
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")

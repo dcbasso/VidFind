@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Regras do Downloader comuns ao web e ao serviço: URL, opções, cookies e comando do yt-dlp."""
+"""Downloader rules common to web and the service: URL, options, cookies and yt-dlp command."""
 
 from __future__ import annotations
 
@@ -19,24 +19,24 @@ from shared.media import sanitize_rel_folder
 QUALITIES = ("best", "2160", "1440", "1080", "720", "480")
 RESOLUTIONS = ("4k", "1080p", "720p")
 MAX_URLS = 20
-MAX_ITEMS = 25          # teto de vídeos por link (carrossel, playlist, perfil)
+MAX_ITEMS = 25          # ceiling of videos per link (carousel, playlist, profile)
 MAX_COOKIES_BYTES = 1024 * 1024
 DEFAULT_FOLDER = "Downloads"
 
 
 class DownloadError(ValueError):
-    """Entrada inválida; a mensagem é o código de erro da API."""
+    """Invalid input; the message is the API error code."""
 
 
 def clean_url(raw) -> str:
-    """Só http(s) para um domínio público. A rede isolada do serviço é a segunda barreira."""
+    """Only http(s) to a public domain. The service's isolated network is the second barrier."""
     url = str(raw or "").strip()
     if not url or len(url) > 2048 or re.search(r"[\s\x00-\x1f\x7f]", url):
         raise DownloadError("url_invalid")
     try:
         parts = urlsplit(url)
         host = (parts.hostname or "").rstrip(".").lower()
-        parts.port  # ValueError se inválida
+        parts.port  # ValueError if invalid
     except ValueError:
         raise DownloadError("url_invalid")
     if parts.scheme.lower() not in ("http", "https") or parts.username or parts.password:
@@ -48,7 +48,7 @@ def clean_url(raw) -> str:
         raise
     except ValueError:
         pass
-    # sem ponto = nome de container/máquina; TLD numérico = IP disfarçado (127.1, 0x7f.1)
+    # no dot = container/machine name; numeric TLD = disguised IP (127.1, 0x7f.1)
     if "." not in host or not re.search(r"[a-z]", host.rsplit(".", 1)[-1]) or re.search(r"\.0x[0-9a-f]+$", host) \
             or host.endswith((".local", ".localhost", ".internal", ".lan", ".home", ".arpa")):
         raise DownloadError("url_not_allowed")
@@ -56,11 +56,11 @@ def clean_url(raw) -> str:
 
 
 def check_public_host(url: str) -> None:
-    """Recusa domínio que aponta para a rede local: de lá, as portas publicadas do servidor são alcançáveis."""
+    """Refuses a domain that points to the local network: from there, the server's published ports are reachable."""
     try:
         infos = socket.getaddrinfo(urlsplit(url).hostname, None)
     except OSError:
-        return      # sem DNS: o yt-dlp devolve o erro de rede
+        return      # without DNS: yt-dlp returns the network error
     if any(not ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos):
         raise DownloadError("url_not_allowed")
 
@@ -108,7 +108,7 @@ def clean_options(b: dict, default_lang: str = "pt-BR", default_interval: int | 
     }
 
 
-# ── Cookies (opcional; o Instagram costuma exigir login) ─────────────────────
+# ── Cookies (optional; Instagram usually requires login) ─────────────────────
 
 def cookies_path() -> Path:
     return Path(get_db_path()).parent / "downloader-cookies.txt"
@@ -128,7 +128,7 @@ def save_cookies(text: str) -> None:
     dest = cookies_path()
     tmp = dest.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
-    # 0600 desde a criação: o arquivo equivale a uma senha
+    # 0600 from creation: the file is equivalent to a password
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
         f.write(text.replace("\r\n", "\n").strip() + "\n")
     try:
@@ -146,7 +146,7 @@ def delete_cookies() -> None:
 
 
 def cookies_status() -> dict:
-    """Só os domínios; os valores nunca saem do servidor."""
+    """Only the domains; the values never leave the server."""
     try:
         domains = sorted({c.domain.lstrip(".") for c in _load_jar(cookies_path())})
     except (OSError, http.cookiejar.LoadError, ValueError):
@@ -159,11 +159,11 @@ def cookies_status() -> dict:
 def build_command(url: str, options: dict, work_dir: str, cookies: str | None = None,
                   max_filesize: str = "10G") -> list[str]:
     q = options.get("quality", "1080")
-    # `res` usa o menor lado, então vale também para vídeo vertical. H.264/AAC toca em qualquer navegador.
+    # `res` uses the smaller side, so it also works for vertical video. H.264/AAC plays in any browser.
     sort = ("res" if q == "best" else f"res:{q}") + ",vcodec:h264,acodec:aac"
     cmd = [
         sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-simulate", "--newline", "--progress",
-        # sem o extrator genérico: só sites conhecidos pelo yt-dlp, nunca uma página qualquer
+        # without the generic extractor: only sites known to yt-dlp, never any arbitrary page
         "--use-extractors", "default,-generic",
         "--format", "bv*+ba/b", "--format-sort", sort,
         "--merge-output-format", "mp4/mkv", "--remux-video", "mp4>mp4/mov>mov/mkv",

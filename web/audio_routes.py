@@ -1,4 +1,4 @@
-"""API de áudio: qualidade das faixas (leitura), exportação e itens novos derivados (escopo write)."""
+"""Audio API: track quality (read), export and new derived items (write scope)."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def _video(path) -> dict:
 
 
 def _tracks(video: dict) -> list[dict]:
-    """Faixas de áudio pela ficha técnica; sem ficha ainda, lê o arquivo na hora."""
+    """Audio tracks from the technical data; without it yet, reads the file on the spot."""
     info = tech.get(video["id"])
     if info.get("status") == "ok":
         return info["audio"]
@@ -68,11 +68,11 @@ def _rate(video: dict, track: int) -> int:
 
 
 def _register(source: dict, filename: str, make) -> dict:
-    """Gera o arquivo com `make(destino)` e o cadastra como item novo do acervo, na mesma coleção."""
+    """Generates the file with `make(destination)` and registers it as a new archive item, in the same collection."""
     folder = sanitize_rel_folder(key_of(source["folder"]))
     target = Path(VIDEOS_PATH) / "RAW" / folder
     target.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=target, prefix=".audio-") as tmp:      # oculta: o scanner não vê
+    with tempfile.TemporaryDirectory(dir=target, prefix=".audio-") as tmp:      # hidden: the scanner does not see it
         work = Path(tmp) / f"out{Path(filename).suffix}"
         make(str(work))
         dest = free_name(target, filename)
@@ -112,7 +112,7 @@ def quality():
 @bp.get("/api/audio/item")
 @login_required
 def item():
-    """O que a página de um áudio mostra ao lado: de onde veio e os arquivos dele em cada formato."""
+    """What an audio page shows on the side: where it came from and its files in each format."""
     video = _video(request.args.get("video_path"))
     if not is_audio(video["raw_path"]):
         raise audio_edit.AudioError("kind_invalid")
@@ -127,7 +127,7 @@ def item():
              and r["spec"].get("kind") == "audio"]
     own = Path(video["raw_path"])
     fmt = own.suffix.lstrip(".").lower()
-    if own.is_file() and not any(f["fmt"] == fmt for f in files):     # o arquivo do próprio item
+    if own.is_file() and not any(f["fmt"] == fmt for f in files):     # the item's own file
         files.insert(0, {"id": None, "fmt": fmt, "abr": None, "size_bytes": own.stat().st_size,
                          "url": "/api/video?" + urlencode({"path": video["play_path"], "download": 1}),
                          "can_delete": False})
@@ -140,7 +140,7 @@ def item():
 @bp.get("/api/audio/export")
 @login_required
 def export():
-    """Baixa uma faixa no formato pedido. Nada fica no servidor."""
+    """Downloads a track in the requested format. Nothing stays on the server."""
     video = _video(request.args.get("video_path"))
     fmt = request.args.get("format", "wav")
     if fmt not in audio_edit.FORMATS:
@@ -155,14 +155,14 @@ def export():
                           _rate(video, track))
         handle = open(tmp, "rb")
     finally:
-        os.unlink(tmp)                  # o arquivo aberto continua legível até o envio terminar
+        os.unlink(tmp)                  # the open file remains readable until the transfer finishes
     return send_file(handle, as_attachment=True, download_name=_filename(None, video["name"], suffix))
 
 
 @bp.post("/api/audio/save")
 @scope_required("write")
 def save():
-    """Extrai ou converte uma faixa e guarda como áudio novo do acervo."""
+    """Extracts or converts a track and saves it as a new audio of the archive."""
     d = request.get_json(silent=True) or {}
     video = _video(d.get("video_path"))
     fmt = d.get("format", "wav")
@@ -179,7 +179,7 @@ def save():
 @bp.post("/api/audio/track")
 @scope_required("write")
 def set_track():
-    """Novo vídeo com a faixa de um áudio do acervo no lugar das atuais, ou somada a elas."""
+    """New video with the track of an archive audio replacing the current ones, or added to them."""
     d = request.get_json(silent=True) or {}
     video, audio = _video(d.get("video_path")), _video(d.get("audio_path"))
     mode, language = d.get("mode"), str(d.get("language") or "").strip().lower()
@@ -202,7 +202,7 @@ def set_track():
 @bp.get("/api/audio/info")
 @login_required
 def info():
-    """Metadados embutidos no arquivo, função das faixas e direitos."""
+    """Metadata embedded in the file, role of the tracks and rights."""
     video = _video(request.args.get("video_path"))
     try:
         ixml = audio_meta.read_ixml(audio_edit.source_of(video))
@@ -240,7 +240,7 @@ def speakers_get():
 @bp.post("/api/audio/speakers")
 @scope_required("write")
 def speakers_run():
-    """Coloca na fila a separação das vozes."""
+    """Queues the separation of the voices."""
     d = request.get_json(silent=True) or {}
     video = _video(d.get("video_path"))
     count = d.get("count") or 0

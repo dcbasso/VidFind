@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Conversor: tela `/convert`. As regras ficam em shared/convert.py; quem converte é o worker."""
+"""Converter: `/convert` screen. The rules are in shared/convert.py; the worker does the converting."""
 
 import os
 import re
@@ -83,7 +83,7 @@ def _source(video: dict) -> dict:
 
 
 def _externals(tracks) -> dict[int, dict]:
-    """Áudios do acervo citados nas faixas. Citar outra coisa (vídeo, id inexistente) deixa a faixa inválida."""
+    """Archive audios cited in the tracks. Citing anything else (video, nonexistent id) makes the track invalid."""
     out = {}
     for item in tracks if isinstance(tracks, list) else []:
         ref = str(item.get("src", "")) if isinstance(item, dict) else ""
@@ -99,9 +99,9 @@ def _externals(tracks) -> dict[int, dict]:
 
 
 def _public(row: dict) -> dict:
-    """Sem caminhos do servidor. O estado vem da etapa do job."""
+    """No server paths. The state comes from the job step."""
     step, job = row.get("step_status"), row.get("job_status")
-    if row.get("output_path") and (step == "completed" or row.get("job_id") is None):   # imagem não usa a fila
+    if row.get("output_path") and (step == "completed" or row.get("job_id") is None):   # images do not use the queue
         state = "ready"
     elif step == "failed":
         state = "failed"
@@ -146,14 +146,14 @@ def source():
             entry["error"] = str(exc)
         presets.append(entry)
     public = dict(src)
-    if kind == "video":            # sem os caminhos do servidor
+    if kind == "video":            # without the server paths
         public["transcripts"] = [{"key": k, "lang": (video.get("primary_lang") or "") if k == "main" else k}
                                  for k in sorted(src["transcripts"], key=lambda k: (k != "main", k))]
     data = {"video": {"name": video["name"], "play_path": video["play_path"]}, "kind": kind, "outputs": outputs,
             "source": public, "presets": presets, "max_items": convert.MAX_PER_REQUEST,
             "bases": {"video": convert.BASE, "audio": convert.AUDIO_BASE, "image": convert.IMAGE_BASE}}
     if kind == "video":
-        # `copy`: em quais contêineres o áudio entra sem recodificar (sem ficha ainda, o servidor confere no pedido)
+        # `copy`: in which containers the audio goes in without re-encoding (without technical data yet, the server checks on request)
         audios = [{"id": v["id"], "name": v["name"],
                    "copy": convert.copy_containers([t["codec"] for t in (tech.get(v["id"]).get("audio") or [])[:1]])}
                   for v in list_catalog_videos() if is_audio(v["raw_path"])]
@@ -165,7 +165,7 @@ def source():
 
 
 def _resolve(item: dict, src: dict) -> tuple[str | None, dict, list, dict]:
-    """(predefinido, spec, faixas, áudios citados) de um item pedido, já validados."""
+    """(preset, spec, tracks, cited audios) of a requested item, already validated."""
     if not isinstance(item, dict):
         raise convert.ConvertError("spec_invalid")
     preset = item.get("preset")
@@ -182,7 +182,7 @@ def _resolve(item: dict, src: dict) -> tuple[str | None, dict, list, dict]:
 @bp.post("/api/convert/check")
 @scope_required("read")
 def check():
-    """O que um ajuste vai gerar, sem criar nada."""
+    """What an adjustment will generate, without creating anything."""
     b = _body()
     video = _item(str(b.get("video_path", "")))
     if not video:
@@ -197,7 +197,7 @@ def check():
 @bp.post("/api/convert/plan")
 @scope_required("read")
 def plan():
-    """Lote: o que cada saída gera em cada arquivo, e o que fica de fora e por quê. Não cria nada."""
+    """Batch: what each output generates for each file, and what is left out and why. Creates nothing."""
     b = _body()
     paths, items = b.get("video_paths"), b.get("items") or []
     if not isinstance(paths, list) or not 1 <= len(paths) <= convert.MAX_BATCH:
@@ -207,7 +207,7 @@ def plan():
     videos = [v for v in (_item(str(p)) for p in dict.fromkeys(map(str, paths))) if v]
     if not videos:
         return _error("not_found", 404)
-    # a forma é conferida uma vez; erro aqui é do pedido, não de um arquivo
+    # the shape is checked once; an error here is the request's, not a file's
     totals = []
     for item in items:
         preset = item.get("preset") if isinstance(item, dict) else None
@@ -252,7 +252,7 @@ def create():
     if batch and not BATCH.fullmatch(batch):
         return _error("batch_invalid")
     src = _source(video)
-    # valida tudo antes de gravar qualquer coisa
+    # validates everything before writing anything
     plans = []
     for item in items:
         preset, spec, tracks, _ = _resolve(item, src)
@@ -261,7 +261,7 @@ def create():
     user = load_current_user()
     ids = [create_conversion(video["id"], user["id"], name, preset, spec, tracks, convert.playable(spec, src),
                              convert.estimate(spec, tracks, src), batch) for name, preset, spec, tracks in plans]
-    if src["kind"] == "image":            # leva menos de um segundo: não espera atrás da fila
+    if src["kind"] == "image":            # takes less than a second: does not wait behind the queue
         return _convert_images(video, ids, [spec for _, _, spec, _ in plans])
     names = [name or PRESET_NAMES.get(preset, "Personalizado") for name, preset, _, _ in plans]
     job = create_job(video_id=video["id"], created_by=user["id"],
@@ -273,7 +273,7 @@ def create():
 @bp.post("/api/video/web-copy")
 @scope_required("write")
 def web_copy():
-    """Pede de novo a cópia para web (o worker já cria sozinho; isto serve a quem apagou ou se ela falhou)."""
+    """Asks for the web copy again (the worker already creates it on its own; this serves those who deleted it or if it failed)."""
     video = _item(str(_body().get("video_path", "")))
     if not video:
         return _error("not_found", 404)
@@ -284,7 +284,7 @@ def web_copy():
 
 
 def _convert_images(video: dict, ids: list[int], specs: list[dict]):
-    """Gera todas ou nenhuma: se uma falhar, o que já saiu é desfeito."""
+    """Generates all or none: if one fails, what already came out is undone."""
     source_path, made = _source_path(video), []
     try:
         for cid, spec in zip(ids, specs):
@@ -311,7 +311,7 @@ def _invalid_name(exc):
 @bp.get("/api/convert")
 @scope_required("read")
 def listing():
-    """Com `video_path`, tudo o que já foi gerado daquele item; sem ele, o que a pessoa pediu."""
+    """With `video_path`, everything already generated from that item; without it, what the person requested."""
     path, batch = request.args.get("video_path", "").strip(), request.args.get("batch", "").strip()
     if batch:
         rows = list_conversions(user_id=load_current_user()["id"], batch=batch, limit=convert.MAX_BATCH * convert.MAX_PER_REQUEST)
@@ -328,8 +328,8 @@ def listing():
 @bp.get("/api/convert/extracted")
 @scope_required("read")
 def extracted():
-    """Áudios tirados de vídeos, um item por conteúdo (vídeo, faixa e trecho) com os formatos dentro.
-    Com `video_path`, só os daquele vídeo; `q` filtra pelo nome do vídeo; `sort` = name|-name|-created|created."""
+    """Audios taken from videos, one item per content (video, track and excerpt) with the formats inside.
+    With `video_path`, only those of that video; `q` filters by video name; `sort` = name|-name|-created|created."""
     path, only = request.args.get("video_path", "").strip(), None
     if path:
         video = _item(path)
@@ -355,7 +355,7 @@ def extracted():
                            "start": key[2], "end": key[3], "created_at": row["created_at"], "files": [],
                            "item_path": page["play_path"] if page else None}
         groups[key]["files"].append({k: state[k] for k in ("id", "spec", "size_bytes", "playable", "can_delete", "created_at")})
-    items = list(groups.values())                      # já vem do mais novo para o mais antigo
+    items = list(groups.values())                      # already comes from newest to oldest
     sort = request.args.get("sort", "name")
     if sort.lstrip("-") == "name":
         items.sort(key=lambda g: (g["video_name"].casefold(), g["track"], g["start"] or 0), reverse=sort == "-name")
@@ -396,7 +396,7 @@ def remove(cid: int):
     return jsonify({"ok": True})
 
 
-# ── Perfis da pessoa ─────────────────────────────────────────────────────────
+# ── The person's profiles ───────────────────────────────────────────────────
 
 @bp.get("/api/convert/profiles")
 @scope_required("read")

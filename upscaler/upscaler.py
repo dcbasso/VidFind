@@ -1,17 +1,17 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Serviço de super-resolução: amplia um arquivo de vídeo, um por vez.
+"""Super-resolution service: upscales a video file, one at a time.
 
-Real-ESRGAN e Real-CUGAN (quadro a quadro) vêm sempre. RTX Video Super Resolution e SeedVR2 só existem
-se a imagem foi construída com eles e há placa NVIDIA (ver `engines()`).
+Real-ESRGAN and Real-CUGAN (frame by frame) are always included. RTX Video Super Resolution and SeedVR2 only exist
+if the image was built with them and there is an NVIDIA card (see `engines()`).
 
-Só a rede interna do compose o alcança. Ele só lê e grava dentro de VIDEOS_PATH/.edits (arquivos
-intermediários que o indexer prepara); cortes, legenda e tamanho final continuam com o indexer.
+Only the compose internal network reaches it. It only reads and writes inside VIDEOS_PATH/.edits (intermediate
+files that the indexer prepares); cuts, subtitles and final size remain with the indexer.
 
-  GET    /health      motores que este serviço executa e a placa que ele enxerga
-  POST   /run         {engine, src, dst, side}  -> {id}   (src: vídeo ou imagem parada)
+  GET    /health      engines this service runs and the card it sees
+  POST   /run         {engine, src, dst, side}  -> {id}   (src: video or still image)
   GET    /run/<id>    {status: running|done|failed|canceled, progress, error}
-  DELETE /run/<id>    cancela
+  DELETE /run/<id>    cancels
 """
 
 from __future__ import annotations
@@ -41,12 +41,12 @@ TILE_GPU = int(os.environ.get("UPSCALE_TILE", "512"))
 TILE_CPU = 256
 PAD = 16
 SEEDVR2_PATH = os.environ.get("SEEDVR2_PATH", "/opt/seedvr2")
-# Ajuste para placas de 12 GB (parte do modelo fica na RAM, VAE em blocos). UPSCALE_SEEDVR2_ARGS substitui.
+# Tuning for 12 GB cards (part of the model stays in RAM, VAE in blocks). UPSCALE_SEEDVR2_ARGS replaces it.
 SEEDVR2_ARGS = ("--batch_size 5 --chunk_size 45 --temporal_overlap 3 --blocks_to_swap 32 --swap_io_components "
                 "--dit_offload_device cpu --vae_offload_device cpu --vae_encode_tiled --vae_decode_tiled")
 
 _ESRGAN = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/"
-# `bytes`: os projetos não publicam hash; o tamanho barra download incompleto ou trocado.
+# `bytes`: the projects do not publish hashes; the size blocks an incomplete or swapped download.
 MODELS = {
     "realesrgan":       {"file": "realesr-general-x4v3.pth", "url": _ESRGAN + "realesr-general-x4v3.pth", "bytes": 4885111},
     "realesrgan_anime": {"file": "realesr-animevideov3.pth", "url": _ESRGAN + "realesr-animevideov3.pth", "bytes": 2504012},
@@ -60,7 +60,7 @@ class Canceled(Exception):
 
 
 def fetch_model(engine: str) -> str:
-    """Caminho do peso, baixando na primeira vez."""
+    """Path of the weight, downloading it the first time."""
     m = MODELS[engine]
     dest = Path(MODELS_PATH) / m["file"]
     if dest.exists():
@@ -68,7 +68,7 @@ def fetch_model(engine: str) -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         got = Path(tmp) / "download"
-        print(f"Baixando {m['url']}", flush=True)
+        print(f"Downloading {m['url']}", flush=True)
         urllib.request.urlretrieve(m["url"], got)
         if got.stat().st_size != m["bytes"]:
             raise RuntimeError(f"download do modelo com tamanho inesperado ({got.stat().st_size} bytes)")
@@ -77,7 +77,7 @@ def fetch_model(engine: str) -> str:
                 member = next((n for n in z.namelist() if n.rsplit("/", 1)[-1] == m["file"]), None)
                 if not member:
                     raise RuntimeError(f"{m['file']} não está no pacote do modelo")
-                got.write_bytes(z.read(member))     # o nome de destino é nosso: nada de extrair por caminho do zip
+                got.write_bytes(z.read(member))     # the destination name is ours: nothing extracted by the zip path
         os.replace(got, dest)
     return str(dest)
 
@@ -88,13 +88,13 @@ def hardware() -> dict:
         if torch.cuda.is_available():
             p = torch.cuda.get_device_properties(0)
             return {"nvidia": True, "name": p.name, "vram_gb": round(p.total_memory / 1024 ** 3, 1)}
-    except Exception as exc:      # driver incompatível não pode derrubar o serviço: cai para CPU
-        print(f"GPU indisponível: {exc}", flush=True)
+    except Exception as exc:      # an incompatible driver cannot bring the service down: falls back to CPU
+        print(f"GPU unavailable: {exc}", flush=True)
     return {"nvidia": False, "name": "", "vram_gb": 0}
 
 
 def has_ngx() -> bool:
-    """O RTX VSR precisa da libnvidia-ngx do driver, que instalações "headless" não trazem."""
+    """RTX VSR needs the driver's libnvidia-ngx, which "headless" installs do not ship."""
     try:
         ctypes.CDLL("libnvidia-ngx.so.1")
         return True
@@ -103,7 +103,7 @@ def has_ngx() -> bool:
 
 
 def engines() -> list[str]:
-    """O que este container executa agora. Os extras dependem da imagem e da placa."""
+    """What this container runs now. The extras depend on the image and the card."""
     found = list(MODELS)
     if HARDWARE.get("nvidia"):
         if importlib.util.find_spec("nvvfx") and has_ngx():
@@ -114,13 +114,13 @@ def engines() -> list[str]:
 
 
 def rtx_size(width: int, height: int, side: int) -> tuple[int, int]:
-    """Tamanho pedido ao RTX VSR: o lado menor em `side`, até 4x, com lados pares."""
+    """Size requested from RTX VSR: the shorter side at `side`, up to 4x, with even sides."""
     scale = min(4.0, max(1.0, side / min(width, height))) if side else 2.0
     return int(round(width * scale / 2)) * 2, int(round(height * scale / 2)) * 2
 
 
 def rtx_model(side: int):
-    """`make` do RTX VSR: a placa amplia o quadro inteiro direto para o tamanho final."""
+    """RTX VSR `make`: the card upscales the whole frame straight to the final size."""
     def make(width: int, height: int):
         import numpy as np
         import torch
@@ -133,7 +133,7 @@ def rtx_model(side: int):
 
         def fn(frame):
             x = torch.from_numpy(np.array(frame)).cuda().permute(2, 0, 1).float() / 255.0
-            y = torch.from_dlpack(sr.run(x.contiguous()).image).clone()   # o buffer é reusado no próximo quadro
+            y = torch.from_dlpack(sr.run(x.contiguous()).image).clone()   # the buffer is reused on the next frame
             torch.cuda.current_stream().synchronize()
             return (y.permute(1, 2, 0).clamp(0, 1) * 255.0).round().byte().cpu().numpy()
 
@@ -142,12 +142,12 @@ def rtx_model(side: int):
 
 
 def tiled_model(run, scale: int, tile: int):
-    """`make` dos modelos de imagem (escala fixa, em blocos)."""
+    """`make` of the image models (fixed scale, in blocks)."""
     return lambda w, h: (lambda frame: upscale_frame(frame, run, scale, tile), w * scale, h * scale)
 
 
 def load_model(engine: str):
-    """(função que amplia um bloco RGB uint8, escala, tamanho do bloco)."""
+    """(function that upscales a uint8 RGB block, scale, block size)."""
     import numpy as np
     import torch
     from spandrel import ImageModelDescriptor, ModelLoader
@@ -175,7 +175,7 @@ def load_model(engine: str):
 
 
 def upscale_frame(frame, run, scale: int, tile: int, pad: int = PAD):
-    """Amplia em blocos com sobreposição (a memória não cresce com a resolução)."""
+    """Upscales in overlapping blocks (memory does not grow with the resolution)."""
     import numpy as np
 
     h, w = frame.shape[:2]
@@ -203,15 +203,15 @@ def probe(src: str) -> tuple[int, int, str, float]:
 
 
 def process(src: str, dst: str, make, side: int, progress, canceled) -> None:
-    """Decodifica quadros com ffmpeg, amplia e codifica. O áudio vai copiado do arquivo de entrada.
-    `make(largura, altura)` devolve (função que amplia um quadro, largura e altura de saída)."""
+    """Decodes frames with ffmpeg, upscales and encodes. The audio is copied from the input file.
+    `make(width, height)` returns (function that upscales a frame, output width and height)."""
     import numpy as np
 
     width, height, fps, duration = probe(src)
     enlarge, out_w, out_h = make(width, height)
     total = max(1, round(duration * float(fps)))
     size = width * height * 3
-    # modelo de escala fixa (2x, 4x): reduz já na saída para o lado pedido
+    # fixed-scale model (2x, 4x): reduces right at the output to the requested side
     vf = []
     if side and min(out_w, out_h) > side:
         vf = ["-vf", f"scale=w='if(gte(iw,ih),-2,{side})':h='if(gte(iw,ih),{side},-2)':flags=lanczos"]
@@ -250,7 +250,7 @@ IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 
 def process_image(src: str, dst: str, make, side: int) -> None:
-    """Amplia uma imagem parada e grava PNG."""
+    """Upscales a still image and writes PNG."""
     import numpy as np
 
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
@@ -273,7 +273,7 @@ def process_image(src: str, dst: str, make, side: int) -> None:
 
 
 def run_seedvr2(src: str, dst: str, side: int, progress, canceled) -> None:
-    """SeedVR2 pela linha de comando do próprio projeto. Ele não leva o áudio: entra depois, copiado."""
+    """SeedVR2 through the project's own command line. It does not carry the audio: that is added afterwards, copied."""
     with tempfile.TemporaryDirectory(dir=Path(dst).parent) as tmp:
         cmd = [sys.executable, str(Path(SEEDVR2_PATH) / "inference_cli.py"), src, "--output", tmp,
                "--output_format", "mp4", "--video_backend", "ffmpeg", "--resolution", str(side or 1080),
@@ -347,19 +347,19 @@ def work(run_id: str, engine: str, src: str, dst: str, side: int) -> None:
                     if "out of memory" not in str(exc).lower() or tile <= 128:
                         raise
                     tile //= 2
-                    print(f"Sem memória na GPU: repetindo com blocos de {tile}px", flush=True)
+                    print(f"Out of GPU memory: retrying with {tile}px blocks", flush=True)
                     import torch
                     torch.cuda.empty_cache()
         state.update(status="done", progress=100.0)
     except Canceled:
         state.update(status="canceled")
     except Exception as exc:
-        print(f"Falha: {exc}", flush=True)
+        print(f"Failed: {exc}", flush=True)
         state.update(status="failed", error=str(exc)[-300:])
     finally:
         if state["status"] != "done":
             Path(dst).unlink(missing_ok=True)
-        try:                              # devolve a VRAM para o Whisper e o Ollama
+        try:                              # gives the VRAM back to Whisper and Ollama
             run = None
             import gc
             import torch
@@ -405,7 +405,7 @@ class Handler(BaseHTTPRequestHandler):
         if not _busy.acquire(blocking=False):
             return self._send(409, {"error": "busy"})
         run_id = uuid.uuid4().hex
-        RUNS.clear()                     # um por vez: só o atual interessa
+        RUNS.clear()                     # one at a time: only the current one matters
         RUNS[run_id] = {"status": "running", "progress": 0.0, "error": "", "cancel": False}
         threading.Thread(target=work, args=(run_id, engine, src, dst, side), daemon=True).start()
         self._send(202, {"id": run_id})
@@ -417,7 +417,7 @@ class Handler(BaseHTTPRequestHandler):
         state["cancel"] = True
         self._send(200, {"ok": True})
 
-    def log_message(self, *args):        # a consulta de progresso encheria o log
+    def log_message(self, *args):        # the progress queries would fill the log
         pass
 
 
@@ -425,5 +425,5 @@ HARDWARE: dict = {"nvidia": False, "name": "", "vram_gb": 0}
 
 if __name__ == "__main__":
     HARDWARE.update(hardware())
-    print(f"Upscaler em :{PORT} ({HARDWARE['name'] or 'CPU'})", flush=True)
+    print(f"Upscaler on :{PORT} ({HARDWARE['name'] or 'CPU'})", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

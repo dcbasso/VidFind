@@ -1,6 +1,6 @@
-"""Campos personalizados: o admin define (para uma coleção ou para todas), a pessoa preenche por vídeo.
+"""Custom fields: the admin defines them (for one collection or for all), the person fills them in per video.
 
-A IA só sugere: nada do que ela propõe é gravado sem uma pessoa salvar."""
+The AI only suggests: nothing it proposes is saved without a person saving it."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _name(name: str, collection_id: int | None, field_id: int | None, db_path: s
     name = " ".join(str(name or "").split())
     if not name or len(name) > MAX_NAME:
         raise FieldError("invalid_name")
-    for f in definitions(db_path):          # o mesmo vídeo não pode ter dois campos com o mesmo nome
+    for f in definitions(db_path):          # the same video cannot have two fields with the same name
         clash = collection_id is None or f["collection_id"] is None or f["collection_id"] == collection_id
         if f["id"] != field_id and clash and f["name"].casefold() == name.casefold():
             raise FieldError("duplicate", 409)
@@ -98,7 +98,7 @@ def create(name, kind: str, options=None, collection_id=None, db_path: str | Non
 
 
 def update(field_id: int, name=None, options=None, db_path: str | None = None) -> dict:
-    """Nome e opções. Tipo e coleção não mudam: os valores gravados deixariam de fazer sentido."""
+    """Name and options. Type and collection do not change: the saved values would stop making sense."""
     current = get(field_id, db_path)
     name = _name(current["name"] if name is None else name, current["collection_id"], field_id, db_path)
     options = current["options"] if options is None else _options(current["type"], options)
@@ -113,7 +113,7 @@ def delete(field_id: int, db_path: str | None = None) -> None:
 
 
 def normalize(field: dict, value) -> str | None:
-    """Valor como é gravado, ou None para apagar. Levanta FieldError se não couber no tipo."""
+    """Value as it is stored, or None to delete. Raises FieldError if it does not fit the type."""
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     kind = field["type"]
@@ -155,7 +155,7 @@ def applies(field: dict, folder: str | None) -> bool:
 
 
 def for_video(video: dict, db_path: str | None = None) -> list[dict]:
-    """Campos que valem para a coleção do vídeo, com o valor atual (ou None)."""
+    """Fields that apply to the video's collection, with the current value (or None)."""
     saved = {r["field_id"]: r for r in _query(
         "SELECT v.field_id, v.value, v.source, v.updated_at, u.name AS updated_by FROM video_field_values v "
         "LEFT JOIN users u ON u.id = v.updated_by WHERE v.video_id = ?", (video["id"],), db_path)}
@@ -171,7 +171,7 @@ def for_video(video: dict, db_path: str | None = None) -> list[dict]:
 
 
 def save(video: dict, values: dict, user_id: int, from_ai=(), db_path: str | None = None) -> None:
-    """Grava só o que veio em `values` ({id do campo: valor}). Valor vazio apaga. Tudo ou nada."""
+    """Saves only what came in `values` ({field id: value}). An empty value deletes. All or nothing."""
     if not isinstance(values, dict):
         raise FieldError("invalid_value")
     allowed = {str(f["id"]): f for f in for_video(video, db_path)}
@@ -206,7 +206,7 @@ def save(video: dict, values: dict, user_id: int, from_ai=(), db_path: str | Non
 
 
 def by_video(db_path: str | None = None) -> dict[int, list[dict]]:
-    """video_id → campos preenchidos que valem para a coleção atual dele (Acervo e assistente)."""
+    """video_id → filled fields that apply to its current collection (Library and assistant)."""
     defs = {f["id"]: f for f in definitions(db_path)}
     out: dict[int, list[dict]] = {}
     for r in _query("SELECT v.video_id, v.field_id, v.value, x.folder FROM video_field_values v "
@@ -219,7 +219,7 @@ def by_video(db_path: str | None = None) -> dict[int, list[dict]]:
 
 
 def search(text: str, folder: str = "", db_path: str | None = None) -> list[dict]:
-    """Vídeos com algum campo que contém o texto (sem diferenciar maiúsculas); `folder` = coleção."""
+    """Videos with some field containing the text (case-insensitive); `folder` = collection."""
     text = str(text or "").strip().casefold()
     if len(text) < 2:
         return []
@@ -236,7 +236,7 @@ def search(text: str, folder: str = "", db_path: str | None = None) -> list[dict
     return out[:MAX_HITS]
 
 
-# ── sugestão pela IA ──────────────────────────────────────────────────────────
+# ── AI suggestion ───────────────────────────────────────────────────────────
 
 def messages(video_name: str, targets: list[dict], speech: str, scenes: str) -> list[dict]:
     lines = []
@@ -258,7 +258,7 @@ def messages(video_name: str, targets: list[dict], speech: str, scenes: str) -> 
 
 
 def parse(text: str, targets: list[dict]) -> dict[str, str]:
-    """Sugestões válidas da resposta do modelo; o que não couber no tipo é descartado."""
+    """Valid suggestions from the model's answer; what does not fit the type is discarded."""
     try:
         raw = edits.extract_json(text).get("values")
     except edits.EditError:

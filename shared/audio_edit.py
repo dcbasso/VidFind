@@ -1,8 +1,8 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Arquivos derivados de áudio: exportar uma faixa em outro formato e trocar ou somar faixa num vídeo.
+"""Files derived from audio: export a track in another format and swap or add a track in a video.
 
-O original nunca é alterado. Os comandos saem de listas fechadas; nada que a pessoa escreve vira opção."""
+The original is never changed. The commands come from closed lists; nothing the person writes becomes an option."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import json
 import subprocess
 from pathlib import Path
 
-FORMATS = {                     # formato -> (extensão, opções do ffmpeg)
+FORMATS = {                     # format -> (extension, ffmpeg options)
     "wav": (".wav", ["-c:a", "pcm_s16le"]),
     "wav24": (".wav", ["-c:a", "pcm_s24le"]),
     "flac": (".flac", ["-c:a", "flac"]),
@@ -43,7 +43,7 @@ MAX_FADE = 30.0
 
 
 def adjustments(values, duration: float) -> dict:
-    """Valida corte, fade e normalização pedidos. Campo vazio = não mexer."""
+    """Validates the requested cut, fade and normalization. Empty field = leave as is."""
     def number(key, low, high):
         raw = values.get(key)
         if raw in (None, ""):
@@ -52,7 +52,7 @@ def adjustments(values, duration: float) -> dict:
             v = float(raw)
         except (TypeError, ValueError):
             raise AudioError(f"{key}_invalid") from None
-        if not low <= v <= high:                  # NaN também cai aqui
+        if not low <= v <= high:                  # NaN also lands here
             raise AudioError(f"{key}_invalid")
         return v
 
@@ -73,7 +73,7 @@ def adjustments(values, duration: float) -> dict:
 
 
 def _loudnorm(cut: list[str], src: str, track: int, target: float, rate: int) -> str:
-    """Duas passadas: mede o trecho e aplica um ganho linear (não comprime a dinâmica quando há folga)."""
+    """Two passes: measures the excerpt and applies a linear gain (does not compress the dynamics when there is headroom)."""
     base = f"loudnorm=I={target}:TP=-1.5:LRA=11"
     log = run([*cut, "-i", src, "-map", f"0:a:{track - 1}", "-af", base + ":print_format=json", "-f", "null", "-"])
     found = json.loads(log[log.rindex("{"):log.rindex("}") + 1])
@@ -81,18 +81,18 @@ def _loudnorm(cut: list[str], src: str, track: int, target: float, rate: int) ->
         raise AudioError("silent", 422)
     return (f"{base}:linear=true:measured_I={found['input_i']}:measured_TP={found['input_tp']}:"
             f"measured_LRA={found['input_lra']}:measured_thresh={found['input_thresh']}:"
-            f"offset={found['target_offset']},aresample={rate}")          # o loudnorm sai em 192 kHz
+            f"offset={found['target_offset']},aresample={rate}")          # loudnorm outputs at 192 kHz
 
 
 def export(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, adjust: dict | None = None,
            rate: int = 48000) -> None:
-    """Uma faixa em um arquivo só de áudio, com os metadados do original."""
+    """One track into an audio-only file, with the original's metadata."""
     run(command(src, dst, fmt, track, mono, adjust, rate))
 
 
 def command(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, adjust: dict | None = None,
             rate: int = 48000) -> list[str]:
-    """Argumentos do ffmpeg para `export`. Com normalização, mede o trecho antes (roda o ffmpeg uma vez)."""
+    """ffmpeg arguments for `export`. With normalization, measures the excerpt first (runs ffmpeg once)."""
     if fmt not in FORMATS:
         raise AudioError("format_invalid")
     a = adjust or {}
@@ -109,7 +109,7 @@ def command(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, ad
     if a.get("fade_out") and a.get("length"):
         filters.append(f"afade=t=out:st={a['length'] - a['fade_out']:.3f}:d={a['fade_out']}")
     cmd = [*cut, "-i", src, "-map", f"0:a:{track - 1}", "-map_metadata", "0", *FORMATS[fmt][1]]
-    if fmt == "opus":                  # o libopus recusa alguns arranjos, como o 5.1(side)
+    if fmt == "opus":                  # libopus refuses some layouts, such as 5.1(side)
         filters.append("aformat=channel_layouts=7.1|5.1|stereo|mono")
     if filters:
         cmd += ["-af", ",".join(filters)]
@@ -122,7 +122,7 @@ def command(src: str, dst: str, fmt: str, track: int = 1, mono: bool = False, ad
 
 def set_track(video: str, audio: str, dst: str, mode: str, duration: float, existing: int,
               language: str = "") -> None:
-    """Novo vídeo com o áudio trocado (`replace`) ou somado (`add`). A imagem é copiada, sem recodificar."""
+    """New video with the audio replaced (`replace`) or added (`add`). The picture is copied, without re-encoding."""
     if mode not in ("replace", "add"):
         raise AudioError("mode_invalid")
     keep = existing if mode == "add" else 0
@@ -134,12 +134,12 @@ def set_track(video: str, audio: str, dst: str, mode: str, duration: float, exis
     if language:
         cmd += [f"-metadata:s:a:{keep}", f"language={language}"]
     if duration:
-        cmd += ["-t", f"{duration:.3f}"]          # o vídeo manda na duração
+        cmd += ["-t", f"{duration:.3f}"]          # the video dictates the duration
     run(cmd + [dst])
 
 
 def source_of(video: dict) -> str:
-    """O original; a versão do player se ele não estiver mais no disco."""
+    """The original; the player version if it is no longer on disk."""
     for path in (video.get("raw_path"), video.get("play_path")):
         if path and Path(path).exists():
             return path

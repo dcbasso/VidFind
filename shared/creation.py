@@ -1,10 +1,10 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Criação (fase 1): elementos, projetos e roteiro em cenas.
+"""Creation (phase 1): elements, projects and script in scenes.
 
-Só texto e validação, sem banco nem rede. Um *elemento* é qualquer coisa que precisa sair igual
-(pessoa, animal, veículo, objeto, ambiente, outro). Um *projeto* junta enredo, elementos e cenas.
-O prompt do roteiro é montado aqui a partir das fichas: o modelo nunca "redescreve" um elemento.
+Only text and validation, with no database or network. An *element* is anything that must come out the same
+(person, animal, vehicle, object, environment, other). A *project* joins plot, elements and scenes.
+The script prompt is built here from the records: the model never "redescribes" an element.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 import re
 import secrets
 
-# tipo -> campos da ficha (a ordem é a da tela). Todos opcionais; `notes` é o campo livre de todos.
+# type -> record fields (the order is the screen's). All optional; `notes` is the free field of all.
 KINDS = {
     "person": ("age", "gender", "height", "body", "skin", "eyes", "face", "hair", "beard", "marks",
                "accessories", "outfit", "voice", "personality", "notes"),
@@ -24,7 +24,7 @@ KINDS = {
     "environment": ("place", "era", "time_of_day", "weather", "light", "palette", "fixed_objects", "notes"),
     "other": ("details", "color", "size", "notes"),
 }
-GALLERY = "images"      # `kind` do projeto de imagens
+GALLERY = "images"      # `kind` of the image project
 OUTPUTS = ("video", "ebook", "both")
 FORMATS = ("16:9", "9:16", "1:1")
 LANGUAGES = ("pt-BR", "en", "es")
@@ -72,7 +72,7 @@ def clean_kind(kind) -> str:
 
 
 def clean_element_data(kind: str, raw) -> dict:
-    """Só os campos do tipo; vazios são descartados."""
+    """Only the fields of the type; empty ones are discarded."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
@@ -86,25 +86,25 @@ def clean_element_data(kind: str, raw) -> dict:
 
 
 def clean_scene(raw, element_ids: set[int], used_ids: set[str]) -> dict:
-    """Uma cena. Elementos fora do projeto são descartados; o `id` é estável (imagens virão presas a ele)."""
+    """One scene. Elements outside the project are discarded; the `id` is stable (images will be attached to it)."""
     if not isinstance(raw, dict):
         raise CreationError("scene_invalid")
     sc = {k: _text(raw.get(k), MAX_FIELD, k) for k in SCENE_TEXT}
     sid = str(raw.get("id") or "")
     if not re.fullmatch(r"s[0-9a-f]{1,12}", sid) or sid in used_ids:
-        sid = "s" + secrets.token_hex(5)     # nunca reaproveitado: as imagens da cena ficam presas ao id
+        sid = "s" + secrets.token_hex(5)     # never reused: the scene images stay attached to the id
     used_ids.add(sid)
     sc["id"] = sid
     ids = raw.get("elements") or []
     if not isinstance(ids, list):
         raise CreationError("scene_invalid")
     sc["elements"] = list(dict.fromkeys(i for i in ids if isinstance(i, int) and i in element_ids))
-    # quais vão como imagem (até 3); vazio = os primeiros com referência aprovada
+    # which ones go as images (up to 3); empty = the first ones with an approved reference
     refs = raw.get("refs") or []
     if not isinstance(refs, list):
         raise CreationError("scene_invalid")
     sc["refs"] = [i for i in sc["elements"] if i in refs][:3]
-    # trecho da animação que entra no vídeo, em segundos (0 no fim = até o fim)
+    # excerpt of the animation that goes into the video, in seconds (0 at the end = until the end)
     for key in ("trim_start", "trim_end"):
         try:
             value = float(raw.get(key) or 0)
@@ -133,7 +133,7 @@ def clean_scene(raw, element_ids: set[int], used_ids: set[str]) -> dict:
 
 
 def clean_project_data(raw, current: dict | None = None) -> dict:
-    """Mescla `raw` sobre `current` (PATCH parcial) e valida tudo."""
+    """Merges `raw` over `current` (partial PATCH) and validates everything."""
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
@@ -172,7 +172,7 @@ def clean_project_data(raw, current: dict | None = None) -> dict:
 
 
 def clean_book(raw, element_ids: set[int]) -> dict:
-    """Ebook do projeto: capítulos com id estável (as ilustrações ficam presas a ele)."""
+    """Project ebook: chapters with a stable id (the illustrations are attached to it)."""
     raw = raw or {}
     if not isinstance(raw, dict):
         raise CreationError("book_invalid")
@@ -205,7 +205,7 @@ def clean_book(raw, element_ids: set[int]) -> dict:
     return book
 
 
-# ── Roteiro ──────────────────────────────────────────────────────────────────
+# ── Script ───────────────────────────────────────────────────────────────────
 
 SCRIPT_SYSTEM = """Você é roteirista. Divide um enredo em cenas curtas para produção por IA.
 Responda SOMENTE um JSON no formato:
@@ -259,7 +259,7 @@ def rewrite_messages(project: dict, elements: list[dict], scene: dict, instructi
 
 
 def parse_script(text: str, elements: list[dict]) -> list[dict]:
-    """JSON do modelo -> cenas com ids de elementos. Levanta CreationError se não der para aproveitar."""
+    """Model JSON -> scenes with element ids. Raises CreationError if it cannot be used."""
     m = re.search(r"\{.*\}", text or "", re.S)
     try:
         data = json.loads(m.group(0)) if m else None

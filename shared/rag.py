@@ -1,8 +1,8 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""RAG sobre o acervo: recuperação (Meilisearch híbrido), prompt e citações validadas.
+"""RAG over the archive: retrieval (Meilisearch hybrid), prompt and validated citations.
 
-Funções puras (exceto `retrieve`) para serem testadas sem Meilisearch nem modelo.
+Pure functions (except `retrieve`) so they can be tested without Meilisearch or a model.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ SEMANTIC_MIN_SCORE = 0.72
 MAX_SNIPPETS = 12
 MAX_SNIPPET_CHARS = 600
 MAX_HISTORY = 6
-MIN_WORDS = 4          # fala mais curta ("Tá.", "Mais focada.") só entra se repetir uma palavra da pergunta
+MIN_WORDS = 4          # a shorter utterance ("Tá.", "Mais focada.") only gets in if it repeats a word of the question
 
 SYSTEM_PROMPT = """Você responde perguntas sobre um acervo de vídeos usando SOMENTE os trechos numerados enviados abaixo.
 
@@ -58,7 +58,7 @@ nos nós ele ela eles elas meu minha meus minhas seu sua seus suas isso isto aqu
 
 
 def quoted_terms(question: str) -> list[str]:
-    """Termos entre aspas: o usuário quer a palavra EXATA ("peraí"), não o assunto."""
+    """Quoted terms: the user wants the EXACT word ("peraí"), not the topic."""
     out = []
     for m in _QUOTED.finditer(question):
         t = (m.group(1) or m.group(2)).strip()
@@ -68,7 +68,7 @@ def quoted_terms(question: str) -> list[str]:
 
 
 def content_query(question: str) -> str:
-    """A pergunta sem palavras de enchimento ("foi dito alguma vez…"), para a parte por palavras."""
+    """The question without filler words ("foi dito alguma vez…"), for the word-based part."""
     words = [w for w in re.findall(r"\w+", question, re.U) if len(w) >= 3 and w.lower() not in _STOP]
     return " ".join(words)
 
@@ -78,18 +78,18 @@ def _norm(text: str) -> str:
 
 
 def _shares_word(text: str, question: str) -> bool:
-    """A fala curta repete (pelo radical) alguma palavra relevante da pergunta?"""
+    """Does the short utterance repeat (by stem) some relevant word of the question?"""
     body = _norm(text)
     return any(_norm(t)[: max(4, len(t) - 2)] in body for t in content_query(question).split())
 
 
 def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
              limit: int = MAX_SNIPPETS, trace: list | None = None) -> list[dict]:
-    """Busca falas + cenas. Várias consultas, nesta ordem de prioridade:
-    1) cada termo entre aspas como FRASE EXATA (só palavras-chave);
-    2) a pergunta sem palavras vazias (híbrido);
-    3) a pergunta inteira (híbrido).
-    Cai para palavra-chave se o embedder falhar."""
+    """Searches speech + scenes. Several queries, in this order of priority:
+    1) each quoted term as an EXACT PHRASE (keywords only);
+    2) the question without stop words (hybrid);
+    3) the whole question (hybrid).
+    Falls back to keyword if the embedder fails."""
     headers = {"Authorization": f"Bearer {meili_key}", "Content-Type": "application/json"}
     flt = collections.meili_filter(folder) if folder else ""
 
@@ -123,7 +123,7 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
             if trace is not None:
                 trace.append({"query": q, "mode": "hybrid" if hybrid else "keyword", "error": True})
             if i == len(plan) - 1 and not merged:
-                raise                      # nenhuma consulta funcionou: erro de verdade
+                raise                      # no query worked: a real error
             continue
         before = len(merged)
         if trace is not None:
@@ -132,8 +132,8 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
         for h in hits:
             text = h.get("text") or ""
             if hybrid and text and len(text.split()) < MIN_WORDS and not _shares_word(text, question):
-                continue                 # ruído semântico: fala curta casa com tudo e com nada
-            # o mesmo instante em outro idioma é o mesmo trecho: fica o mais bem colocado
+                continue                 # semantic noise: a short utterance matches everything and nothing
+            # the same instant in another language is the same excerpt: the best ranked one stays
             key = (h.get("video_path"), h.get("start"), h.get("_federation", {}).get("indexUid"))
             if key not in seen:
                 seen.add(key)
@@ -144,7 +144,7 @@ def retrieve(meili_url: str, meili_key: str, question: str, folder: str = "",
 
 
 def to_snippets(hits: list[dict]) -> list[dict]:
-    """Hits do Meilisearch -> trechos numerados a partir de 1."""
+    """Meilisearch hits -> excerpts numbered from 1."""
     out = []
     for h in hits[:MAX_SNIPPETS]:
         is_scene = h.get("_federation", {}).get("indexUid") == "video_scenes"
@@ -173,7 +173,7 @@ def format_context(snippets: list[dict]) -> str:
 
 
 def build_messages(question: str, snippets: list[dict], history: list[dict] | None = None) -> list[dict]:
-    """system + últimas mensagens da conversa + pergunta com os trechos recuperados."""
+    """system + last messages of the conversation + question with the retrieved excerpts."""
     msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
     for m in (history or [])[-MAX_HISTORY:]:
         if m["role"] in ("user", "assistant") and m.get("content"):
@@ -184,9 +184,9 @@ def build_messages(question: str, snippets: list[dict], history: list[dict] | No
 
 
 def validate_citations(answer: str, snippets: list[dict]) -> tuple[str, list[dict]]:
-    """Remove citações `[n]` que não existem nos trechos; devolve (texto, fontes citadas).
+    """Removes `[n]` citations that do not exist in the excerpts; returns (text, cited sources).
 
-    Citação inventada nunca chega ao usuário; as fontes vêm só do que foi realmente citado.
+    An invented citation never reaches the user; the sources come only from what was actually cited.
     """
     valid = {s["n"]: s for s in snippets}
     cited: list[int] = []
@@ -206,7 +206,7 @@ def validate_citations(answer: str, snippets: list[dict]) -> tuple[str, list[dic
 
 
 def fetch_transcript(meili_url: str, meili_key: str, video_path: str) -> list[dict]:
-    """Todas as falas de um vídeo, em ordem (para skills que trabalham sobre o vídeo inteiro)."""
+    """All the speech of a video, in order (for skills that work on the whole video)."""
     headers = {"Authorization": f"Bearer {meili_key}", "Content-Type": "application/json"}
     body = {
         "q": "", "limit": 10000, "filter": f'video_path = "{_escape(video_path)}"',

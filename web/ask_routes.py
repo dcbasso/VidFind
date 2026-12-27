@@ -1,6 +1,6 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""POST /api/ask — perguntas sobre o acervo (RAG, resposta em SSE) e conversas por usuário."""
+"""POST /api/ask — questions about the archive (RAG, SSE answer) and conversations per user."""
 
 import json
 import os
@@ -35,7 +35,7 @@ def _sse(event: str, data: dict) -> str:
 
 
 def _pick_model(me: dict, model_id):
-    """Modelo pedido, desde que liberado para o perfil; sem pedido, o padrão do perfil."""
+    """Requested model, as long as it is allowed for the role; without a request, the role's default."""
     allowed = list_ai_models_for_role(me["role"])
     if not allowed:
         return None
@@ -45,7 +45,7 @@ def _pick_model(me: dict, model_id):
 
 
 def stream_run(conv_id: int, events=None):
-    """Começa (com `events`) ou reata a resposta de uma conversa, em SSE."""
+    """Starts (with `events`) or reattaches the answer of a conversation, in SSE."""
     if events is not None and not chat_runs.start(conv_id, events):
         return jsonify({"error": "busy"}), 409
     stream = chat_runs.follow(conv_id)
@@ -93,7 +93,7 @@ def ask():
     params = ai.ai_params()
 
     def debug_info(m: dict, **extra) -> dict | None:
-        """Só vai para a tela de quem ligou o modo debug no perfil."""
+        """Only goes to the screen of those who turned debug mode on in the profile."""
         if not debug:
             return None
         return {"model": full["model"], "provider": full["provider_kind"], "queue_busy": busy,
@@ -127,7 +127,7 @@ def ask():
             if tools_used:
                 yield _sse("error", {"error": "model_failed"})
             else:
-                yield from generate()            # modelo sem suporte a ferramentas: busca simples
+                yield from generate()            # model without tool support: plain search
             return
         answer, cited = rag.validate_citations(agent_mod.drop_listed_names(text, ctx.listed), ctx.pool)
         if ctx.listed:
@@ -161,7 +161,7 @@ def ask():
             for chunk in stream:
                 delta = chunk.choices[0].delta.content if chunk.choices else None
                 if chunk.choices is not None and not chunk.choices:
-                    meter.usage(chunk)          # chunk final só com o uso
+                    meter.usage(chunk)          # final chunk with the usage only
                 if delta:
                     parts.append(delta)
                     meter.token(chunk)
@@ -178,7 +178,7 @@ def ask():
                             "debug": debug_info(m, search_ms=search_ms, snippets=len(snippets), queries=trace,
                                                 cited=len(cited))})
 
-    add_ai_message(conv["id"], "user", question)          # gravada já: aparece em qualquer tela
+    add_ai_message(conv["id"], "user", question)          # saved already: shows up on any screen
     return stream_run(conv["id"], generate_agent() if use_agent else generate())
 
 

@@ -1,9 +1,9 @@
 # VidFind — https://github.com/dcbasso/VidFind
 # Copyright (c) 2025 Dante Basso. MIT License.
-"""Ebook (fase 3): prompts do sumário e dos capítulos, e exportação para HTML, EPUB e PDF.
+"""Ebook (phase 3): prompts for the outline and the chapters, and export to HTML, EPUB and PDF.
 
-Os exportadores recebem um livro já montado (`title`, `author`, `language`, `template`, `cover`,
-`chapters[{title, text, image}]`, `engines`), com imagens em bytes PNG/JPEG/WebP. Sem banco nem rede.
+The exporters receive an already assembled book (`title`, `author`, `language`, `template`, `cover`,
+`chapters[{title, text, image}]`, `engines`), with images as PNG/JPEG/WebP bytes. No database or network.
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ import zipfile
 
 from shared import creation, imagegen
 
-FORMATS = ("pdf", "epub", "html", "audiobook")   # audiolivro sai pela fila, não pelo export
+FORMATS = ("pdf", "epub", "html", "audiobook")   # the audiobook comes out through the queue, not the export
 MIME = {"pdf": "application/pdf", "epub": "application/epub+zip", "html": "text/html; charset=utf-8"}
-LABELS = {   # textos fixos dentro do livro, no idioma do conteúdo
+LABELS = {   # fixed texts inside the book, in the content language
     "pt-BR": {"contents": "Sumário", "ai": "Texto e ilustrações criados com inteligência artificial.",
               "models": "Modelos de imagem"},
     "en": {"contents": "Contents", "ai": "Text and illustrations created with artificial intelligence.",
@@ -30,7 +30,7 @@ LABELS = {   # textos fixos dentro do livro, no idioma do conteúdo
 }
 
 
-# ── Escrita ──────────────────────────────────────────────────────────────────
+# ── Writing ──────────────────────────────────────────────────────────────────
 
 def _context(project: dict, elements: list[dict]) -> str:
     d = project["data"]
@@ -87,7 +87,7 @@ def chapter_messages(project: dict, elements: list[dict], index: int, words: int
     user += f"Escreva o capítulo {index + 1} (\"{chapter['title']}\"), com cerca de {words} palavras."
     user += f" Narre SOMENTE isto: {chapter['summary']}"
     if index + 1 < len(chapters):
-        # sem isto o modelo pequeno resolve a história já no primeiro capítulo
+        # without this the small model resolves the story already in the first chapter
         user += (f" Pare antes do que vem depois e não antecipe nem resolva o próximo capítulo "
                  f"({chapters[index + 1]['summary']})")
     if chapter["text"]:
@@ -98,9 +98,9 @@ def chapter_messages(project: dict, elements: list[dict], index: int, words: int
 
 
 def parse_chapter(text: str) -> tuple[str, str]:
-    """(texto, resumo). O resumo é opcional: sem ele o do sumário continua valendo."""
+    """(text, summary). The summary is optional: without it the outline's one still applies."""
     text = (text or "").strip()
-    # em linha própria (qualquer caixa) ou em maiúsculas colado no último parágrafo
+    # on its own line (any case) or in uppercase stuck to the last paragraph
     marker = r"(?:\n[\s*#_]*(?i:resumo|summary|resumen)|[\s*_]*\b(?:RESUMO|SUMMARY|RESUMEN))[\s*_]*:"
     parts = re.split(marker, "\n" + text)
     body, summary = (parts[0], parts[-1]) if len(parts) > 1 else (text, "")
@@ -111,17 +111,17 @@ def parse_chapter(text: str) -> tuple[str, str]:
 
 
 def illustration_prompt(project: dict, chapter: dict | None, references: list[dict], others: list[dict]) -> str:
-    """Capa (`chapter=None`) ou ilustração de capítulo, no mesmo molde dos quadros de cena."""
+    """Cover (`chapter=None`) or chapter illustration, in the same mold as the scene frames."""
     action = (f"{chapter['title']}. {chapter['summary']}" if chapter
               else f"Book cover illustration for \"{project['name']}\", no lettering. {project['data']['plot'][:600]}")
     scene = {"action": action, "title": "", "shot": "", "angle": "", "movement": ""}
     return imagegen.scene_prompt(project, scene, references, others, creation.KINDS)
 
 
-# ── Exportação ───────────────────────────────────────────────────────────────
+# ── Export ───────────────────────────────────────────────────────────────────
 
 def _clean(text: str) -> str:
-    """Tira caracteres de controle que invalidam XML e PDF."""
+    """Removes control characters that invalidate XML and PDF."""
     return re.sub(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "", text or "")
 
 
@@ -145,7 +145,7 @@ def _image_type(data: bytes) -> tuple[str, str]:
 
 
 def _jpeg(data: bytes) -> bytes:
-    """PNG de 1024 px pesa mais de 1 MB; no livro vai JPEG."""
+    """A 1024 px PNG weighs more than 1 MB; JPEG goes into the book."""
     from PIL import Image
     try:
         image = Image.open(io.BytesIO(data)).convert("RGB")
@@ -244,7 +244,7 @@ def to_epub(book: dict) -> bytes:
 
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)   # tem de ser o primeiro
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)   # must be the first one
         z.writestr("META-INF/container.xml",
                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
                    '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
@@ -256,7 +256,7 @@ def to_epub(book: dict) -> bytes:
 
 
 def to_pdf(book: dict) -> bytes:
-    """Página A5. As fontes padrão do PDF cobrem português, inglês e espanhol."""
+    """A5 page. The default PDF fonts cover Portuguese, English and Spanish."""
     from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
     from reportlab.lib.pagesizes import A5
     from reportlab.lib.styles import ParagraphStyle
