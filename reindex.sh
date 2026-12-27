@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "🔍 Verificando modelo LLaVA..."
+echo "🔍 Checking the LLaVA model..."
 MODEL="${OLLAMA_MODEL:-llava:13b}"
 
 INSTALLED=$(curl -s http://localhost:11434/api/tags | python3 -c "
@@ -12,11 +12,11 @@ print('yes' if any('$MODEL' in m for m in models) else 'no')
 " 2>/dev/null || echo "no")
 
 if [ "$INSTALLED" = "no" ]; then
-  echo "📥 Baixando $MODEL (pode demorar)..."
+  echo "📥 Downloading $MODEL (may take a while)..."
   docker compose exec ollama ollama pull "$MODEL"
-  echo "✅ Modelo pronto."
+  echo "✅ Model ready."
 else
-  echo "✅ $MODEL já instalado."
+  echo "✅ $MODEL already installed."
 fi
 
 echo ""
@@ -24,5 +24,5 @@ echo "🔨 Rebuilding indexer..."
 docker compose build indexer
 
 echo ""
-echo "🎬 Iniciando indexação..."
+echo "🎬 Starting indexing..."
 docker compose up indexer

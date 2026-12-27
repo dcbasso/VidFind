@@ -1,14 +1,14 @@
-# Segredos e configuração local
+# Secrets and local configuration
 .env
 .env.bak-*
 
-# Configuração de servidor (local only)
+# Server configuration (local only)
 servidor/
 
-# Material de referência do redesign (handoff — local only)
+# Redesign reference material (handoff — local only)
 redesign/
 
-# Dados gerados (volumes Docker)
+# Generated data (Docker volumes)
 meili_data/
 srt_data/
 ollama_data/
@@ -21,7 +21,7 @@ __pycache__/
 .venv/
 venv/
 
-# Claude Code — versiona skills + settings do projeto; mantém overrides pessoais fora
+# Claude Code — versions the project's skills + settings; keeps personal overrides out
 .claude/settings.local.json
 
 # OS

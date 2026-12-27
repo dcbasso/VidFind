@@ -102,8 +102,8 @@ services:
     depends_on:
       - meilisearch
 
-  # Super-resolução por IA (Real-ESRGAN, Real-CUGAN). Opcional, porque a imagem com PyTorch é grande:
-  # ative com COMPOSE_PROFILES=upscaling no .env. Os modelos são baixados no primeiro uso. docs/UPSCALING.md.
+  # AI super-resolution (Real-ESRGAN, Real-CUGAN). Optional, because the image with PyTorch is large:
+  # enable it with COMPOSE_PROFILES=upscaling in .env. Models are downloaded on first use. docs/UPSCALING.md.
   upscaler:
     profiles: [upscaling]
     build:
@@ -122,8 +122,8 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Imagens da aba Criar (ComfyUI só como motor, sem porta publicada). Opcional: exige placa NVIDIA.
-  # Pesos: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b  (docs/CREATION.md)
+  # Images of the Create tab (ComfyUI only as the engine, no published port). Optional: needs an NVIDIA card.
+  # Weights: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b  (docs/CREATION.md)
   imagegen:
     profiles: [imagegen]
     build:
@@ -137,7 +137,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Narração dos vídeos criados (Kokoro, CPU). Opcional, sem porta publicada.
+  # Narration of created videos (Kokoro, CPU). Optional, no published port.
   tts:
     profiles: [tts]
     build:
@@ -149,8 +149,8 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Baixa vídeos de sites (yt-dlp) para RAW/ e os coloca na fila do indexer. Fica numa rede só dele:
-  # uma URL enviada por usuário não alcança Meilisearch, Ollama nem Whisper. Veja docs/DOWNLOADER.md.
+  # Downloads videos from sites (yt-dlp) into RAW/ and queues them for the indexer. It has a network of its own:
+  # a URL sent by a user cannot reach Meilisearch, Ollama or Whisper. See docs/DOWNLOADER.md.
   downloader:
     build:
       context: .
@@ -169,8 +169,8 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Sandbox de scripts de skills importadas. Sem rede, sem o acervo, sem o banco: só a caixa de
-  # correio `skill_spool` com o web. Veja docs/SKILLS-SANDBOX.md.
+  # Sandbox for scripts of imported skills. No network, no archive, no database: only the
+  # `skill_spool` mailbox shared with web. See docs/SKILLS-SANDBOX.md.
   skill-runner:
     build:
       context: .
@@ -180,8 +180,8 @@ services:
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    # Só o SUPERVISOR tem estas capabilities (entregar a pasta, largar privilégio, limpar, matar
-    # sobreviventes). O script as perde ao virar uid 65534, e no-new-privileges impede recuperá-las.
+    # Only the SUPERVISOR has these capabilities (hand over the folder, drop privilege, clean up, kill
+    # survivors). The script loses them when it becomes uid 65534, and no-new-privileges prevents regaining them.
     cap_add: [SETUID, SETGID, CHOWN, KILL, DAC_OVERRIDE, FOWNER]
     security_opt:
       - no-new-privileges:true

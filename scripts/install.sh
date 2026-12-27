@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Instala ou atualiza o VidFind num servidor que já tem Docker: cria o .env (com chaves geradas),
-# escolhe o perfil de hardware, liga ou não o upscaling por IA, sobe os containers e baixa os modelos.
-# Pode rodar de novo: um .env existente é preservado. Ver docs/INSTALL.md.
+# Installs or updates VidFind on a server that already has Docker: creates .env (with generated keys),
+# picks the hardware profile, turns AI upscaling on or off, starts the containers and downloads the models.
+# Safe to run again: an existing .env is preserved. See docs/INSTALL.md.
 #
-#   scripts/install.sh --check                 só mostra o que foi detectado; não muda nada
-#   scripts/install.sh                         instala, perguntando o que precisar
+#   scripts/install.sh --check                 only shows what was detected; changes nothing
+#   scripts/install.sh                         installs, asking for whatever is needed
 #   VIDEOS_PATH=/videos ADMIN_EMAIL=a@b.c ADMIN_PASSWORD=... scripts/install.sh -y
 #
-# Opções: --preset <nome> (presets/<nome>.env), --upscaling, --no-upscaling, --imagegen, --no-imagegen, --tts, --no-tts, --no-start, -y
-#         --rtx-vsr / --no-rtx-vsr, --seedvr2 / --no-seedvr2  (motores que exigem placa NVIDIA)
+# Options: --preset <name> (presets/<name>.env), --upscaling, --no-upscaling, --imagegen, --no-imagegen, --tts, --no-tts, --no-start, -y
+#          --rtx-vsr / --no-rtx-vsr, --seedvr2 / --no-seedvr2  (engines that require an NVIDIA card)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,24 +21,24 @@ info() { echo "• $*"; }
 ok()   { echo "✅ $*"; }
 warn() { echo "⚠️  $*"; }
 
-confirm() {            # sem -y: pergunta; com -y: não (nada opcional é ligado sem pedir)
+confirm() {            # without -y: asks; with -y: no (nothing optional is turned on without asking)
   [ "$YES" = 1 ] && return 1
-  local a=""; read -r -p "$1 [s/N] " a || true
+  local a=""; read -r -p "$1 [y/N] " a || true
   [[ "$a" =~ ^[sSyY]$ ]]
 }
 
-ask() {                # ask VARIAVEL "pergunta" [--secret]
+ask() {                # ask VARIABLE "question" [--secret]
   local var="$1" val="${!1:-}"
   if [ -z "$val" ]; then
-    [ "$YES" = 1 ] && die "com -y, informe $var no ambiente"
+    [ "$YES" = 1 ] && die "with -y, set $var in the environment"
     if [ "${3:-}" = "--secret" ]; then read -r -s -p "$2: " val; echo; else read -r -p "$2: " val; fi
   fi
-  [ -n "$val" ] || die "$var não pode ficar vazio"
+  [ -n "$val" ] || die "$var cannot be empty"
   printf -v "$var" '%s' "$val"
 }
 
 env_get() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
-env_set() {            # troca a chave (não acumula linhas)
+env_set() {            # replaces the key (does not pile up lines)
   local tmp; tmp="$(mktemp)"
   grep -vE "^$1=" "$ENV_FILE" > "$tmp" || true
   printf '%s=%s\n' "$1" "$2" >> "$tmp"
@@ -57,7 +57,7 @@ docker_has_nvidia() {
     || { command -v nvidia-ctk >/dev/null 2>&1; }
 }
 
-suggest_preset() {     # placas "de 12 GB" informam um pouco menos
+suggest_preset() {     # "12 GB" cards report a little less
   local mb; mb="$(vram_mb)"
   if [[ ! "$mb" =~ ^[0-9]+$ ]] || ! docker_has_nvidia; then echo cpu; return; fi
   if   [ "$mb" -ge 23000 ]; then echo nvidia-24gb
@@ -82,36 +82,36 @@ while [ $# -gt 0 ]; do
     --no-rtx-vsr) RTX=0 ;;
     --seedvr2) SEEDVR=1; UPSCALING=1 ;;
     --no-seedvr2) SEEDVR=0 ;;
-    --preset) PRESET="${2:-}"; shift; [ -f "presets/$PRESET.env" ] || die "preset desconhecido: $PRESET" ;;
+    --preset) PRESET="${2:-}"; shift; [ -f "presets/$PRESET.env" ] || die "unknown preset: $PRESET" ;;
     -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) die "opção desconhecida: $1 (veja --help)" ;;
+    *) die "unknown option: $1 (see --help)" ;;
   esac
   shift
 done
 
-# ── Pré-requisitos ───────────────────────────────────────────────────────────
-command -v docker >/dev/null 2>&1 || die "Docker não encontrado. Instale: https://docs.docker.com/engine/install/"
-docker compose version >/dev/null 2>&1 || die "falta o plugin 'docker compose'"
-docker info >/dev/null 2>&1 || die "sem acesso ao Docker (ele está rodando? seu usuário está no grupo docker?)"
+# ── Requirements ─────────────────────────────────────────────────────────────
+command -v docker >/dev/null 2>&1 || die "Docker not found. Install it: https://docs.docker.com/engine/install/"
+docker compose version >/dev/null 2>&1 || die "the 'docker compose' plugin is missing"
+docker info >/dev/null 2>&1 || die "no access to Docker (is it running? is your user in the docker group?)"
 
 SUGGESTED="$(suggest_preset)"
 if [ -n "$(vram_mb)" ]; then
-  info "placa NVIDIA: $(vram_mb) MB de VRAM"
-  docker_has_nvidia || warn "o Docker ainda não usa a placa: rode 'sudo scripts/install-nvidia.sh' e depois este script"
+  info "NVIDIA card: $(vram_mb) MB of VRAM"
+  docker_has_nvidia || warn "Docker does not use the card yet: run 'sudo scripts/install-nvidia.sh' and then this script"
 else
-  info "sem placa NVIDIA: tudo roda na CPU"
+  info "no NVIDIA card: everything runs on the CPU"
 fi
-info "perfil sugerido: ${PRESET:-$SUGGESTED}"
-info "arquivo de configuração: $([ -f "$ENV_FILE" ] && echo "$ENV_FILE (será preservado)" || echo "$ENV_FILE (será criado)")"
+info "suggested profile: ${PRESET:-$SUGGESTED}"
+info "configuration file: $([ -f "$ENV_FILE" ] && echo "$ENV_FILE (will be preserved)" || echo "$ENV_FILE (will be created)")"
 [ "$CHECK" = 1 ] && exit 0
 
 # ── .env ─────────────────────────────────────────────────────────────────────
 if [ ! -f "$ENV_FILE" ]; then
-  ask VIDEOS_PATH "Pasta dos vídeos (caminho absoluto, com permissão de escrita)"
-  [[ "$VIDEOS_PATH" = /* ]] || die "VIDEOS_PATH precisa ser um caminho absoluto"
-  ask ADMIN_EMAIL "E-mail do administrador"
-  ask ADMIN_PASSWORD "Senha do administrador" --secret
-  mkdir -p "$VIDEOS_PATH" || die "não consegui criar $VIDEOS_PATH"
+  ask VIDEOS_PATH "Video folder (absolute path, writable)"
+  [[ "$VIDEOS_PATH" = /* ]] || die "VIDEOS_PATH must be an absolute path"
+  ask ADMIN_EMAIL "Administrator email"
+  ask ADMIN_PASSWORD "Administrator password" --secret
+  mkdir -p "$VIDEOS_PATH" || die "could not create $VIDEOS_PATH"
   (umask 077; cp .env.example "$ENV_FILE")
   chmod 600 "$ENV_FILE"
   env_set VIDEOS_PATH "$VIDEOS_PATH"
@@ -120,7 +120,7 @@ if [ ! -f "$ENV_FILE" ]; then
   env_set ADMIN_EMAIL "$ADMIN_EMAIL"
   env_set ADMIN_PASSWORD "'${ADMIN_PASSWORD//\'/\\\'}'"
   PRESET="${PRESET:-$SUGGESTED}"
-  ok "$ENV_FILE criado, com chaves novas"
+  ok "$ENV_FILE created, with new keys"
 else
   cp "$ENV_FILE" "$ENV_FILE.bak-$(date +%Y%m%d%H%M%S)"
 fi
@@ -130,30 +130,30 @@ if [ -n "$PRESET" ]; then
   while IFS='=' read -r k v; do
     [[ "$k" =~ ^[A-Z_]+$ ]] && env_set "$k" "$v"
   done < "presets/$PRESET.env"
-  ok "perfil $PRESET aplicado"
+  ok "profile $PRESET applied"
 fi
 
-# ── Upscaling por IA ─────────────────────────────────────────────────────────
+# ── AI upscaling ─────────────────────────────────────────────────────────────
 if [ -z "$UPSCALING" ] && [[ "$(env_get COMPOSE_PROFILES)" != *upscaling* ]]; then
-  confirm "Ligar o upscaling por IA? (imagem de vários GB; sem placa NVIDIA é muito lento)" && UPSCALING=1
+  confirm "Turn on AI upscaling? (image of several GB; very slow without an NVIDIA card)" && UPSCALING=1
 fi
 profiles="$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e upscaling -e '' | paste -sd, - || true)"
 case "$UPSCALING" in
-  1) env_set COMPOSE_PROFILES "${profiles:+$profiles,}upscaling"; ok "upscaling por IA ligado" ;;
-  0) env_set COMPOSE_PROFILES "$profiles"; info "upscaling por IA desligado"
+  1) env_set COMPOSE_PROFILES "${profiles:+$profiles,}upscaling"; ok "AI upscaling turned on" ;;
+  0) env_set COMPOSE_PROFILES "$profiles"; info "AI upscaling turned off"
      docker rm -f ad-search-upscaler >/dev/null 2>&1 || true ;;
 esac
 
 if [[ "$(env_get COMPOSE_PROFILES)" == *upscaling* ]]; then
   if [[ "$(env_get COMPOSE_FILE)" == *gpu* ]]; then
     if [ -z "$RTX" ] && [ -z "$(env_get UPSCALE_RTX_VSR)" ]; then
-      confirm "Instalar o RTX Video Super Resolution? (pacote proprietário da NVIDIA, sujeito à licença dela)" && RTX=1
+      confirm "Install RTX Video Super Resolution? (proprietary NVIDIA package, subject to its license)" && RTX=1
     fi
     if [ -z "$SEEDVR" ] && [ -z "$(env_get UPSCALE_SEEDVR2)" ] && [ "$(vram_mb || echo 0)" -ge 11000 ] 2>/dev/null; then
-      confirm "Instalar o SeedVR2? (melhor qualidade, lento; baixa vários GB de modelo)" && SEEDVR=1
+      confirm "Install SeedVR2? (best quality, slow; downloads a model of several GB)" && SEEDVR=1
     fi
   elif [ "$RTX" = 1 ] || [ "$SEEDVR" = 1 ]; then
-    warn "RTX Video Super Resolution e SeedVR2 precisam de um perfil NVIDIA (--preset nvidia-...): não vão aparecer"
+    warn "RTX Video Super Resolution and SeedVR2 need an NVIDIA profile (--preset nvidia-...): they will not show up"
   fi
 fi
 [ -z "$RTX" ] || env_set UPSCALE_RTX_VSR "$RTX"
@@ -161,71 +161,71 @@ fi
 if [ "$RTX" = 1 ]; then
   driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -n1 || true)"
   if [ -n "$driver" ] && [ "$(printf '%s\n570.190\n' "$driver" | sort -V | head -n1)" != "570.190" ]; then
-    warn "o RTX Video Super Resolution pede driver 570.190 ou mais novo (instalado: $driver)"
+    warn "RTX Video Super Resolution requires driver 570.190 or newer (installed: $driver)"
   fi
   if ! ldconfig -p 2>/dev/null | grep -q libnvidia-ngx; then
-    warn "falta a libnvidia-ngx (drivers 'headless' não a trazem): sem ela o RTX VSR não aparece. No Ubuntu: sudo apt install libnvidia-gl-<versão do driver> e suba o upscaler de novo"
+    warn "libnvidia-ngx is missing ('headless' drivers do not ship it): without it RTX VSR does not show up. On Ubuntu: sudo apt install libnvidia-gl-<driver version> and start the upscaler again"
   fi
 fi
 
-# A imagem do upscaler com CUDA é grande; disco cheio no meio da construção derruba o que já está no ar.
+# The CUDA upscaler image is large; a full disk in the middle of the build takes down what is already running.
 if [[ "$(env_get COMPOSE_PROFILES)" == *upscaling* && "$(env_get COMPOSE_FILE)" == *gpu* ]] \
    && ! docker image inspect "$(basename "$ROOT" | tr '[:upper:]' '[:lower:]')-upscaler" >/dev/null 2>&1; then
   dir="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
   free="$(df -Pk "${dir:-/}" 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}' || true)"
   if [[ "$free" =~ ^[0-9]+$ ]] && [ "$free" -lt 35 ]; then
-    warn "a imagem do upscaler para NVIDIA pede cerca de 35 GB livres para construir; há $free GB"
-    [ "$START" = 0 ] || confirm "Construir mesmo assim?" \
-      || die "nada foi construído: libere espaço ou rode com --no-upscaling"
+    warn "the NVIDIA upscaler image needs about 35 GB free to build; there are $free GB"
+    [ "$START" = 0 ] || confirm "Build anyway?" \
+      || die "nothing was built: free up space or run with --no-upscaling"
   fi
 fi
 
-# ── Imagens da Área criativa ─────────────────────────────────────────────────────
+# ── Creative area images ─────────────────────────────────────────────────────
 if [[ "$(env_get COMPOSE_FILE)" == *gpu* ]]; then
   if [ -z "$IMAGEGEN" ] && [[ "$(env_get COMPOSE_PROFILES)" != *imagegen* ]] && [ "$(vram_mb || echo 0)" -ge 11000 ] 2>/dev/null; then
-    confirm "Ligar a geração de imagens (Área criativa)? (cerca de 45 GB entre imagem e modelos)" && IMAGEGEN=1
+    confirm "Turn on image generation (Creative area)? (about 45 GB between image and models)" && IMAGEGEN=1
   fi
 elif [ "$IMAGEGEN" = 1 ]; then
-  warn "a geração de imagens precisa de placa NVIDIA (--preset nvidia-...): não foi ligada"; IMAGEGEN=0
+  warn "image generation needs an NVIDIA card (--preset nvidia-...): not turned on"; IMAGEGEN=0
 fi
 others="$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e imagegen -e '' | paste -sd, - || true)"
 case "${IMAGEGEN:-}" in
-  1) env_set COMPOSE_PROFILES "${others:+$others,}imagegen"; ok "geração de imagens ligada" ;;
+  1) env_set COMPOSE_PROFILES "${others:+$others,}imagegen"; ok "image generation turned on" ;;
   0) env_set COMPOSE_PROFILES "$others"; docker rm -f ad-search-imagegen >/dev/null 2>&1 || true ;;
 esac
 
-# ── Narração dos vídeos criados (roda na CPU) ────────────────────────────────
+# ── Narration of created videos (runs on CPU) ────────────────────────────────
 if [ -z "$TTS" ] && [[ "$(env_get COMPOSE_PROFILES)" != *tts* ]]; then
-  confirm "Ligar a narração de vídeos e audiolivros (Área criativa)? (imagem de cerca de 1 GB)" && TTS=1
+  confirm "Turn on narration of videos and audiobooks (Creative area)? (image of about 1 GB)" && TTS=1
 fi
 others="$(env_get COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e tts -e '' | paste -sd, - || true)"
 case "${TTS:-}" in
-  1) env_set COMPOSE_PROFILES "${others:+$others,}tts"; ok "narração ligada" ;;
+  1) env_set COMPOSE_PROFILES "${others:+$others,}tts"; ok "narration turned on" ;;
   0) env_set COMPOSE_PROFILES "$others"; docker rm -f ad-search-tts >/dev/null 2>&1 || true ;;
 esac
 
-[ "$START" = 1 ] || { info "pronto. Para subir: docker compose up -d --build"; exit 0; }
+[ "$START" = 1 ] || { info "done. To start: docker compose up -d --build"; exit 0; }
 
-# ── Subir e baixar modelos ───────────────────────────────────────────────────
-info "construindo e subindo os containers (a primeira vez demora)"
+# ── Start and download models ────────────────────────────────────────────────
+info "building and starting the containers (the first time takes a while)"
 docker compose up -d --build
 
 if [[ "$(env_get COMPOSE_PROFILES)" == *imagegen* ]]; then
-  info "baixando os modelos de imagem (vários GB; se cair, rode de novo que continua)"
+  info "downloading the image models (several GB; if it drops, run again and it resumes)"
   docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b \
-    || warn "modelos de imagem incompletos: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b"
+    || warn "image models incomplete: docker compose run --rm imagegen python -u /opt/download.py flux2_klein_4b qwen_edit_2511 wan22_5b"
 fi
 
 models="$( { env_get OLLAMA_MODEL; env_get OLLAMA_TRANSLATE_MODEL; env_get OLLAMA_CHAT_MODEL; env_get OLLAMA_EMBED_MODEL; } | sed '/^$/d' | sort -u)"
 for m in $models; do
-  info "baixando o modelo $m"
+  info "downloading model $m"
   for try in 1 2 3 4 5 6; do
     docker exec ad-search-ollama ollama pull "$m" && break
-    [ "$try" = 6 ] && warn "não consegui baixar $m: rode depois 'docker exec ad-search-ollama ollama pull $m'" || sleep 5
+    [ "$try" = 6 ] && warn "could not download $m: later run 'docker exec ad-search-ollama ollama pull $m'" || sleep 5
   done
 done
 
-# o IP da rota de saída; `hostname -I` pode começar por uma rede interna do Docker
+# the IP of the outbound route; `hostname -I` may start with a Docker internal network
 ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1 || true)"
-ok "VidFind no ar: http://${ip:-localhost}:8080"
-info "entre com o e-mail de administrador; em Admin > Configurações Globais confira os motores de upscaling"
+ok "VidFind is up: http://${ip:-localhost}:8080"
+info "sign in with the administrator email; in Admin > Global settings check the upscaling engines"
