@@ -152,6 +152,7 @@ Plan and stages: [.todo/REDESIGN.md](.todo/REDESIGN.md).
 | Library API | `GET /api/library`: filtering, sorting and pages on the server |
 | Assistant everywhere | Chat bubble on every screen (Ctrl+J); the conversation follows you between screens, with a list of past conversations. Turn it off in your profile |
 | Technical questions | The assistant reads the catalogue and technical data, e.g. *which videos have 2 audio tracks?*, lists **every** matching video below the answer (names come from the catalogue, not from the model), and links to the same filter in the Library. No "agent mode" switch to remember |
+| **Convert** | A menu of its own: pick a video, choose ready-made or **custom** profiles (container, codecs, resolution, fps, quality or bitrate, several audio tracks), order them, follow the queue, then preview and download. The original never changes. Video only for now |
 | Video page | Player with **captions**, timeline of speech, scenes and cuts (keyboard operable), transcript that follows playback, and a side panel with full technical data. A **Files** tab lists every version (4K, Full HD, HD…) to watch or download, plus subtitles, transcript, scene descriptions and audio export. Collection, thumbnail, tags and delete are under **Manage** |
 | Comments | Notes tied to a moment of the video, shown on the timeline, with replies, resolve and *Cut from here* |
 | Review status | Mark a video *In review*, *Needs changes* or *Approved*; filter the Library by it and ask the assistant *which videos need changes?* |

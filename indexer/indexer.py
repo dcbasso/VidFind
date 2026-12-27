@@ -38,8 +38,8 @@ if str(_ROOT) not in sys.path:
 import requests
 import meilisearch
 
-from shared import audio_quality, conversion, imagegen, speakers, tech, upscaling, video
-from shared.media import probe_video
+from shared import audio_quality, conversion, convert, imagegen, speakers, tech, upscaling, video
+from shared.media import probe_video, run_ffprobe
 from shared.db import (
     WHISPER_LANG_MAP,
     LANG_LABELS,
@@ -70,6 +70,8 @@ from shared.db import (
     get_video_by_path,
     get_edit_plan,
     set_edit_output,
+    get_conversion,
+    set_conversion_output,
 )
 
 VIDEOS_PATH            = os.environ.get("VIDEOS_PATH", "/videos")
@@ -786,6 +788,52 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"output": str(out_path)})
 
 
+def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None:
+    """Uma saída do conversor. O pedido é revalidado aqui; o original não muda."""
+    row = get_conversion(int(conv_id_s))
+    if not row:                                  # a pessoa excluiu antes de chegar a vez
+        update_step(step["id"], status="skipped", progress_pct=100.0, checkpoint={"reason": "deleted"})
+        return
+    source = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
+    src = convert.source_info(source)
+    externals = {}
+    for ref in {t["src"] for t in row["tracks"] if t["src"].startswith("a")}:
+        audio = get_video_by_id(int(ref[1:]))
+        if not audio or not Path(audio["raw_path"]).is_file():
+            raise RuntimeError("o áudio escolhido como faixa não existe mais")
+        probe = run_ffprobe(Path(audio["raw_path"])) or {}
+        codec = next((s.get("codec_name") for s in probe.get("streams", []) if s.get("codec_type") == "audio"), None)
+        externals[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
+    spec, tracks = convert.validate(row["spec"], None if row["spec"]["acodec"] == "none" else row["tracks"], src, externals)
+
+    folder = Path(VIDEOS_PATH) / ".converted" / str(job["video_id"])       # pasta oculta: o scanner não reindexa
+    folder.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(source).stem).strip("_")[:60] or "video"
+    out_path = folder / f"{slug}_{row['id']}.{spec['cont']}"
+    tmp_path = out_path.with_suffix(f".tmp.{spec['cont']}")
+    device = _device_for("auto", spec["vcodec"])[0] if spec["vcodec"] in ("h264", "h265") else "cpu"
+
+    def encode(dev: str) -> None:
+        cmd = convert.build_command(source, str(tmp_path), spec, tracks, src, externals, dev)
+        _run_ffmpeg(job, step, cmd, step["label"], worker_id)
+
+    try:
+        try:
+            encode(device)
+        except RuntimeError as exc:
+            if device != "nvidia":
+                raise
+            print(f"⚠️  GPU falhou, refazendo na CPU: {exc}", flush=True)
+            device = "cpu"
+            encode(device)
+        os.replace(tmp_path, out_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    size = out_path.stat().st_size
+    set_conversion_output(row["id"], str(out_path), size, "" if spec["vcodec"] == "orig" else device)
+    update_step(step["id"], status="completed", progress_pct=100.0, checkpoint={"size_bytes": size})
+
+
 def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
     """Separa as vozes do original. Não mexe em legenda nem no índice."""
     src = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
@@ -1272,9 +1320,11 @@ def execute_job(job: dict, sub_index, vis_index, worker_id: str) -> None:
             kind, _, arg = stype.partition(":")
             print(f"   ▶ Etapa: {step['label']} ({stype})", flush=True)
 
-            if kind in ("transcode", "convert"):
+            if kind in ("transcode", "convert", "conv"):
                 try:
-                    if kind == "convert":
+                    if kind == "conv":
+                        run_conv_step(job, step, arg, worker_id)
+                    elif kind == "convert":
                         run_convert_step(job, step, int(arg), worker_id)
                     else:
                         run_transcode_step(job, step, arg, worker_id)

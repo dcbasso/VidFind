@@ -1,0 +1,180 @@
+"""Conversor: regras, permissões, fila e conversão com ffmpeg real."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("meilisearch")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+for p in (REPO_ROOT, REPO_ROOT / "web", REPO_ROOT / "indexer"):
+    sys.path.insert(0, str(p))
+if not shutil.which("ffmpeg"):
+    pytest.skip("ffmpeg ausente", allow_module_level=True)
+
+
+def _streams(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    d = json.loads(out)
+    return [s for s in d["streams"] if s["codec_type"] == "video"], [s for s in d["streams"] if s["codec_type"] == "audio"], d["format"]
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "data" / "vidfind.db"))
+    monkeypatch.setenv("VIDEOS_PATH", str(tmp_path / "videos"))
+    monkeypatch.setenv("SRT_PATH", str(tmp_path))
+    monkeypatch.setenv("SRT_OUTPUT_PATH", str(tmp_path / "srt"))
+    monkeypatch.setenv("SECRET_KEY", "test-secret-key")
+    for k in ("ADMIN_EMAIL", "ADMIN_PASSWORD", "OLLAMA_URL", "OLLAMA_CHAT_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    raw = tmp_path / "videos" / "RAW"
+    raw.mkdir(parents=True)
+    import shared.db as db_mod
+    import shared.media as media_mod
+    import convert_routes
+    import app as web_app_mod
+    import indexer as idx
+    for m in (db_mod, media_mod, convert_routes, web_app_mod, idx):
+        importlib.reload(m)
+    web_app_mod.app.config["TESTING"] = True
+    for e, role in (("ana", "editor"), ("bia", "editor"), ("adm", "admin")):
+        db_mod.create_user(email=f"{e}@x.com", name=e, password="secretpassword", role=role)
+
+    def client(name):
+        c = web_app_mod.app.test_client()
+        assert c.post("/api/auth/login", json={"email": f"{name}@x.com", "password": "secretpassword"}).status_code == 200
+        return c
+
+    movie, voice = raw / "filme.mp4", raw / "locucao.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:r=25:d=2", "-f", "lavfi", "-i",
+                    "sine=frequency=440:d=2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-metadata:s:a:0", "language=por", str(movie)], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=880:d=5", str(voice)], check=True)
+    video = db_mod.upsert_video(raw_path=str(movie), play_path=str(movie), folder="RAW", name="filme", duration=2.0)
+    audio = db_mod.upsert_video(raw_path=str(voice), play_path=str(voice), folder="RAW", name="locucao", duration=5.0)
+    return client, db_mod, idx, video, audio
+
+
+def _spec(**kw):
+    from shared.convert import BASE
+    return {**BASE, **kw}
+
+
+def _convert(c, video, items):
+    return c.post("/api/convert", json={"video_path": video["play_path"], "items": items})
+
+
+def _run(db, idx, job_id):
+    job = db.get_job_detail(job_id)
+    idx.execute_job(job, None, None, "w1")
+    return db.get_job_detail(job_id)
+
+
+def test_rules_refuse_what_makes_no_sense(env):
+    client, _, _, video, _ = env
+    c = client("ana")
+    check = lambda **kw: c.post("/api/convert/check", json={"video_path": video["play_path"], **kw})
+    same = _spec(vcodec="orig")
+    assert check(spec=same).get_json()["error"] == "nothing_changes"
+    assert check(spec={**same, "cont": "mkv"}).status_code == 200                    # só o contêiner já vale
+    assert check(spec={**same, "cont": "webm"}).get_json()["error"] == "copy_video_not_in_container"
+    assert check(spec=_spec(cont="webm")).get_json()["error"] == "vcodec_not_in_container"
+    assert check(spec=_spec(cont="webm", vcodec="vp9")).get_json()["error"] == "copy_audio_not_in_container"
+    assert check(spec=_spec(res="custom", w=10)).get_json()["error"] == "size_invalid"
+    assert check(spec=_spec(vcodec="h264; rm -rf")).get_json()["error"] == "vcodec_invalid"
+    assert check(spec=_spec(), tracks=[]).get_json()["error"] == "no_tracks"
+    assert check(spec=_spec(), tracks=[{"src": f"a{video['id']}"}]).get_json()["error"] == "track_source_invalid"
+    assert check(spec=_spec(), tracks=[{"src": "o1", "delay": 99999}]).get_json()["error"] == "tracks_invalid"
+    up = check(spec=_spec(res="720")).get_json()
+    assert up["upscale"] and up["playable"] and up["estimate_bytes"] > 0
+
+
+def test_source_lists_presets_and_audios(env):
+    client, _, _, video, audio = env
+    from shared import tech
+    tech.scan()
+    d = client("ana").get("/api/convert/source", query_string={"video_path": video["play_path"]}).get_json()
+    assert d["source"]["height"] == 360 and d["source"]["tracks"][0]["codec"] == "aac"
+    assert [p["key"] for p in d["presets"]] == ["web", "mobile", "fhd", "archive", "edit"]
+    assert d["audios"] == [{"id": audio["id"], "name": "locucao", "copy": ["mkv", "mov"]}]
+    assert d["original_tracks"] == [{"src": "o1", "lang": "pt", "delay": 0}]
+    assert client("ana").get("/api/convert/source", query_string={"video_path": audio["play_path"]}).status_code == 404
+
+
+def test_converts_in_order_with_several_tracks(env):
+    client, db, idx, video, audio = env
+    c = client("ana")
+    ext = f"a{audio['id']}"
+    r = _convert(c, video, [
+        {"name": "Duas faixas", "spec": _spec(cont="mkv", vcodec="orig"),
+         "tracks": [{"src": ext, "lang": "en", "delay": 500}, {"src": "o1", "lang": "pt", "delay": 0}]},
+        {"spec": _spec(cont="webm", vcodec="vp9", acodec="opus", res="custom", w=320, h=320, rate="economy"),
+         "tracks": [{"src": "o1", "lang": "pt", "delay": -200}, {"src": ext, "lang": "es", "delay": 300}]},
+        {"spec": _spec(cont="mov", vcodec="prores", acodec="pcm")},
+        {"spec": _spec(vcodec="h265", rate="4", acodec="none")},
+    ])
+    assert r.status_code == 201, r.get_json()
+    job = _run(db, idx, r.get_json()["job_id"])
+    assert [s["step_type"].split(":")[0] for s in job["steps"]] == ["conv"] * 4
+    assert job["status"] == "completed", [s["error_message"] for s in job["steps"]]
+    rows = {row["id"]: row for row in c.get("/api/convert", query_string={"video_path": video["play_path"]}).get_json()["conversions"]}
+    out = [rows[i] for i in r.get_json()["ids"]]
+    assert [o["state"] for o in out] == ["ready"] * 4
+    assert [o["playable"] for o in out] == [False, True, False, False]
+
+    def probe(row):
+        data = c.get(f"/api/convert/{row['id']}/file?download=1")
+        assert data.status_code == 200 and "attachment" in data.headers["Content-Disposition"]
+        return _streams(db.get_conversion(row["id"])["output_path"])
+
+    v, a, fmt = probe(out[0])
+    assert v[0]["codec_name"] == "h264" and [s["tags"]["language"] for s in a] == ["eng", "por"]
+    assert a[0]["disposition"]["default"] == 1 and a[1]["disposition"]["default"] == 0
+    assert float(fmt["duration"]) < 2.3                      # o áudio de 5 s é cortado no tamanho do vídeo
+    v, a, _ = probe(out[1])
+    assert (v[0]["codec_name"], v[0]["width"], v[0]["height"]) == ("vp9", 320, 180)
+    assert [s["codec_name"] for s in a] == ["opus", "opus"]
+    v, a, _ = probe(out[2])
+    assert v[0]["codec_name"] == "prores" and a[0]["codec_name"] == "pcm_s24le"
+    v, a, _ = probe(out[3])
+    assert v[0]["codec_name"] == "hevc" and not a
+
+    # não vira estado do item nem entra nas versões do player
+    assert db.get_latest_job_for_video_path(video["play_path"]) is None
+    assert db.list_video_files(video["id"]) == []
+
+
+def test_delete_permission_and_video_removal(env):
+    client, db, idx, video, _ = env
+    r = _convert(client("ana"), video, [{"preset": "web"}, {"preset": "mobile"}])
+    first, second = r.get_json()["ids"]
+    assert client("bia").delete(f"/api/convert/{first}").status_code == 404
+    assert client("ana").delete(f"/api/convert/{first}").status_code == 200
+    job = _run(db, idx, r.get_json()["job_id"])
+    assert [s["status"] for s in job["steps"]] == ["skipped", "completed"]
+    out = Path(db.get_conversion(second)["output_path"])
+    assert out.is_file() and out.parent.parent.name == ".converted"
+    assert client("bia").get("/api/convert").get_json()["conversions"] == []
+    from shared import video_delete
+    video_delete.delete(db.get_video_by_id(video["id"]), str(out.parents[2]), str(out.parents[3] / "srt"), lambda p: None)
+    assert not out.exists() and not out.parent.exists() and db.get_conversion(second) is None
+
+
+def test_profiles_are_private(env):
+    client, _, _, _, _ = env
+    ana, bia = client("ana"), client("bia")
+    r = ana.post("/api/convert/profiles", json={"name": "Meu", "spec": _spec(cont="mkv")})
+    pid = r.get_json()["profile"]["id"]
+    assert r.status_code == 201 and bia.get("/api/convert/profiles").get_json()["profiles"] == []
+    assert bia.patch(f"/api/convert/profiles/{pid}", json={"name": "x", "spec": _spec()}).status_code == 404
+    assert bia.delete(f"/api/convert/profiles/{pid}").status_code == 404
+    assert ana.patch(f"/api/convert/profiles/{pid}", json={"name": "Outro", "spec": _spec()}).get_json()["profile"]["name"] == "Outro"
+    assert ana.post("/api/convert/profiles", json={"name": "", "spec": _spec()}).get_json()["error"] == "name_invalid"

@@ -72,6 +72,10 @@ def _plan(conn, video: dict, videos_path: str, srt_path: str) -> dict:
     edits_base = videos / ".edits"
     outputs = [c["output_path"] for c in cuts if c["output_path"] and _inside(c["output_path"], edits_base)]
 
+    converted_base = videos / ".converted"
+    outputs += [c["output_path"] for c in _rows(conn, "SELECT output_path FROM conversions WHERE video_id = ?", vid)
+                if c["output_path"] and _inside(c["output_path"], converted_base)]
+
     files: list[Path] = []
     for candidate in own + outputs:
         p = _inside(candidate, videos)
@@ -126,12 +130,12 @@ def delete(video: dict, videos_path: str, srt_path: str, clear_index: Callable[[
     finally:
         conn.close()
 
-    edits_base = Path(videos_path).resolve() / ".edits"
+    root = Path(videos_path).resolve()
     failed = []
     for f in plan["files"] + plan["subtitles"]:
         try:
             f.unlink(missing_ok=True)
-            if f.parent.parent == edits_base:
+            if f.parent.parent in (root / ".edits", root / ".converted") and not any(f.parent.iterdir()):
                 f.parent.rmdir()
         except OSError:
             if f.exists():

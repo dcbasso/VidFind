@@ -1,0 +1,272 @@
+# VidFind — https://github.com/dcbasso/VidFind
+# Copyright (c) 2025 Dante Basso. MIT License.
+"""Conversor: tela `/convert`. As regras ficam em shared/convert.py; quem converte é o worker."""
+
+import os
+import re
+from pathlib import Path
+
+from flask import Blueprint, jsonify, render_template, request, send_file
+
+from shared import conversion, convert, tech
+from shared.db import (
+    create_conversion,
+    create_job,
+    delete_conversion,
+    delete_convert_profile,
+    get_conversion,
+    get_video_by_id,
+    get_video_by_path,
+    list_catalog_videos,
+    list_conversions,
+    list_convert_profiles,
+    save_convert_profile,
+    set_conversion_job,
+)
+from shared.media import is_audio, is_image, run_ffprobe
+from auth import load_current_user, login_required, scope_required
+
+bp = Blueprint("convert", __name__)
+
+VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
+PRESET_NAMES = {"web": "Web 720p", "mobile": "Celular", "fhd": "Full HD", "archive": "Arquivar", "edit": "Edição"}
+MAX_PROFILES = 30
+
+
+def _body() -> dict:
+    b = request.get_json(silent=True)
+    return b if isinstance(b, dict) else {}
+
+
+def _error(code: str, status: int = 400):
+    return jsonify({"error": code}), status
+
+
+@bp.errorhandler(convert.ConvertError)
+def _invalid(exc):
+    return _error(str(exc))
+
+
+def _video(path: str) -> dict | None:
+    video = get_video_by_path(path) if path else None
+    if not video or is_audio(video["raw_path"]) or is_image(video["raw_path"]):
+        return None
+    return video
+
+
+def _source_path(video: dict) -> str:
+    return video["raw_path"] if Path(video["raw_path"]).is_file() else (video.get("play_path") or video["raw_path"])
+
+
+def _externals(tracks) -> dict[int, dict]:
+    """Áudios do acervo citados nas faixas. Citar outra coisa (vídeo, id inexistente) deixa a faixa inválida."""
+    out = {}
+    for item in tracks if isinstance(tracks, list) else []:
+        ref = str(item.get("src", "")) if isinstance(item, dict) else ""
+        if not (ref.startswith("a") and ref[1:].isdigit()):
+            continue
+        audio = get_video_by_id(int(ref[1:]))
+        if audio and is_audio(audio["raw_path"]) and Path(audio["raw_path"]).is_file():
+            probe = run_ffprobe(Path(audio["raw_path"])) or {}
+            codec = next((s.get("codec_name") for s in probe.get("streams", []) if s.get("codec_type") == "audio"), None)
+            if codec:
+                out[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
+    return out
+
+
+def _public(row: dict) -> dict:
+    """Sem caminhos do servidor. O estado vem da etapa do job."""
+    step, job = row.get("step_status"), row.get("job_status")
+    if step == "completed" and row.get("output_path"):
+        state = "ready"
+    elif step == "failed":
+        state = "failed"
+    elif job in (None, "canceled", "failed") or step in ("canceled", "skipped"):
+        state = "canceled"
+    elif job in ("paused", "pausing"):
+        state = "paused"
+    else:
+        state = "running" if step == "running" else "queued"
+    me = load_current_user()
+    keys = ("id", "name", "preset", "spec", "tracks", "job_id", "video_name", "play_path", "size_bytes",
+            "estimate_bytes", "device", "created_at", "started_at", "finished_at")
+    return {**{k: row.get(k) for k in keys}, "state": state, "progress": row.get("progress_pct") or 0,
+            "playable": bool(row["playable"]), "error": row.get("error_message") if state == "failed" else None,
+            "mine": row["user_id"] == me["id"], "can_delete": row["user_id"] == me["id"] or me["role"] == "admin"}
+
+
+@bp.get("/convert")
+@login_required
+def convert_page():
+    return render_template("convert.html")
+
+
+@bp.get("/api/convert/source")
+@scope_required("read")
+def source():
+    video = _video(request.args.get("video_path", "").strip())
+    if not video:
+        return _error("not_found", 404)
+    src = convert.source_info(_source_path(video))
+    presets = []
+    for key, spec in convert.PRESETS.items():
+        entry = {"key": key, "spec": spec}
+        try:
+            clean, tracks = convert.validate(spec, None, src)
+            entry["estimate_bytes"] = convert.estimate(clean, tracks, src)
+        except convert.ConvertError as exc:
+            entry["error"] = str(exc)
+        presets.append(entry)
+    # `copy`: em quais contêineres o áudio entra sem recodificar (sem ficha ainda, o servidor confere no pedido)
+    audios = [{"id": v["id"], "name": v["name"],
+               "copy": convert.copy_containers([t["codec"] for t in (tech.get(v["id"]).get("audio") or [])[:1]])}
+              for v in list_catalog_videos() if is_audio(v["raw_path"])]
+    return jsonify({"video": {"name": video["name"], "play_path": video["play_path"]}, "source": src,
+                    "compat": convert.compat(src), "presets": presets, "base": convert.BASE,
+                    "original_tracks": convert.original_tracks(src), "audios": audios,
+                    "max_tracks": convert.MAX_TRACKS, "max_items": convert.MAX_PER_REQUEST})
+
+
+def _resolve(item: dict, src: dict) -> tuple[str | None, dict, list, dict]:
+    """(predefinido, spec, faixas, áudios citados) de um item pedido, já validados."""
+    if not isinstance(item, dict):
+        raise convert.ConvertError("spec_invalid")
+    preset = item.get("preset")
+    if preset is not None and preset not in convert.PRESETS:
+        raise convert.ConvertError("preset_invalid")
+    externals = _externals(item.get("tracks"))
+    spec, tracks = convert.validate(convert.PRESETS[preset] if preset else item.get("spec"), item.get("tracks"),
+                                    src, externals)
+    return preset, spec, tracks, externals
+
+
+@bp.post("/api/convert/check")
+@scope_required("read")
+def check():
+    """O que um ajuste vai gerar, sem criar nada."""
+    b = _body()
+    video = _video(str(b.get("video_path", "")))
+    if not video:
+        return _error("not_found", 404)
+    src = convert.source_info(_source_path(video))
+    _, spec, tracks, _ = _resolve(b, src)
+    return jsonify({"spec": spec, "estimate_bytes": convert.estimate(spec, tracks, src),
+                    "playable": convert.playable(spec, src), "upscale": convert.upscales(spec, src),
+                    "copy_video": spec["vcodec"] == "orig"})
+
+
+@bp.post("/api/convert")
+@scope_required("write")
+def create():
+    b = _body()
+    video = _video(str(b.get("video_path", "")))
+    if not video:
+        return _error("not_found", 404)
+    items = b.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= convert.MAX_PER_REQUEST:
+        return _error("items_invalid")
+    src = convert.source_info(_source_path(video))
+    # valida tudo antes de gravar qualquer coisa
+    plans = []
+    for item in items:
+        preset, spec, tracks, _ = _resolve(item, src)
+        name = conversion.clean_name(item["name"]) if item.get("name") else ""
+        plans.append((name, preset, spec, tracks))
+    user = load_current_user()
+    ids = [create_conversion(video["id"], user["id"], name, preset, spec, tracks, convert.playable(spec, src),
+                             convert.estimate(spec, tracks, src)) for name, preset, spec, tracks in plans]
+    names = [name or PRESET_NAMES.get(preset, "Personalizado") for name, preset, _, _ in plans]
+    job = create_job(video_id=video["id"], created_by=user["id"],
+                     options={"conversion_ids": ids, "conversion_names": names})
+    set_conversion_job(ids, job["id"])
+    return jsonify({"job_id": job["id"], "ids": ids}), 201
+
+
+@bp.errorhandler(conversion.ConversionError)
+def _invalid_name(exc):
+    return _error(str(exc))
+
+
+@bp.get("/api/convert")
+@scope_required("read")
+def listing():
+    """Com `video_path`, tudo o que já foi gerado daquele item; sem ele, o que a pessoa pediu."""
+    path = request.args.get("video_path", "").strip()
+    if path:
+        video = _video(path)
+        if not video:
+            return jsonify({"conversions": []})
+        rows = list_conversions(video_id=video["id"])
+    else:
+        rows = list_conversions(user_id=load_current_user()["id"], limit=200)
+    return jsonify({"conversions": [_public(r) for r in rows]})
+
+
+@bp.get("/api/convert/<int:cid>/file")
+@scope_required("read")
+def file(cid: int):
+    row = get_conversion(cid)
+    base = (Path(VIDEOS_PATH) / ".converted").resolve()
+    path = Path(row["output_path"]).resolve() if row and row["output_path"] else None
+    if not path or base not in path.parents or not path.is_file():
+        return _error("not_found", 404)
+    mime = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska"}
+    ext = path.suffix.lower()
+    stem = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", row["video_name"])[:120]
+    return send_file(str(path), mimetype=mime.get(ext, "application/octet-stream"), conditional=True,
+                     as_attachment=request.args.get("download") == "1", download_name=f"{stem}_{cid}{ext}")
+
+
+@bp.delete("/api/convert/<int:cid>")
+@scope_required("write")
+def remove(cid: int):
+    row, me = get_conversion(cid), load_current_user()
+    if not row or (row["user_id"] != me["id"] and me["role"] != "admin"):
+        return _error("not_found", 404)
+    if row["step_status"] == "running" and row["job_status"] in ("running", "canceling"):
+        return _error("conversion_running", 409)
+    if row["output_path"]:
+        path = Path(row["output_path"]).resolve()
+        if (Path(VIDEOS_PATH) / ".converted").resolve() in path.parents:
+            path.unlink(missing_ok=True)
+    delete_conversion(cid)
+    return jsonify({"ok": True})
+
+
+# ── Perfis da pessoa ─────────────────────────────────────────────────────────
+
+@bp.get("/api/convert/profiles")
+@scope_required("read")
+def profiles():
+    return jsonify({"profiles": list_convert_profiles(load_current_user()["id"])})
+
+
+def _save(profile_id: int | None):
+    b, me = _body(), load_current_user()
+    name, spec = conversion.clean_name(b.get("name")), convert.clean_spec(b.get("spec"))
+    if profile_id is None and len(list_convert_profiles(me["id"])) >= MAX_PROFILES:
+        return _error("too_many_profiles")
+    profile = save_convert_profile(me["id"], name, spec, profile_id)
+    if not profile:
+        return _error("not_found", 404)
+    return jsonify({"profile": profile}), 201 if profile_id is None else 200
+
+
+@bp.post("/api/convert/profiles")
+@scope_required("write")
+def profile_create():
+    return _save(None)
+
+
+@bp.patch("/api/convert/profiles/<int:pid>")
+@scope_required("write")
+def profile_update(pid: int):
+    return _save(pid)
+
+
+@bp.delete("/api/convert/profiles/<int:pid>")
+@scope_required("write")
+def profile_delete(pid: int):
+    if not delete_convert_profile(pid, load_current_user()["id"]):
+        return _error("not_found", 404)
+    return jsonify({"ok": True})

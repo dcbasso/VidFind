@@ -550,6 +550,35 @@ CREATE TABLE IF NOT EXISTS video_files (
 );
 CREATE INDEX IF NOT EXISTS idx_video_files_video ON video_files(video_id);
 
+-- conversor (shared/convert.py): perfis da pessoa e arquivos pedidos, ligados ao item original
+CREATE TABLE IF NOT EXISTS convert_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    job_id INTEGER,
+    name TEXT NOT NULL,                                        -- nome do perfil; vazio = predefinido ou avulso
+    preset TEXT,                                               -- chave em shared/convert.py: PRESETS
+    spec_json TEXT NOT NULL,
+    tracks_json TEXT NOT NULL,
+    playable INTEGER NOT NULL DEFAULT 0,
+    estimate_bytes INTEGER,
+    output_path TEXT,
+    size_bytes INTEGER,
+    device TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conversions_video ON conversions(video_id);
+CREATE INDEX IF NOT EXISTS idx_conversions_user ON conversions(user_id, id);
+
 CREATE TABLE IF NOT EXISTS collections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     folder TEXT NOT NULL UNIQUE,
@@ -1578,7 +1607,7 @@ def list_catalog_videos(db_path: str | None = None) -> list[dict]:
             LEFT JOIN jobs j ON j.id = (
                 SELECT j2.id FROM jobs j2 WHERE j2.video_id = v.id
                   AND NOT EXISTS (SELECT 1 FROM job_steps s WHERE s.job_id = j2.id
-                                  AND (s.step_type LIKE 'edit:%' OR s.step_type = 'speakers'))
+                                  AND (s.step_type LIKE 'edit:%' OR s.step_type LIKE 'conv:%' OR s.step_type = 'speakers'))
                 ORDER BY j2.id DESC LIMIT 1
             )
             ORDER BY v.folder ASC, v.name ASC
@@ -1598,6 +1627,9 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
         return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
     if options.get("speakers"):       # sob demanda: só separar as vozes, nada de reindexar
         return [("speakers", "Identificando quem fala")]
+    if options.get("conversion_ids"):   # conversor: uma etapa por saída, na ordem pedida, sem reindexar
+        return [(f"conv:{int(i)}", f"Convertendo ({name})") for i, name in
+                zip(options["conversion_ids"], options.get("conversion_names") or options["conversion_ids"])]
     primary_lang = options.get("primary_lang", "pt-BR")
     extra_langs = [
         l for l in options.get("extra_langs", [])
@@ -1812,7 +1844,7 @@ def get_latest_job_for_video_path(video_path: str, db_path: str | None = None) -
     try:
         row = conn.execute(
             "SELECT id FROM jobs j WHERE video_id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND (s.step_type LIKE 'edit:%' OR s.step_type = 'speakers')) "
+            "(SELECT 1 FROM job_steps s WHERE s.job_id = j.id AND (s.step_type LIKE 'edit:%' OR s.step_type LIKE 'conv:%' OR s.step_type = 'speakers')) "
             "ORDER BY id DESC LIMIT 1",
             (video["id"],),
         ).fetchone()
@@ -2589,7 +2621,8 @@ def _download_dict(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
                           AND s.step_type NOT LIKE 'convert:%' AND s.step_type NOT LIKE 'transcode:%') AS indexed
                 FROM jobs j WHERE j.id IN (
                     SELECT MAX(id) FROM jobs WHERE video_id IN ({marks})
-                      AND json_extract(options_json, '$.edit_plan_id') IS NULL GROUP BY video_id)""", ids).fetchall()}
+                      AND json_extract(options_json, '$.edit_plan_id') IS NULL
+                      AND json_extract(options_json, '$.conversion_ids') IS NULL GROUP BY video_id)""", ids).fetchall()}
         for v in d["videos"]:
             v["job"] = jobs.get(v["id"])
             if v["job"]:
@@ -3229,5 +3262,120 @@ def requeue_running_images(db_path: str | None = None) -> int:
     conn = get_db(db_path)
     try:
         return conn.execute("UPDATE create_images SET status = 'queued' WHERE status = 'running'").rowcount
+    finally:
+        conn.close()
+
+
+# ── Conversor ────────────────────────────────────────────────────────────────
+
+def _conversion_dict(row) -> dict:
+    d = dict(row)
+    d["spec"], d["tracks"] = json.loads(d.pop("spec_json")), json.loads(d.pop("tracks_json"))
+    return d
+
+
+_CONVERSIONS = (
+    "SELECT c.*, v.name AS video_name, v.play_path, j.status AS job_status, s.status AS step_status, "
+    "s.progress_pct, s.error_message, s.started_at, s.finished_at FROM conversions c "
+    "JOIN videos v ON v.id = c.video_id LEFT JOIN jobs j ON j.id = c.job_id "
+    "LEFT JOIN job_steps s ON s.job_id = c.job_id AND s.step_type = 'conv:' || c.id "
+)
+
+
+def create_conversion(video_id: int, user_id: int, name: str, preset: str | None, spec: dict, tracks: list,
+                      playable: bool, estimate_bytes: int, db_path: str | None = None) -> int:
+    conn = get_db(db_path)
+    try:
+        return conn.execute(
+            "INSERT INTO conversions (video_id, user_id, name, preset, spec_json, tracks_json, playable, estimate_bytes, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (video_id, user_id, name, preset, json.dumps(spec), json.dumps(tracks), int(playable), estimate_bytes,
+             utc_now())).lastrowid
+    finally:
+        conn.close()
+
+
+def set_conversion_job(ids: list[int], job_id: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.executemany("UPDATE conversions SET job_id = ? WHERE id = ?", [(job_id, i) for i in ids])
+    finally:
+        conn.close()
+
+
+def set_conversion_output(cid: int, path: str, size: int, device: str, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("UPDATE conversions SET output_path = ?, size_bytes = ?, device = ? WHERE id = ?",
+                     (path, size, device, cid))
+    finally:
+        conn.close()
+
+
+def get_conversion(cid: int, db_path: str | None = None) -> dict | None:
+    conn = get_db(db_path)
+    try:
+        row = conn.execute(_CONVERSIONS + "WHERE c.id = ?", (cid,)).fetchone()
+        return _conversion_dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def list_conversions(video_id: int | None = None, user_id: int | None = None, limit: int = 100,
+                     db_path: str | None = None) -> list[dict]:
+    """Do item (de todos, o acervo é compartilhado) ou da pessoa."""
+    where, arg = ("c.video_id = ?", video_id) if video_id is not None else ("c.user_id = ?", user_id)
+    conn = get_db(db_path)
+    try:
+        rows = conn.execute(f"{_CONVERSIONS}WHERE {where} ORDER BY c.id DESC LIMIT ?", (arg, limit)).fetchall()
+        return [_conversion_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def delete_conversion(cid: int, db_path: str | None = None) -> None:
+    conn = get_db(db_path)
+    try:
+        conn.execute("DELETE FROM conversions WHERE id = ?", (cid,))
+    finally:
+        conn.close()
+
+
+def _convert_profile(row) -> dict:
+    return {"id": row["id"], "name": row["name"], "spec": json.loads(row["spec_json"])}
+
+
+def list_convert_profiles(owner_id: int, db_path: str | None = None) -> list[dict]:
+    conn = get_db(db_path)
+    try:
+        return [_convert_profile(r) for r in conn.execute(
+            "SELECT * FROM convert_profiles WHERE owner_id = ? ORDER BY name COLLATE NOCASE, id", (owner_id,))]
+    finally:
+        conn.close()
+
+
+def save_convert_profile(owner_id: int, name: str, spec: dict, profile_id: int | None = None,
+                         db_path: str | None = None) -> dict | None:
+    """Cria, ou altera o da própria pessoa. None = perfil alheio ou inexistente."""
+    now = utc_now()
+    conn = get_db(db_path)
+    try:
+        if profile_id is None:
+            profile_id = conn.execute(
+                "INSERT INTO convert_profiles (owner_id, name, spec_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (owner_id, name, json.dumps(spec), now, now)).lastrowid
+        elif not conn.execute("UPDATE convert_profiles SET name = ?, spec_json = ?, updated_at = ? "
+                              "WHERE id = ? AND owner_id = ?", (name, json.dumps(spec), now, profile_id, owner_id)).rowcount:
+            return None
+        return _convert_profile(conn.execute("SELECT * FROM convert_profiles WHERE id = ?", (profile_id,)).fetchone())
+    finally:
+        conn.close()
+
+
+def delete_convert_profile(profile_id: int, owner_id: int, db_path: str | None = None) -> bool:
+    conn = get_db(db_path)
+    try:
+        return bool(conn.execute("DELETE FROM convert_profiles WHERE id = ? AND owner_id = ?",
+                                 (profile_id, owner_id)).rowcount)
     finally:
         conn.close()

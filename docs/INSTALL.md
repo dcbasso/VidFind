@@ -92,6 +92,21 @@ The **Files** tab (also opened by the **Download** button next to **Manage**) li
 in the player or download, the subtitles, transcript and scene descriptions in the selected content language, and the
 audio track export. **Manage** keeps only what changes the item. Nothing to install.
 
+## Converter (new interface)
+
+**Convert** in the menu (also the button in the **Files** tab of a video) makes new files from a video in the archive, in
+three steps: pick the video, choose the outputs, follow the conversion. No setup: it runs on the `indexer` worker, on the
+same queue as everything else, and uses the NVIDIA card for H.264/H.265 when conversion by GPU is enabled.
+
+- Ready-made profiles (Web 720p, Phone, Full HD, Archive, Editing) or **Custom**: MP4, MKV, MOV or WebM; H.264, H.265,
+  AV1, VP9, ProRes or the original video untouched; resolution, fps, quality or bitrate; audio codec, bitrate, channels
+  and sample rate; up to 8 audio tracks (from the original or from audio files already in the archive) with language and
+  delay. At least one thing must differ from the original. Custom settings can be saved as personal profiles.
+- Files go to `VIDEOS_PATH/.converted/<item id>/` (hidden folder, not indexed). Deleting the video deletes them too.
+- Limits: embedded subtitles are not copied; upscaling here uses Lanczos, without AI; size estimates by quality are rough;
+  AV1, VP9 and ProRes are encoded on the CPU and can take much longer than the video.
+- Update with `docker compose build web indexer && docker compose up -d web indexer`.
+
 ## Comments and review status (new interface)
 
 Nothing to install: two new tables (`video_comments`, `video_reviews`) are created when the web container starts.

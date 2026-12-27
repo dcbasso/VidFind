@@ -192,6 +192,8 @@
       </div>
       <div class="detail-pane hidden" id="pane-files" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
         <div class="meta-group"><h2 data-i18n="vf.versions">Versões</h2><ul class="vf-list" id="vf-versions"></ul></div>
+        <div class="meta-group hidden" id="vf-conv-group"><h2 data-i18n="cv.made">Conversões</h2><ul class="vf-list" id="vf-conv"></ul></div>
+        <div class="meta-group" id="vf-conv-go"><a class="action-btn" id="vf-convert" data-i18n="cv.go">Converter</a></div>
         <div class="meta-group"><h2 data-i18n="vf.text">Texto</h2><ul class="vf-list" id="vf-text"></ul></div>
         <div class="meta-group" id="au-export" hidden></div>
       </div>
@@ -430,7 +432,23 @@
       + row("vf.txt", speech.length, `/api/transcript/txt?video_path=${vp}${langParam()}`, "vf.noSpeech")
       + (isAudio ? "" : row("vf.scenes", sceneList.length, `/api/scenes/txt?video_path=${vp}${langParam()}`, "vf.noScenes"));
   }
+  // arquivos gerados no Conversor a partir deste original (de qualquer pessoa)
+  async function loadConversions() {
+    const group = document.getElementById("vf-conv-group"), link = document.getElementById("vf-convert");
+    link.parentElement.classList.toggle("hidden", isAudio);
+    link.href = `/convert?path=${vp}`;
+    let rows = [];
+    try { rows = (await fetch(`/api/convert?video_path=${vp}`).then(r => r.json())).conversions || []; } catch (e) { /* sem a lista */ }
+    rows = rows.filter(r => r.state === "ready");
+    group.classList.toggle("hidden", !rows.length);
+    document.getElementById("vf-conv").innerHTML = rows.map(r => {
+      const name = r.name || t(r.preset ? "cv.preset." + r.preset : "cv.custom");
+      return `<li><div class="vf-name"><b>${escHtml(name)}</b><span class="cut-note">${escHtml(r.spec.cont.toUpperCase() + " · " + fmtBytes(r.size_bytes))}</span></div>
+        <a class="action-btn" href="/api/convert/${r.id}/file?download=1" download aria-label="${escHtml(t("vp.download") + " " + name)}">↓ ${t("vp.download")}</a></li>`;
+    }).join("");
+  }
   async function loadFiles() {
+    loadConversions();
     renderTextFiles();
     VFAudio.exportPanel();
     resolutionVariants = null;   // uma conversão pode ter terminado com a página aberta

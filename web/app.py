@@ -96,6 +96,7 @@ from tag_routes import bp as tags_bp
 from video_routes import bp as video_bp
 from image_routes import bp as image_bp
 from audio_routes import bp as audio_bp
+from convert_routes import bp as convert_bp
 from upscale_routes import bp as upscaling_bp
 from comment_routes import bp as comments_bp
 from field_routes import bp as fields_bp
@@ -148,6 +149,7 @@ app.register_blueprint(comments_bp)
 app.register_blueprint(fields_bp)
 app.register_blueprint(downloads_bp)
 app.register_blueprint(conversion_bp)
+app.register_blueprint(convert_bp)
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

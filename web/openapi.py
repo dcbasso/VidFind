@@ -421,6 +421,10 @@ def build_openapi_spec(server_url: str = "") -> dict:
             },
             "/api/edits/suggest": {"post": {"summary": "IA propõe vários cortes (status proposed): {video_path, instruction, count?, max_seconds?, model_id?}",
                                              "responses": {"201": {"description": "Candidatos"}, "422": {"description": "Sem transcrição ou sem trecho válido"}}}},
+            "/api/convert/source": {"get": {"summary": "Conversor: o original (video_path), o que cada contêiner aceita, perfis prontos e áudios que podem virar faixa", "parameters": [{"name": "video_path", "in": "query", "required": True, "schema": {"type": "string"}}], "responses": {"200": {"description": "Dados para montar o pedido"}}}},
+            "/api/convert/check": {"post": {"summary": "Valida um ajuste {video_path, preset | spec, tracks?} sem criar nada", "responses": {"200": {"description": "spec, tamanho estimado e avisos"}, "400": {"description": "Código do motivo"}}}},
+            "/api/convert": {"get": {"summary": "Conversões: do item (video_path) ou as da pessoa", "responses": {"200": {"description": "Lista com estado e progresso"}}}, "post": {"summary": "Converte {video_path, items:[{preset} | {spec, tracks?, name?}]}, na ordem", "responses": {"201": {"description": "job_id e ids"}}}},
+            "/api/convert/{id}/file": {"get": {"summary": "Arquivo convertido (download=1 para baixar)", "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}], "responses": {"200": {"description": "Arquivo, com byte-range"}}}},
             "/api/conversion-profiles": {
                 "get": {
                     "summary": "Perfis de conversão do sistema e do usuário, com os valores aceitos em cada ajuste",

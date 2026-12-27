@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="grafite">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="cv.pageTitle">VidFind — Converter</title>
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/convert.css">
+  <script src="/static/i18n.js"></script>
+  <link rel="stylesheet" href="/static/assistant.css">
+  <script src="/static/assistant.js"></script>
+  <script src="/static/jobs.js"></script>
+</head>
+<body>
+  <script src="/static/shell.js" data-page="convert"></script>
+  <div class="container">
+    <div class="cv-head">
+      <h1 class="page-title" id="cv-title" tabindex="-1"></h1>
+      <span id="cv-head-actions"></span>
+    </div>
+    <p class="muted" id="cv-help"></p>
+    <ol class="cv-steps hidden" id="cv-steps" data-i18n-aria="cv.steps"></ol>
+    <div id="cv-msg" class="alert hidden" role="alert"></div>
+    <div id="cv-body"></div>
+  </div>
+  <script src="/static/convert.js"></script>
+</body>
+</html>

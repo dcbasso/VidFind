@@ -643,11 +643,17 @@ apagar a pessoa apaga os vetores e recortes, nada sai do servidor, e documentar 
 
 ### 11.6 Conversor completo (amplia a seção 9)
 
-- [ ] Botão **Converter** no vídeo, abrindo uma tela própria
-- [ ] Vários formatos e codecs, dimensões, aumentar (upscaling) e reduzir, fps, bitrate
-- [ ] **Estimativa do tamanho final** antes de converter: com bitrate fixo é quase exata; por qualidade (CRF),
-      converter alguns trechos de amostra
-- [ ] Vale também em lote (responde o "A decidir" da seção 9)
+Aprovado em 27/12/2026 a partir de protótipo clicável: menu próprio, passos Mídia → Saídas → Conversão, perfis prontos e
+personalizados, várias faixas de áudio.
+
+- [x] **Fase 1 — vídeo** (branch `redesign-dec-2026-converter`): tela, contêiner, codecs, resolução, fps, qualidade ou
+      bitrate, troca de contêiner sem recodificar, faixas de áudio com idioma e atraso, perfis pessoais, fila
+- [ ] Estimativa de tamanho por amostras (hoje é uma conta aproximada)
+- [ ] Upscaling com os motores de IA (hoje amplia com Lanczos)
+- [ ] **Fase 2 — áudio** na mesma tela (a exportação atual passa para a fila)
+- [ ] **Fase 3 — imagens**: formato, tamanho, qualidade, metadados e GPS
+- [ ] **Fase 4 — lote** (responde o "A decidir" da seção 9)
+- [ ] **Fase 5 — legendas** (queimada com estilo ou embutida) e legendas do original
 
 ### 11.7 Edição de áudio (nível Audacity)
 
