@@ -1,4 +1,4 @@
-/* Perfis de conversão: seletor usado no Downloader, no Upload e na importação, e a gestão em /profile. */
+/* Conversion profiles: selector used in the Downloader, Upload and import, and their management in /profile. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const KEY = "vf-conv";
@@ -11,10 +11,10 @@
     if (!r.ok) throw new Error(t("conv.err." + (ERRORS.includes(d.error) ? d.error : "failed")));
     return d;
   }
-  // o único nome em português entre os perfis do sistema
+  // the only Portuguese name among the system profiles
   const title = (p) => (p.system ? p.name.replace(/^Economia /, t("conv.sys.economy") + " ") : p.name);
   const height = (h) => (h ? t("conv.upTo", { h }) : t("conv.original"));
-  /* "cpu" ou "gpu": onde o perfil vai rodar neste servidor (mesma regra de resolve_device). */
+  /* "cpu" or "gpu": where the profile will run on this server (same rule as resolve_device). */
   function runsOn(s, server) {
     const pref = s.device || "auto";
     if (server.force_cpu || pref === "cpu") return "cpu";
@@ -29,20 +29,20 @@
   const PURPOSES = {
     watch: { codec: "h264", height: 1080, quality: "balanced", device: "auto" },
     phone: { codec: "h264", height: 720, quality: "economy", device: "auto" },
-    archive: { codec: "h265", height: 1080, quality: "balanced", device: "cpu" },      // a GPU geraria arquivo maior
+    archive: { codec: "h265", height: 1080, quality: "balanced", device: "cpu" },      // the GPU would produce a larger file
     deliver: { codec: "h265", height: 2160, quality: "high", device: "auto" },
   };
 
   const NEW = { codec: "h264", height: 1080, quality: "balanced", crf: null, speed: "medium", fps: 0, audio_kbps: 128, device: "auto" };
-  /* Resumo de um ajuste de saída (sem resolução). */
+  /* Summary of an output setting (without resolution). */
   function describe(s) {
     return [CODEC[s.codec], s.crf === null || s.crf === undefined ? t("conv.q." + s.quality) : "CRF " + s.crf,
       s.speed !== "medium" ? t("conv.s." + s.speed) : "", s.fps ? s.fps + " fps" : "", "AAC " + s.audio_kbps + " kbps",
       s.device && s.device !== "auto" ? s.device.toUpperCase() : ""].filter(Boolean).join(" · ");
   }
 
-  /* Ajustes na hora, em qualquer tela. Resolve com null (cancelou), {name, spec} (só desta vez)
-     ou {profile} (salvou um perfil). `withHeight`: mostrar a resolução (nos cortes ela vem de outro campo). */
+  /* One-off settings, on any screen. Resolves with null (cancelled), {name, spec} (this time only)
+     or {profile} (saved a profile). `withHeight`: show the resolution (in cuts it comes from another field). */
   async function dialog(opts) {
     opts = opts || {};
     const data = await api("/api/conversion-profiles");
@@ -109,18 +109,18 @@
     });
   }
 
-  /* Seletor. `selected()` devolve os ids e os ajustes avulsos ({name, spec}); a última escolha fica no navegador.
-     `rawSafe`: true/false se já se sabe que o original toca no navegador; null se ainda não dá para saber. */
+  /* Selector. `selected()` returns the ids and the one-off settings ({name, spec}); the last choice is kept in the browser.
+     `rawSafe`: true/false if it is already known that the original plays in the browser; null if it cannot be known yet. */
   async function picker(box, opts) {
     opts = opts || {};
     let data;
     try { data = await api("/api/conversion-profiles"); }
     catch (e) { box.textContent = e.message; return { selected: () => { throw e; }, hasH264: () => false, setRawSafe() {} }; }
     let rawSafe = opts.rawSafe === undefined ? null : opts.rawSafe, saved = null;
-    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* sem escolha salva */ }
+    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* no saved choice */ }
     const known = data.profiles.map((p) => p.id);
     const chosen = opts.selected || (Array.isArray(saved) ? saved.filter((i) => known.includes(i)) : data.default_ids);
-    const custom = chosen.filter((i) => typeof i === "object");      // ajustes avulsos: {name, spec}
+    const custom = chosen.filter((i) => typeof i === "object");      // one-off settings: {name, spec}
     let on = [...chosen.filter((i) => typeof i !== "object").map(String), ...custom.map((_, i) => "c" + i)];
     const item = (value, name, spec) => `<label class="conv-item"><input type="checkbox" value="${value}" ${on.includes(String(value)) ? "checked" : ""}>
         <span><b>${esc(name)}</b><small>${esc(summary(spec, data.server))}</small></span></label>`;
@@ -158,7 +158,7 @@
     return { selected, hasH264, setRawSafe(v) { rawSafe = v; sync(); } };
   }
 
-  /* Gestão dos perfis pessoais. */
+  /* Management of personal profiles. */
   async function manager(box) {
     let data, editing = null;      // editing: null | { id?, name, spec }
     const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${label}</option>`;

@@ -1,4 +1,4 @@
-"""Edição por plano (passo 7): validação do plano, comando ffmpeg, rotas (plano → aprovação) e isolamento."""
+"""Plan-based editing (step 7): plan validation, ffmpeg command, routes (plan → approval) and isolation."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO_ROOT / "web"))
 from shared import edits  # noqa: E402
 
 
-# ── módulo puro ──────────────────────────────────────────────────────────────
+# ── pure module ──────────────────────────────────────────────────────────────
 
 def test_extract_json_tolerates_fences_and_prose():
     assert edits.extract_json('Claro!\n```json\n{"ops": []}\n```') == {"ops": []}
@@ -29,7 +29,7 @@ def test_extract_json_tolerates_fences_and_prose():
 def test_validate_normalizes_and_clamps():
     p = edits.validate_plan({"summary": " x ", "ops": [
         {"op": "cut", "segments": [{"start": "1.5", "end": 61}]}, {"op": "vertical"}]}, 60)
-    assert p["ops"][0]["segments"] == [{"start": 1.5, "end": 60.0}]     # estouro pequeno é aparado
+    assert p["ops"][0]["segments"] == [{"start": 1.5, "end": 60.0}]     # a small overshoot is trimmed
     assert p["ops"][1] == {"op": "vertical", "mode": "crop"} and p["summary"] == "x"
 
 
@@ -54,7 +54,7 @@ def test_validate_rejects(raw, code):
 
 def test_drop_silences_and_remap():
     assert edits.drop_silences([(0, 10)], [(2, 4)]) == [(0, 2.15), (3.85, 10)]
-    assert edits.drop_silences([(0, 3)], [(0.1, 2.9)]) == []          # sobras < 0.5 s somem
+    assert edits.drop_silences([(0, 3)], [(0.1, 2.9)]) == []          # leftovers < 0.5 s disappear
     assert edits.drop_silences([(0, 3)], [(0.1, 2.9)], min_keep=0.2) == [(0, 0.25), (2.75, 3)]
     cues = [{"start": 1, "end": 3, "text": "a"}, {"start": 8, "end": 9, "text": "b"}]
     out = edits.remap_cues(cues, [(2, 4), (8, 10)])
@@ -86,7 +86,7 @@ def test_planner_prompt_lists_only_catalog_and_flags_data():
     assert "regra X" in usr and "pedido Y" in usr and "60.0" in usr
 
 
-# ── rotas ────────────────────────────────────────────────────────────────────
+# ── routes ───────────────────────────────────────────────────────────────────
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
@@ -152,7 +152,7 @@ def test_plan_then_approve_enqueues_job(env, monkeypatch):
     job = db_mod.get_job_detail(a.get_json()["edit"]["job_id"])
     assert job["status"] == "queued" and job["steps"][0]["step_type"] == f"edit:{e['id']}"
     assert job["options"] == {"edit_plan_id": e["id"]}
-    assert ana.post(f"/api/edits/{e['id']}/approve").status_code == 409      # só uma vez
+    assert ana.post(f"/api/edits/{e['id']}/approve").status_code == 409      # only once
 
 
 def test_invalid_plan_gets_one_retry_then_422(env, monkeypatch):
@@ -162,8 +162,8 @@ def test_invalid_plan_gets_one_retry_then_422(env, monkeypatch):
     ana = _client(app_, "ana@x.com")
     r = ana.post("/api/edits/plan", json={"video_id": vid["id"], "instruction": "x"})
     assert r.status_code == 422 and r.get_json()["reason"] == "op_unknown" and len(calls) == 2
-    assert ana.get("/api/edits").get_json()["edits"] == []            # nada foi salvo
-    # segunda tentativa corrige
+    assert ana.get("/api/edits").get_json()["edits"] == []            # nothing was saved
+    # the second attempt fixes it
     _fake_model(monkeypatch, er, bad, GOOD)
     assert ana.post("/api/edits/plan", json={"video_id": vid["id"], "instruction": "x"}).status_code == 201
 
@@ -216,14 +216,14 @@ def test_download_only_inside_edits_dir_and_after_completion(env, monkeypatch):
     ana = _client(app_, "ana@x.com")
     eid = ana.post("/api/edits/plan", json={"video_id": vid["id"], "instruction": "x"}).get_json()["edit"]["id"]
     ana.post(f"/api/edits/{eid}/approve")
-    assert ana.get(f"/api/edits/{eid}/download").status_code == 404           # job ainda na fila
+    assert ana.get(f"/api/edits/{eid}/download").status_code == 404           # job still in the queue
     out = root / ".edits" / str(eid) / "a_edit.mp4"
     out.parent.mkdir(parents=True); out.write_bytes(b"mp4")
     db_mod.set_edit_output(eid, str(out))
     job_id = db_mod.get_edit_plan(eid, None)["job_id"]
     db_mod.finalize_job(job_id, "completed")
     assert ana.get(f"/api/edits/{eid}/download").data == b"mp4"
-    # caminho fora de .edits nunca é servido, mesmo que gravado no banco
+    # a path outside .edits is never served, even if stored in the database
     evil = root / "segredo.txt"; evil.write_text("x")
     db_mod.set_edit_output(eid, str(evil))
     assert ana.get(f"/api/edits/{eid}/download").status_code == 404
@@ -243,7 +243,7 @@ def test_manual_cut_is_queued_listed_per_video_and_private(env, monkeypatch):
     assert e["origin"] == "manual" and e["status"] == "approved" and e["job_id"] and e["title"] == "Abertura"
     assert [o["op"] for o in e["plan"]["ops"]] == ["cut", "vertical", "burn_subtitles"]
     assert "prompt_json" not in e
-    # o job do corte não vira o "estado do vídeo"
+    # the cut job does not become the "video state"
     assert db_mod.get_latest_job_for_video_path(path) == before
     assert db_mod.list_catalog_videos()[0]["job_status"] is None
     assert [x["id"] for x in ana.get("/api/edits", query_string={"video_path": path}).get_json()["edits"]] == [e["id"]]
@@ -299,7 +299,7 @@ def test_promote_cut_creates_original_video_linked_to_source(env, monkeypatch):
     app_, db_mod, er, vid, root = env
     ana, bia = _client(app_, "ana@x.com"), _client(app_, "bia@x.com")
     e = ana.post("/api/edits/manual", json={"video_id": vid["id"], "start": 0, "end": 5, "title": "Abertura ção"}).get_json()["edit"]
-    assert ana.post(f"/api/edits/{e['id']}/promote").status_code == 409        # ainda na fila
+    assert ana.post(f"/api/edits/{e['id']}/promote").status_code == 409        # still in the queue
     out = root / ".edits" / str(e["id"]) / "a_edit.mp4"
     out.parent.mkdir(parents=True); out.write_bytes(b"mp4")
     db_mod.set_edit_output(e["id"], str(out))
@@ -309,7 +309,7 @@ def test_promote_cut_creates_original_video_linked_to_source(env, monkeypatch):
     r = ana.post(f"/api/edits/{e['id']}/promote", json={"name": "../../Abertura ção"})
     assert r.status_code == 201, r.get_json()
     new = root / "RAW" / "Abertura cao.mp4"
-    assert new.read_bytes() == b"mp4" and not out.exists()                     # movido, sem sair de RAW
+    assert new.read_bytes() == b"mp4" and not out.exists()                     # moved, without leaving RAW
     video = db_mod.get_video_by_path(str(new))
     assert video["source_video_id"] == vid["id"] and video["folder"] == "RAW"
     job = db_mod.get_latest_job_for_video_path(str(new))
@@ -320,7 +320,7 @@ def test_promote_cut_creates_original_video_linked_to_source(env, monkeypatch):
     src = bia.get("/api/video/lineage", query_string={"video_path": str(root / "a.mp4")}).get_json()
     assert src["derived"] == [{"name": "Abertura cao", "video_path": str(new)}] and src["source"] is None
     assert bia.get("/api/video/lineage", query_string={"video_path": str(new)}).get_json()["source"]["name"] == "a"
-    assert ana.delete(f"/api/edits/{e['id']}").status_code == 200 and new.exists()   # o vídeo fica
+    assert ana.delete(f"/api/edits/{e['id']}").status_code == 200 and new.exists()   # the video stays
 
 
 def test_old_videos_table_gains_source_column(tmp_path):
@@ -336,7 +336,7 @@ def test_old_videos_table_gains_source_column(tmp_path):
     conn.close()
 
 
-# ── Apagar vídeo ────────────────────────────────────────────────────────────
+# ── Delete video ────────────────────────────────────────────────────────────
 
 @pytest.fixture()
 def delenv(env, monkeypatch):
@@ -358,7 +358,7 @@ def delenv(env, monkeypatch):
     files = {k: make(v) for k, v in {
         "raw": "RAW/c/clip.mp4", "p720": "720p/c/clip_720p.mp4", "conv": "CONVERTED/c/clip_h265.mp4",
         "srt": "720p/c/clip_720p.srt", "srt_en": "720p/c/clip_720p.en.srt",
-        # parecidos, que são de outros vídeos e não podem sumir
+        # similar ones, which belong to other videos and must not disappear
         "other": "RAW/c/clip_2.mp4", "other720": "720p/c/clip_2_720p.mp4", "other_srt": "720p/c/clip_2_720p.srt"}.items()}
     video = db_mod.upsert_video(raw_path=str(files["raw"]), play_path=str(files["p720"]), folder="RAW/c",
                                 name="clip", duration=30.0, created_by=owner)
@@ -385,7 +385,7 @@ def test_delete_video_removes_only_what_belongs_to_it(delenv):
     assert bia.delete("/api/video", query_string=query).status_code == 403
     p = ana.get("/api/video/delete-preview", query_string=query).get_json()
     assert (p["files"], p["subtitles"], p["cuts"], p["other_users_cuts"], p["derived"]) == (4, 2, 1, 1, ["derivado"])
-    assert files["raw"].exists()                                               # prévia não apaga
+    assert files["raw"].exists()                                               # the preview does not delete
 
     assert root.delete("/api/video", query_string=query).get_json() == {"ok": True, "failed_files": 0}
     assert not any(files[k].exists() for k in ("raw", "p720", "conv", "srt", "srt_en")) and not out.exists()
@@ -422,7 +422,7 @@ def test_delete_video_refuses_api_key(delenv):
     assert r.status_code == 403 and files["raw"].exists()
 
 
-# ── Sugestão de cortes ──────────────────────────────────────────────────────
+# ── Cut suggestions ─────────────────────────────────────────────────────────
 
 def test_parse_and_pick_suggestions():
     from shared import cut_suggest
@@ -482,7 +482,7 @@ def test_upscale_settings_and_manual_plan(env):
     assert boss.patch("/api/upscaling", json={"disabled": ["realcugan"]}).status_code == 200
 
     post = lambda **kw: ana.post("/api/edits/manual", json={"video_path": str(root / "a.mp4"), **kw})
-    r = post(upscale={"height": 1080, "engine": "auto"})            # vídeo inteiro
+    r = post(upscale={"height": 1080, "engine": "auto"})            # whole video
     assert r.status_code == 201
     assert r.get_json()["edit"]["plan"]["ops"] == [{"op": "upscale", "engine": "lanczos", "height": 1080, "sharpen": False}]
     cut = post(start=1, end=5, upscale={"height": 2160}).get_json()["edit"]["plan"]["ops"]
@@ -491,4 +491,4 @@ def test_upscale_settings_and_manual_plan(env):
     db_mod.upsert_video(raw_path=str(root / "a.mp4"), play_path=str(root / "a.mp4"), folder=".", name="a",
                         duration=60.0, width=1920, height=1080)
     assert post(upscale={"height": 1080}).get_json()["reason"] == "upscale_not_needed"
-    assert post().status_code == 422                                # sem trecho e sem ampliar
+    assert post().status_code == 422                                # no excerpt and no upscaling

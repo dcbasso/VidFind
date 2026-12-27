@@ -1,4 +1,4 @@
-/* Início: o que revisar, comentários abertos e o que chegou há pouco (GET /api/home). */
+/* Home: what to review, open comments and what arrived recently (GET /api/home). */
 window.VFHome = (() => {
   const t = (k, v) => VFI18N.t(k, v);
   let root = null, esc = String, data = null, seq = 0;

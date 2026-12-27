@@ -1,4 +1,4 @@
-"""Qualidade do áudio: medições reais com ffmpeg, problemas apontados e filtro do Acervo."""
+"""Audio quality: real measurements with ffmpeg, problems flagged and the Library filter."""
 from __future__ import annotations
 
 import subprocess

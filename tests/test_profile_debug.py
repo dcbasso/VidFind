@@ -1,4 +1,4 @@
-"""Perfil do usuário, modo debug (rodapé técnico), parâmetros de IA e medições no admin."""
+"""User profile, debug mode (technical footer), AI parameters and metrics in admin."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def test_debug_is_per_user_and_off_by_default(env, monkeypatch):
     assert c.get("/api/me/prefs").get_json()["prefs"] == {"debug": False, "assistant": True, "theme": None, "lang": None,
                                                            "sort_todos": None, "sort_videos": None, "sort_audios": None, "sort_imagens": None}
     done = _ask(c, routes, monkeypatch, m)[-1][1]
-    assert done["debug"] is None and done["metrics"]["total_ms"] >= 0      # sem debug nada técnico vaza
+    assert done["debug"] is None and done["metrics"]["total_ms"] >= 0      # without debug nothing technical leaks
 
     assert c.patch("/api/me/prefs", json={"debug": True}).get_json()["prefs"]["debug"] is True
     done = _ask(c, routes, monkeypatch, m)[-1][1]
@@ -55,7 +55,7 @@ def test_debug_is_per_user_and_off_by_default(env, monkeypatch):
 
     other = app_mod.app.test_client()
     _login(other, db, "ed2@x.com", "editor")
-    assert other.get("/api/me/prefs").get_json()["prefs"]["debug"] is False   # preferência é de cada conta
+    assert other.get("/api/me/prefs").get_json()["prefs"]["debug"] is False   # the preference belongs to each account
 
 
 def test_prefs_reject_unknown_and_non_bool(env):
@@ -122,7 +122,7 @@ def test_metrics_endpoint_summary_and_csv(env):
 
 
 def test_theme_and_language_are_saved_in_the_account(env):
-    # tema e idioma acompanham a conta; valor fora da lista é recusado
+    # theme and language follow the account; a value outside the list is refused
     app_mod, db, _ = env
     c = app_mod.app.test_client()
     _login(c, db, "ed@x.com", "editor")

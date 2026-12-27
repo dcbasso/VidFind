@@ -1,5 +1,5 @@
-/* VidFind — painel lateral de jobs e número de job clicável. Depende de i18n.js.
-   Qualquer elemento com data-job="<id>" abre o painel naquele job. */
+/* VidFind — jobs side panel and clickable job number. Depends on i18n.js.
+   Any element with data-job="<id>" opens the panel on that job. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -28,7 +28,7 @@
       padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer; }
     .vfj-err { color: var(--color-err, #f87171); font-size: 12px; overflow-wrap: anywhere; }`;
 
-  // início, término, total e tokens: o mesmo texto para job, etapa, geração e download
+  // start, end, total and tokens: the same text for job, step, generation and download
   const when = (iso) => iso ? new Date(iso).toLocaleString(VFI18N.locale()) : "—";
   function took(from, to) {
     const s = Math.max(0, Math.round((to - Date.parse(from)) / 1000));
@@ -42,14 +42,14 @@
       total: x.started_at && end ? took(x.started_at, end) : "—",
       tokens: i || o ? t("jobs.tokens", { i, o }) : "—" });
   }
-  // o job soma os tokens das etapas
+  // the job adds up the tokens of its steps
   function jobTiming(j) {
     const sum = (k) => (j.steps || []).reduce((a, s) => a + (s[k] || 0), 0);
     return timing({ ...j, prompt_tokens: sum("prompt_tokens"), completion_tokens: sum("completion_tokens") }, j.status === "running");
   }
   const createLabel = (c) => t("jobs.create." + (c.view === "upscale" ? "upscale" : c.engine === "archive" ? (c.target === "clip" ? "archive" : "frame") : c.target));
   const rank = (s) => s === "running" ? 0 : s === "queued" ? 1 : 2;
-  // jobs e gerações da área Criar numa lista só: o que está em andamento primeiro, depois o mais novo
+  // jobs and Create area generations in a single list: what is in progress first, then the newest
   const merge = (list, made) => [...list, ...made.map((c) => ({ ...c, creation: true }))].sort((a, b) =>
     rank(a.status) - rank(b.status) || String(b.created_at).localeCompare(String(a.created_at)));
 
@@ -58,7 +58,7 @@
   const expanded = new Set();
 
   const link = (id, text) => `<button type="button" class="vfj-link" data-job="${Number(id)}">${esc(text || "#" + id)}</button>`;
-  // escreve o texto num elemento, transformando cada "#123" em número clicável
+  // writes the text into an element, turning each "#123" into a clickable number
   function message(el, text) { el.innerHTML = esc(text).replace(/#(\d+)/g, (m, id) => link(id)); }
 
   async function getJSON(url) {
@@ -73,7 +73,7 @@
         jobs = data.jobs || [];
         creations = data.creations || [];
         tech = data.tech || null;
-        // job antigo, fora da lista recente: busca só ele
+        // old job, outside the recent list: fetches only it
         extra = null;
         if (selected && !jobs.some((j) => j.id === selected)) {
           const one = await getJSON("/api/jobs/" + selected);
@@ -125,7 +125,7 @@
     </div>`;
   }
 
-  // leitura da ficha técnica em andamento (acervo novo ou antigo)
+  // technical data reading in progress (new or old archive)
   function techLine() {
     if (!tech || tech.done >= tech.total) return "";
     return `<div class="vfj-item"><div>${esc(t("jobs.tech", { done: tech.done, total: tech.total }))}</div>
@@ -148,7 +148,7 @@
   }
 
   function show(visible) {
-    if (visible) document.dispatchEvent(new Event("vf:jobs-open"));     // o assistente sai da frente
+    if (visible) document.dispatchEvent(new Event("vf:jobs-open"));     // the assistant gets out of the way
     panel.hidden = !visible;
     tab.hidden = visible;
     render();
@@ -193,7 +193,7 @@
       const b = e.target.closest("[data-act]");
       if (b) act(b.dataset.act, Number(b.dataset.id));
     });
-    // na fase de captura: o número pode estar dentro de um cartão que também é clicável
+    // in the capture phase: the number may be inside a card that is also clickable
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-job]");
       if (!b) return;

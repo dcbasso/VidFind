@@ -1,5 +1,5 @@
-/* VidFind — áudios que o Conversor tirou de vídeos: um item por vídeo, faixa e trecho, com os formatos dentro.
-   Usado na aba Áudios do vídeo; cada um tem a sua página no acervo. Depende de i18n.js. */
+/* VidFind — audio the Converter took from videos: one item per video, track and excerpt, with the formats inside.
+   Used in the video's Audios tab; each one has its own page in the archive. Depends on i18n.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -25,7 +25,7 @@
       ${play ? `<audio controls preload="metadata" src="${url(play)}" aria-label="${esc(name)}"></audio>` : `<span class="va-note">${t("va.noPlay")}</span>`}
       <ul>${g.files.map((f) => {
         const fmt = String(f.spec.fmt).toUpperCase();
-        const rate = ["mp3", "m4a", "opus"].includes(f.spec.fmt) ? f.spec.abr + " kbps" : "";   // distingue dois MP3
+        const rate = ["mp3", "m4a", "opus"].includes(f.spec.fmt) ? f.spec.abr + " kbps" : "";   // tells two MP3s apart
         return `<li><span>${esc([fmt, rate, size(f.size_bytes)].filter(Boolean).join(" · "))}</span>
           <a class="btn btn-secondary" href="${url(f, true)}" download aria-label="${esc(t("vp.download") + " " + fmt + " — " + name)}">${t("vp.download")}</a>
           ${f.can_delete ? `<button type="button" class="btn btn-danger" data-va-del="${f.id}" aria-label="${esc(t("common.delete") + " " + fmt + " — " + name)}">${t("common.delete")}</button>` : ""}</li>`;
@@ -39,7 +39,7 @@
 
   const html = (items) => `<ul class="va-list">${items.map(card).join("")}</ul>`;
 
-  // o botão de excluir funciona onde quer que a lista esteja; `reload` redesenha
+  // the delete button works wherever the list is; `reload` redraws
   function bind(box, reload) {
     box.addEventListener("click", async (e) => {
       const button = e.target.closest("[data-va-del]");

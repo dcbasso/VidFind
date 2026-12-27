@@ -1,4 +1,4 @@
-/* Upscaling: campos da aba Cortes (/video) e gestão dos motores no /admin. */
+/* Upscaling: fields of the Cuts tab (/video) and engine management in /admin. */
 (function () {
   const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -17,7 +17,7 @@
     return e.status !== "coming_soon" && !e.implemented ? `${s} · ${t("up.st.coming_soon")}` : s;
   }
 
-  /* Campos dentro de `box`. `value()` = null quando não é para ampliar. `onChange` recebe true/false. */
+  /* Fields inside `box`. `value()` = null when not upscaling. `onChange` receives true/false. */
   async function fields(box, onChange) {
     let data;
     try { data = await api(); } catch (e) { return { value: () => null, set() {}, redraw() {} }; }
@@ -55,10 +55,10 @@
     };
   }
 
-  /* Admin: estado de cada motor, padrão global e o que fica ligado. */
+  /* Admin: state of each engine, global default and what is turned on. */
   async function manager(box) {
     let data, msg = "";
-    // como sair do estado "desativado": o comando a rodar no servidor
+    // how to leave the "disabled" state: the command to run on the server
     const flags = { rtx_vsr: " --rtx-vsr", seedvr2: " --seedvr2" };
     function help(status, prefix) {
       const off = data.engines.filter((e) => e.status === status);

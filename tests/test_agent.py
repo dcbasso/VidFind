@@ -1,4 +1,4 @@
-"""Agente de leitura (passo 5): ferramentas, laço, citações e rota. Sem Meilisearch/modelo reais."""
+"""Read agent (step 5): tools, loop, citations and route. No real Meilisearch/model."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_agent_loop_calls_tool_then_answers(monkeypatch):
     ctx = agent.Context("u", "k")
     ev = list(agent.run_agent(chat_fn, ctx, [], "tem gato?"))
     assert [e[0] for e in ev] == ["tool", "final"] and ev[0][1] == {"name": "search_archive", "args": {"query": "gato"}}
-    assert seen == [(2, True), (4, True)]        # a 2ª chamada já traz assistant(tool_calls) + tool
+    assert seen == [(2, True), (4, True)]        # the 2nd call already brings assistant(tool_calls) + tool
     from shared import rag
     text, cited = rag.validate_citations(ev[1][1], ctx.pool)
     assert "[9]" not in text and [c["n"] for c in cited] == [1]
@@ -130,7 +130,7 @@ def _fake_index(monkeypatch, paths):
 
 
 def test_list_videos_merges_catalog_and_index(monkeypatch):
-    """A contagem tem de bater com a tela: vídeo sem fala ou ainda processando também conta."""
+    """The count must match the screen: a video with no speech or still processing counts too."""
     from shared import agent
     library = _fake_index(monkeypatch, ["a/a.mp4", "a/a.mp4"])
     monkeypatch.setattr(library.tags, "by_video", lambda: {})
@@ -167,7 +167,7 @@ def test_list_videos_survives_catalog_failure(monkeypatch):
 
 
 def test_answer_without_consulting_is_not_accepted(monkeypatch):
-    """O modelo respondia de cabeça (e inventava): pede de novo e, se insistir, o servidor busca."""
+    """The model answered from memory (and made things up): ask again and, if it insists, the server searches."""
     from shared import agent
     monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP)])
     replies = iter([_resp("São 5 vídeos."), _resp("São 5 vídeos."), _resp("Aparece em [1].")])
@@ -204,7 +204,7 @@ def test_change_request_gets_read_only_reply_without_tools():
 
 
 def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
-    """A busca por significado traz o "mais parecido"; o modelo afirmava que a frase tinha sido dita."""
+    """Semantic search brings the "most similar"; the model claimed the sentence had been said."""
     from shared import agent
     ctx = agent.Context("u", "k")
     ctx.phrases = ["Bom dia"]
@@ -215,7 +215,7 @@ def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
 
 
 def test_which_question_takes_the_full_list_from_the_library(monkeypatch):
-    """O modelo pequeno omitia itens (12 de 14): a lista vai pronta e a dele sai da resposta."""
+    """The small model omitted items (12 of 14): the list goes ready-made and the model's one is removed from the answer."""
     from shared import agent
     monkeypatch.setattr(agent, "_catalog", lambda ctx: [
         {"video_path": f"/{n}.mp4", "video_name": n, "folder": "", "tags": [], "status": "ready", "tech": None}

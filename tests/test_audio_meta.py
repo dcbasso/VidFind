@@ -1,4 +1,4 @@
-"""Metadados embutidos, função das faixas, direitos e filtros."""
+"""Embedded metadata, track roles, rights and filters."""
 from __future__ import annotations
 
 import struct

@@ -14,7 +14,7 @@
   <script src="/static/create_images.js"></script>
   <script src="/static/create_book.js"></script>
   <style>
-    /* dentro da tela principal: menu, marca e painel de jobs já estão lá fora */
+    /* inside the main screen: menu, brand and jobs panel are already outside */
     .embed .topbar, .embed .vfj-tab, .embed .vfj-panel { display: none !important; }
     html.embed, .embed body { min-height: 0; background: transparent; overflow: hidden; }
     .embed .container { max-width: none; margin: 0; padding: 0 0 16px; }
@@ -25,7 +25,7 @@
     .editor textarea.input, .scene textarea.input { width: 100%; min-height: 72px; resize: vertical; font: inherit; }
     .field .input, .field .select { width: 100%; }
     .scene { margin-top: 28px; }
-    /* cada tipo de informação no seu bloco: texto, imagem, animação */
+    /* each kind of information in its own block: text, image, animation */
     .block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--color-divider); }
     .block-title { font-weight: 600; margin: 0 0 12px; color: var(--color-accent); }
     .block .shots + .actions, .block .actions + .shots { margin-top: 14px; }
@@ -100,7 +100,7 @@
       finally { busy = false; document.body.style.cursor = ""; }
     }
 
-    // ── Lista ────────────────────────────────────────────────────────────────
+    // ── List ─────────────────────────────────────────────────────────────────
     async function load() {
       items = group === "images"
         ? (await api("/api/create/projects?kind=images")).projects
@@ -128,7 +128,7 @@
         ${cards ? `<div class="list">${cards}</div>` : `<p class="muted">${esc(t("cr.empty"))}</p>`}`;
       $("new").onclick = () => {
         if (group === "projects") return renderQuick();
-        if (group === "images") {       // projeto de imagens nasce só com o nome
+        if (group === "images") {       // an image project is born with only the name
           open = { id: null, type: "project", kind: "images", name: "", data: {}, access: "owner" };
           return render();
         }
@@ -140,8 +140,8 @@
       $("view").querySelectorAll(".item").forEach((c) => c.onclick = () => { open = items.find((i) => i.id === Number(c.dataset.id)); step = "idea"; clearMsg(); render(); });
     }
 
-    // ── Começo rápido ────────────────────────────────────────────────────────
-    // Só a ideia é pedida; o resto nasce com o padrão e é ajustado depois, no fluxo do projeto.
+    // ── Quick start ──────────────────────────────────────────────────────────
+    // Only the idea is asked for; the rest starts with the default and is adjusted later, in the project flow.
     function renderQuick() {
       const lang = { pt: "pt-BR", en: "en", es: "es" }[VFI18N.lang] || "pt-BR";
       $("view").innerHTML = `<div class="editor"><div class="actions"><button class="btn btn-sm" id="back">${esc(t("cr.back"))}</button></div>
@@ -167,13 +167,13 @@
         render();
         if (!ai) return msg(t("cr.quick.created"));
         msg(t("cr.writing"));
-        // se a IA falhar, o projeto já existe e dá para pedir de novo no passo
+        // if the AI fails, the project already exists and you can ask again at the step
         open = (await api(url(output === "ebook" ? "/book/outline" : "/script"), "POST", { count: output === "ebook" ? 5 : 6 })).item;
         render(); msg(t(output === "ebook" ? "cr.book.outlined" : "cr.written"));
       });
     }
 
-    // ── Partes comuns ────────────────────────────────────────────────────────
+    // ── Common parts ─────────────────────────────────────────────────────────
     const canEdit = () => open.access !== "use";
     const ro = () => (canEdit() ? "" : "disabled");
     function header(extra) {
@@ -227,7 +227,7 @@
     }
     function markDirty(e) { if (e.target.closest("[data-f]")) dirty = true; }
 
-    // Lê os campos da tela para `open` (chamado antes de qualquer redesenho).
+    // Reads the screen fields into `open` (called before any redraw).
     function collect() {
       if (!open || !$("f-name")) return;
       open.name = $("f-name").value;
@@ -271,7 +271,7 @@
       render();
     }
 
-    // ── Elemento ─────────────────────────────────────────────────────────────
+    // ── Element ──────────────────────────────────────────────────────────────
     function field(id, label, value, long) {
       const attrs = `id="f-${id}" data-f="${id}" ${ro()}`;
       return `<div class="field"><label for="f-${id}">${esc(label)}</label>${long
@@ -294,7 +294,7 @@
       if (open.id) { VFImg.mount(); showUsage(); }
     }
 
-    // quais projetos usam o elemento aberto
+    // which projects use the open element
     async function showUsage() {
       const id = open.id;
       let used;
@@ -307,7 +307,7 @@
       $("used").querySelectorAll(".goto").forEach((b) => b.onclick = () => run(async () => {
         if (dirty && !confirm(t("cr.confirmLeave"))) return;
         group = b.dataset.group;
-        window.parent.postMessage({ vfCreateGroup: group }, location.origin);    // o submenu acompanha
+        window.parent.postMessage({ vfCreateGroup: group }, location.origin);    // the submenu follows
         await load();
         open = items.find((i) => i.id === Number(b.dataset.id)) || null;
         step = "idea";
@@ -315,7 +315,7 @@
       }));
     }
 
-    // ── Projeto de imagens ───────────────────────────────────────────────────
+    // ── Image project ────────────────────────────────────────────────────────
     function renderGallery() {
       $("view").innerHTML = `<div class="editor">${header()}
         <div class="card">${field("name", t("common.name"), open.name)}
@@ -324,14 +324,14 @@
         ${open.id ? `<div class="card" style="margin-top:12px" data-images="gallery"></div>` : `<p class="muted">${esc(t("cr.gallery.saveFirst"))}</p>`}
         </div>`;
       bindHeader();
-      // no máximo 3 referências por imagem
+      // at most 3 references per image
       $("view").querySelectorAll(".el").forEach((c) => c.onchange = () => {
         if ($("view").querySelectorAll(".el:checked").length > 3) c.checked = false;
       });
       if (open.id) VFImg.mount();
     }
 
-    // só entra na imagem quem tem referência aprovada (quem já estava marcado pode ser desmarcado)
+    // only those with an approved reference go into the image (those already marked can be unmarked)
     function galleryElements() {
       const picked = open.data.element_ids || [];
       const list = choices().map((e) => {
@@ -344,13 +344,13 @@
         <p class="muted">${esc(t(list ? "cr.gallery.elementsHelp" : "cr.gallery.noElements"))}</p></div>`;
     }
 
-    // ── Projeto ──────────────────────────────────────────────────────────────
+    // ── Project ──────────────────────────────────────────────────────────────
     function select(id, label, values, current, prefix) {
       return `<div class="field"><label for="f-${id}">${esc(label)}</label><select class="select" id="f-${id}" data-f="${id}" ${ro()}>
         ${values.map((v) => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(prefix ? t(prefix + v) : v)}</option>`).join("")}</select></div>`;
     }
 
-    // elementos marcáveis: os meus + os que o projeto já tinha (podem ser de quem compartilhou)
+    // markable elements: mine + those the project already had (may belong to whoever shared it)
     function choices() {
       const byId = new Map(elements.map((e) => [e.id, e]));
       (open.elements || []).forEach((e) => { if (!byId.has(e.id)) byId.set(e.id, e); });
@@ -400,7 +400,7 @@
           <button class="btn btn-primary" id="g-run">${esc(t("cr.generate"))}</button></div>`
           : `<p class="muted">${esc(t("cr.err.no_model"))}</p>`}</div>` : "";
       const video = d.output !== "ebook", book = d.output !== "video";
-      // [passo, já tem conteúdo?]; nenhum é obrigatório nem tem ordem fixa
+      // [step, already has content?]; none is mandatory or has a fixed order
       const steps = [["idea", !!d.plot.trim()], ["elements", d.element_ids.length > 0],
         ...(video ? [["scenes", d.scenes.length > 0], ["video", false]] : []),
         ...(book ? [["book", !!d.book?.chapters.some((c) => c.text)]] : [])];
@@ -429,7 +429,7 @@
       const movie = d.scenes.length && open.id ? `<div class="card" data-images="video"></div>`
         : `<div class="card"><p class="muted">${esc(t("cr.flow.needScenes"))}</p></div>`;
       const at = steps.findIndex(([k]) => k === step);
-      // os blocos de imagem já montados são reaproveitados: vídeo não recarrega e a tela não pula
+      // image blocks already mounted are reused: video does not reload and the screen does not jump
       const made = new Map([...$("view").querySelectorAll(`[data-images][data-item="${open.id}"]`)].map((b) => [b.dataset.images, b]));
       const go = (i, label, extra) => (steps[i] ? `<button class="btn ${extra} go" data-step="${steps[i][0]}">${esc(t(label))}: ${esc(t("cr.step." + steps[i][0]))}</button>` : "");
       $("view").innerHTML = `<div class="editor">${header()}${lists}
@@ -446,10 +446,10 @@
       bindHeader();
       VFBook.bind(render);
       if (open.id) VFImg.mount();
-      // mudar a saída mostra ou esconde roteiro e ebook
+      // changing the output shows or hides the script and ebook
       $("f-output").onchange = () => { collect(); dirty = true; render(); };
 
-      // trocar de passo: collect() guarda o que foi digitado antes de redesenhar
+      // changing step: collect() keeps what was typed before redrawing
       $("view").querySelectorAll(".go").forEach((b) => b.onclick = () => { collect(); step = b.dataset.step; render(); });
       if ($("e-add")) $("e-add").onclick = () => run(async () => {
         const name = $("e-name").value.trim();
@@ -461,9 +461,9 @@
         open.data.element_ids.push(item.id);
         dirty = true; render();
       });
-      // mexer na lista de elementos ou nas cenas redesenha, sem perder o que foi digitado
+      // changing the element list or the scenes redraws, without losing what was typed
       const redraw = () => { collect(); dirty = true; render(); };
-      // no máximo 3 imagens por cena
+      // at most 3 images per scene
       $("view").querySelectorAll(".ref").forEach((c) => c.onchange = () => {
         if (c.closest(".scene").querySelectorAll(".ref:checked").length > 3) c.checked = false;
         dirty = true;
@@ -483,7 +483,7 @@
         click(".rewrite", () => run(async () => {
           const ask = box.querySelector(".ask").value;
           const model = $("g-model") ? Number($("g-model").value) : undefined;
-          await save();                       // o modelo parte do que está na tela
+          await save();                       // the model starts from what is on screen
           const sid = open.data.scenes[i].id;
           msg(t("cr.writing"));
           open = (await api(url(`/scenes/${sid}/rewrite`), "POST", { instruction: ask, model_id: model })).item;
@@ -503,10 +503,10 @@
       });
     }
 
-    // ── Acesso ──────────────────────────────────────────
+    // ── Access ──────────────────────────────────────────
     function renderAccess() {
       if (!meta) return;
-      // a liberação fica no painel Admin; aqui só o caminho até lá
+      // the permission is in the Admin panel; here only the way there
       $("access").innerHTML = meta.is_admin ? `<p class="muted"><a href="/admin#settings" target="_top">${esc(t("cr.settingsLink"))}</a></p>` : "";
       if (!meta.enabled) $("view").innerHTML = `<div class="card"><p>${esc(t("cr.disabled"))}</p></div>`;
     }
@@ -529,13 +529,13 @@
     }
 
     function setGroup(next) {
-      if (busy && loaded) return false;    // no meio de uma gravação; na primeira carga o load() já usa o grupo novo
+      if (busy && loaded) return false;    // in the middle of a save; on the first load, load() already uses the new group
       if (dirty && !confirm(t("cr.confirmLeave"))) return false;
       group = next;
       if (meta && meta.enabled) run(load);
       return true;
     }
-    window.VFCreate = { setGroup };     // o submenu da tela principal troca de grupo por aqui
+    window.VFCreate = { setGroup };     // the main screen submenu switches group through here
     window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
     VFI18N.init();
     VFI18N.onChange(renderStatic);

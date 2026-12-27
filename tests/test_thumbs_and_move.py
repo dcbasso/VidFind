@@ -1,4 +1,4 @@
-"""Miniaturas (automática e própria) e mudança de coleção."""
+"""Thumbnails (automatic and custom) and collection change."""
 from __future__ import annotations
 
 import io

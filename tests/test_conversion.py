@@ -1,4 +1,4 @@
-"""Perfis de conversão: validação, isolamento, cópia no job e conversão com ffmpeg real."""
+"""Conversion profiles: validation, isolation, copy into the job and conversion with real ffmpeg."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def test_job_keeps_a_copy_with_one_step_per_profile(env):
     assert bia.post("/api/downloads", json={"urls": ["https://youtu.be/x"], "profile_ids": [other]}).get_json()["error"] == "profile_not_found"
     d = ana.post("/api/downloads", json={"urls": ["https://youtu.be/x"], "profile_ids": [other]}).get_json()["downloads"][0]
     assert [c["name"] for c in d["options"]["conversions"]] == ["Meu"]
-    # sem profile_ids, a API antiga segue garantindo a versão web
+    # without profile_ids, the old API still guarantees the web version
     old = ana.post("/api/jobs", json={"video_id": vid["id"], "resolutions": []}).get_json()["job"]
     assert old["steps"][0]["step_type"] == "transcode:720p"
 
@@ -145,7 +145,7 @@ def test_profiles_generate_only_what_was_chosen(env):
     before = src.read_bytes()
     job = _run(ana, db, idx, vid, ["Celular é leve", "Web 720p", "Web 4K"])
     assert job["status"] == "completed", job["error_message"]
-    # 720p e 4K de um original em 360p dariam o mesmo arquivo: só um é gerado
+    # 720p and 4K of a 360p original would give the same file: only one is generated
     assert [(s["status"], s["checkpoint"].get("reason")) for s in job["steps"]] == [("completed", None), ("skipped", "duplicate"), ("completed", None)]
     web = root / "720p/Curso/aula_720p.mp4"
     [mobile] = (root / "CONVERTED/Curso").glob("*.mp4")
@@ -156,7 +156,7 @@ def test_profiles_generate_only_what_was_chosen(env):
     assert db.get_video_by_id(vid["id"])["play_path"] == str(web)
     labels = [v["label"] for v in ana.get(f"/api/resolutions?video_path={web}").get_json()["variants"]]
     assert labels == ["720p", "RAW", "Celular é leve · H.265 360p"]
-    assert idx.enqueue_existing_videos() == 0        # arquivos gerados não viram vídeos novos
+    assert idx.enqueue_existing_videos() == 0        # generated files do not become new videos
 
 
 @needs_ffmpeg
@@ -209,7 +209,7 @@ def test_one_failed_conversion_does_not_stop_the_rest(env, monkeypatch):
     db.control_job(job["id"], "retry")
     idx.execute_job(db.claim_next_job("w1"), None, None, "w1")
     job = db.get_job_detail(job["id"])
-    assert job["status"] == "completed" and len(indexed) == 1       # só a conversão foi refeita
+    assert job["status"] == "completed" and len(indexed) == 1       # only the conversion was redone
 
 
 @needs_ffmpeg
@@ -290,7 +290,7 @@ def test_profile_device_and_force_cpu(env, monkeypatch):
     def run(job, step, cmd, label, worker):
         gpu = any("nvenc" in c for c in cmd)
         used.append("gpu" if gpu else "cpu")
-        if gpu:     # sem placa nos testes: troca o codificador e roda de verdade
+        if gpu:     # no GPU in the tests: swaps the encoder and runs for real
             i = cmd.index("-c:v")
             cmd = cmd[:i] + ["-c:v", "libx264"] + cmd[cmd.index("-pix_fmt"):]
         real(job, step, cmd, label, worker)
@@ -301,14 +301,14 @@ def test_profile_device_and_force_cpu(env, monkeypatch):
         assert ana.post("/api/conversion-profiles", json={"name": name, "spec": {"height": 0, "device": device}}).status_code == 201
     assert ana.post("/api/conversion-profiles", json={"name": "x", "spec": {"device": "tpu"}}).get_json()["error"] == "device_invalid"
     server = ana.get("/api/conversion-profiles").get_json()["server"]
-    assert server["auto"] == {"h264": "cpu", "h265": "cpu"}      # o teste da GPU ainda não foi gravado
+    assert server["auto"] == {"h264": "cpu", "h265": "cpu"}      # the GPU test has not been recorded yet
     for name, force, expected in (("a", "0", ["cpu", "gpu"]), ("b", "1", ["cpu"])):
         db.set_setting("conversion_force_cpu", force)
         src = root / f"RAW/Curso/{name}.mp4"
         _make(src, secs=1)
         used.clear()
         job = _run(ana, db, idx, _video(db, src), ["Na CPU", "Na GPU"])
-        # mesmo ajuste em processadores diferentes = dois arquivos; com a CPU forçada, um só
+        # same setting on different processors = two files; with CPU forced, only one
         assert job["status"] == "completed" and used == expected, job["error_message"]
     assert sorted(f["device"] for f in db.list_video_files()) == ["cpu", "cpu", "nvidia"]
 

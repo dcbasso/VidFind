@@ -732,7 +732,7 @@ O inglês passa a ser o idioma do projeto e o padrão da aplicação; português
 traduções em português no `i18n.js` ficam. Commits e PRs antigos ficam como estão.
 
 - [x] Etapa 1: `CLAUDE.md`, documentação e `.todo/` (com as cópias `.pt-BR.md`)
-- [ ] Etapa 2: comentários, docstrings, logs, scripts, `.env.example`, arquivos do compose e `web/openapi.py`
+- [x] Etapa 2: comentários, docstrings, logs, scripts, `.env.example`, arquivos do compose e `web/openapi.py`
 - [ ] Etapa 3: inglês como padrão da aplicação (interface, `config.json`, texto de reserva no HTML, instalações novas);
       instalações existentes mantêm `pt-BR` como padrão de transcrição
 - [ ] Etapa 4: prompts em inglês e respostas da IA no idioma escolhido pelo usuário (pt/en/es), testados na VM;

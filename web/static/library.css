@@ -1,4 +1,4 @@
-/* VidFind — Acervo. Só tokens de theme.css: nenhuma cor fixa (exceto o preto do quadro de vídeo). */
+/* VidFind — Library. Only theme.css tokens: no fixed colors (except the black of the video frame). */
 #library { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 #library[hidden], #library [hidden] { display: none; }
 

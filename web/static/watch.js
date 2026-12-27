@@ -1,5 +1,5 @@
-/* VidFind — o que assistir na página do vídeo: o original, as versões e as conversões. Quando o navegador não
-   abre o original, usa a cópia para web (que o VidFind cria sozinho). Depende de i18n.js. */
+/* VidFind — what to watch on the video page: the original, the versions and the conversions. When the browser cannot
+   open the original, uses the web copy (which VidFind creates by itself). Depends on i18n.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const $ = (id) => document.getElementById(id);
@@ -12,7 +12,7 @@
 
   async function list() {
     const [variants, conv] = await Promise.all([
-      Promise.resolve().then(opts.variants).catch(() => []),      // o init roda antes de a página terminar
+      Promise.resolve().then(opts.variants).catch(() => []),      // init runs before the page finishes
       fetch("/api/convert?video_path=" + encodeURIComponent(opts.videoPath)).then((r) => r.json()).catch(() => ({})),
     ]);
     const rows = (conv.conversions || []).filter((r) => r.spec.kind !== "audio" && r.spec.kind !== "image");
@@ -51,7 +51,7 @@
     paint();
   }
 
-  // nada do que existe abre: explica, oferece o download e a cópia
+  // nothing that exists opens: explains, offers the download and the copy
   function explain() {
     $("player-error")?.remove();
     const box = document.createElement("div");
@@ -82,7 +82,7 @@
     await list();
     const copy = sources.find((s) => s.copy);
     paint();
-    // a cópia é preferida ao original: num MP4 com AC-3 o original "abre", mas toca mudo
+    // the copy is preferred over the original: in an MP4 with AC-3 the original "opens", but plays muted
     if (copy && !chosen && current === original) use(copy.url);
     else if (failed.has(current)) { const next = copy || sources.find((s) => s.playable && !failed.has(s.url)); if (next) use(next.url); }
     if (pending) timer = setTimeout(refresh, 5000);

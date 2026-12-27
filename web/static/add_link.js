@@ -1,5 +1,5 @@
-/* VidFind — Adicionar > De um link (yt-dlp: YouTube, Instagram, TikTok…).
-   Depende de i18n.js, collections.js, conversion.js e jobs.js. */
+/* VidFind — Add > From a link (yt-dlp: YouTube, Instagram, TikTok…).
+   Depends on i18n.js, collections.js, conversion.js and jobs.js. */
 (function () {
   let root = null;
   const t = (k, v) => VFI18N.t(k, v);
@@ -14,7 +14,7 @@
   const loading = () => `<p class="muted">${t("q.loading")}</p>`;
   const rcpJson = async (url, method, body) => {
     const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    let data = {}; try { data = await r.json(); } catch (e) { /* sem corpo */ }
+    let data = {}; try { data = await r.json(); } catch (e) { /* no body */ }
     if (!r.ok) throw new Error(data.error || String(r.status));
     return data;
   };
@@ -31,7 +31,7 @@
   const DL_STEPS = { convert: "transcode", transcode: "transcode", subtitle: "subtitle", translate_sub: "translate", scenes: "scenes", translate_scenes: "translate" };
   const jobActive = (j) => !!j && ["queued", "running", "canceling"].includes(j.status);
 
-  // Um só estado por linha: do link na fila até o vídeo pronto para busca.
+  // A single state per row: from the link in the queue to the video ready to be searched.
   function dlState(d) {
     if (d.status !== "completed") return { key: d.status, pct: d.status === "running" ? d.progress_pct || 0 : null };
     const jobs = d.videos.map((v) => v.job).filter(Boolean);
@@ -70,7 +70,7 @@
 
   async function dlRefresh() {
     clearTimeout(dl.poll);
-    try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { /* mantém a última lista */ }
+    try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { /* keeps the last list */ }
     const box = document.getElementById("dl-list");
     if (!shown() || !box) return;
     const list = (dl.data && dl.data.downloads) || [];
@@ -81,7 +81,7 @@
   }
 
   async function renderDownloader() {
-    const typed = (document.getElementById("dl-urls") || {}).value || "";   // trocar o idioma não apaga os links
+    const typed = (document.getElementById("dl-urls") || {}).value || "";   // switching language does not erase the links
     root.innerHTML = loading();
     try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { dl.data = null; }
     if (!shown()) return;
@@ -120,7 +120,7 @@
     const checked = (id) => [...$(id).querySelectorAll("input:checked")].map((x) => x.value);
     $("dl-urls").value = typed;
     VFColl.fill($("dl-folder"), { value: f.folder || "Downloads", extra: "Downloads" });
-    const sync = () => {   // o idioma falado não é opção de tradução; sem cenas, o intervalo não se aplica
+    const sync = () => {   // the spoken language is not a translation option; without scenes, the interval does not apply
       $("dl-extra").querySelectorAll("input").forEach((x) => { x.disabled = x.value === $("dl-lang").value; if (x.disabled) x.checked = false; });
       $("dl-interval").disabled = !$("dl-scenes").checked;
     };

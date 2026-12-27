@@ -1,8 +1,8 @@
-"""Comentários no instante do vídeo e status de revisão."""
+"""Comments at a video instant and review status."""
 
 from __future__ import annotations
 
-from test_recipes import _client, env  # noqa: F401  (mesma montagem de app e usuários)
+from test_recipes import _client, env  # noqa: F401  (same app and user setup)
 
 
 def _video(db, tmp_path, name="a"):
@@ -18,7 +18,7 @@ def test_comment_reply_resolve_and_delete(env, tmp_path):
 
     assert ana.post(url, json={"video_path": path, "body": "  geral  "}).status_code == 201
     r = ana.post(url, json={"video_path": path, "body": "cortar aqui", "time": 12.5}).get_json()
-    assert [c["body"] for c in r["comments"]] == ["cortar aqui", "geral"]        # gerais no fim
+    assert [c["body"] for c in r["comments"]] == ["cortar aqui", "geral"]        # general ones at the end
     first = r["comments"][0]
     assert first["can_delete"] and first["time"] == 12.5 and r["open"] == 2
 
@@ -26,7 +26,7 @@ def test_comment_reply_resolve_and_delete(env, tmp_path):
     [reply] = r["comments"][0]["replies"]
     assert reply["time"] is None
     r = ana.post(url, json={"video_path": path, "body": "ok", "parent_id": reply["id"]}).get_json()
-    assert len(r["comments"][0]["replies"]) == 2 and len(r["comments"]) == 2       # um nível só
+    assert len(r["comments"][0]["replies"]) == 2 and len(r["comments"]) == 2       # one level only
 
     assert bia.patch(f"{url}/{reply['id']}", json={"resolved": True}).status_code == 400
     r = bia.patch(f"{url}/{first['id']}", json={"resolved": True}).get_json()
@@ -36,7 +36,7 @@ def test_comment_reply_resolve_and_delete(env, tmp_path):
     assert bia.delete(f"{url}/{first['id']}").status_code == 403
     r = admin.delete(f"{url}/{first['id']}").get_json()
     assert [c["body"] for c in r["comments"]] == ["geral"]
-    assert db.get_db().execute("SELECT COUNT(*) FROM video_comments").fetchone()[0] == 1   # respostas foram junto
+    assert db.get_db().execute("SELECT COUNT(*) FROM video_comments").fetchone()[0] == 1   # the replies went along
 
 
 def test_bad_comments_are_refused(env, tmp_path):
@@ -77,7 +77,7 @@ def test_review_status_reaches_library_and_assistant(env, tmp_path):
 
 
 def test_every_web_module_is_copied_into_the_image():
-    """O Dockerfile copia os módulos um a um: um que fique de fora derruba o container ao subir."""
+    """The Dockerfile copies the modules one by one: one left out brings the container down on startup."""
     from pathlib import Path
     web = Path(__file__).resolve().parents[1] / "web"
     copied = (web / "Dockerfile").read_text()

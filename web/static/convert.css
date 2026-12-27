@@ -1,4 +1,4 @@
-/* Conversor: passos, original à esquerda e saídas à direita. Só tokens de theme.css. */
+/* Converter: steps, original on the left and outputs on the right. Only theme.css tokens. */
 .cv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .cv-head h1 { overflow-wrap: anywhere; min-width: 0; }
 .cv-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }

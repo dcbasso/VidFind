@@ -1,4 +1,4 @@
-/* VidFind — página de uma imagem do acervo. Depende de i18n.js, collections.js e fields.js. */
+/* VidFind — page of an archive image. Depends on i18n.js, collections.js and fields.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const path = new URLSearchParams(location.search).get("path") || "";
@@ -44,7 +44,7 @@
     $("rt-state").textContent = state === "expired" || state === "expiring" ? t("rt.state." + state) : t("rt.help");
   }
 
-  // versões geradas no Conversor
+  // versions generated in the Converter
   let made = [];
   function paintMade() {
     $("img-conv-box").hidden = !made.length;
@@ -95,7 +95,7 @@
     });
     api("/api/video/tags?video_path=" + vp).then((d) => { tags = d.tags; paintTags(); }).catch(fail);
     api("/api/tags").then((d) => { $("tag-options").innerHTML = d.tags.map((g) => `<option value="${esc(g.name)}">`).join(""); }).catch(() => {});
-    // o botão só aparece para quem pode apagar
+    // the button only shows for those who can delete
     api("/api/video/delete-preview?video_path=" + vp).then(() => { $("img-delete").hidden = false; }).catch(() => {});
   }
 

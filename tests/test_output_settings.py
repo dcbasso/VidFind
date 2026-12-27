@@ -1,4 +1,4 @@
-"""Saída escolhida pela pessoa: codec, qualidade e áudio nos cortes; ajuste avulso nas conversões."""
+"""Output chosen by the person: codec, quality and audio in cuts; one-off setting in conversions."""
 import pytest
 
 from shared import conversion, edits

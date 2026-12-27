@@ -1,6 +1,6 @@
-/* VidFind — Conversor (vídeo, áudio e imagem). Passos: mídia → saídas → conversão. A URL guarda onde a pessoa está:
-   /convert (minhas conversões) · ?new&kind=video|audio|image (escolher) · ?path=… (saídas) · ?path=…&view=files (resultados).
-   Lote (vários arquivos do mesmo tipo): ?batch=new (saídas; os arquivos vêm de sessionStorage) · ?batch=<id> (resultados). */
+/* VidFind — Converter (video, audio and image). Steps: media → outputs → conversion. The URL keeps where the person is:
+   /convert (my conversions) · ?new&kind=video|audio|image (choose) · ?path=… (outputs) · ?path=…&view=files (results).
+   Batch (several files of the same type): ?batch=new (outputs; the files come from sessionStorage) · ?batch=<id> (results). */
 (function () {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -11,7 +11,7 @@
   const IFMT = { jpg: "JPEG", png: "PNG", webp: "WebP", tiff: "TIFF", avif: "AVIF" };
   const LOSSLESS = ["wav", "wav24", "flac"];
   const KINDS = { video: "cv.video", audio: "cv.audio", image: "cv.image" };
-  const kindOf = (spec) => spec.kind || "video";          // perfis antigos são de vídeo
+  const kindOf = (spec) => spec.kind || "video";          // old profiles are video ones
   const fmtOf = (spec) => ({ audio: AFMT[spec.fmt], image: IFMT[spec.fmt] })[kindOf(spec)] || spec.cont.toUpperCase();
   const BATCH_KEY = "vf-cv-batch", MAX_BATCH = 50;
   const chosenPaths = () => { try { return JSON.parse(sessionStorage.getItem(BATCH_KEY)) || []; } catch (e) { return []; } };
@@ -39,7 +39,7 @@
   function fail(e) { const b = $("cv-msg"); b.textContent = errText(e.message); b.className = "alert alert-err"; }
   const clearMsg = () => { $("cv-msg").className = "alert hidden"; };
 
-  // o que um ajuste gera, na língua da tela
+  // what a setting produces, in the language of the screen
   function describe(spec, tracks) {
     if (kindOf(spec) === "audio") return describeAudio(spec);
     if (kindOf(spec) === "image") return describeImage(spec);
@@ -82,7 +82,7 @@
   }
   const itemName = (x) => x.name || (x.preset ? t("cv.preset." + x.preset) : t("cv.custom"));
 
-  // ── navegação ──────────────────────────────────────────────
+  // ── navigation ─────────────────────────────────────────────
   function go(params, replace) {
     const q = new URLSearchParams(params).toString().replace(/=(?=&|$)/g, "");
     history[replace ? "replaceState" : "pushState"](null, "", "/convert" + (q ? "?" + q : ""));
@@ -128,7 +128,7 @@
   }
   const active = (r) => r.state === "queued" || r.state === "running";
 
-  // ── lote ──
+  // ── batch ──
   const plan = (items, paths) => api("/api/convert/plan", "POST", { video_paths: paths || S.batch.videos.map((v) => v.video_path), items });
   const queueItems = () => S.queue.map((q) => q.preset ? { preset: q.preset } : { spec: q.spec, name: q.name });
 
@@ -137,7 +137,7 @@
     if (!paths.length) { go({ new: "", multi: "" }, true); return false; }
     const found = (await api("/api/convert/plan", "POST", { video_paths: paths.slice(0, MAX_BATCH) })).videos;
     if (new Set(found.map((v) => v.kind)).size > 1) throw new Error("mixed_kinds");
-    // a tela usa o primeiro arquivo legível como referência de formatos; cada arquivo é conferido no plano
+    // the screen uses the first readable file as the format reference; each file is checked in the plan
     let info = null, first = null, error = null;
     for (const v of found) {
       try { info = await api("/api/convert/source?video_path=" + encodeURIComponent(v.video_path)); first = v.video_path; break; }
@@ -164,10 +164,10 @@
   }
   const skips = (errors) => Object.entries(errors).map(([code, n]) => t("cv.skipped", { n, why: errText(code) })).join(" ");
 
-  // cada perfil salvo pode ou não valer para este original: o servidor diz
+  // each saved profile may or may not apply to this original: the server says
   async function describeProfiles() {
     const fits = S.profiles.filter((p) => S.info.outputs.includes(kindOf(p.spec)));
-    if (S.batch) { S.mine = fits; return; }          // no lote, o plano diz o que vale para cada arquivo
+    if (S.batch) { S.mine = fits; return; }          // in a batch, the plan says what applies to each file
     S.mine = await Promise.all(fits.map(async (p) => {
       try { const c = await api("/api/convert/check", "POST", { video_path: S.path, spec: p.spec }); return { ...p, estimate: c.estimate_bytes }; }
       catch (e) { return { ...p, error: e.message }; }
@@ -176,14 +176,14 @@
 
   async function loadVideos() {
     const state = S, page = S.next, d = await api("/api/library?" + new URLSearchParams({ kind: S.kind, q: S.search, page, sort: "recent" }));
-    if (state !== S) return;                         // a pessoa já trocou de tipo ou de tela
+    if (state !== S) return;                         // the person has already changed type or screen
     S.videos = page === 1 ? d.items : S.videos.concat(d.items);
     S.next = d.page < d.pages ? d.page + 1 : 0;
   }
 
   async function loadResults() {
-    // o pedido mais recente primeiro; dentro dele, na ordem em que foi montado
-    // no lote, na ordem em que os arquivos foram escolhidos
+    // most recent request first; within it, in the order it was assembled
+    // in a batch, in the order the files were chosen
     S.rows = S.batch ? (await api("/api/convert?batch=" + encodeURIComponent(S.batch.id))).conversions.sort((a, b) => a.id - b.id)
       : (await api("/api/convert?video_path=" + encodeURIComponent(S.path))).conversions
         .sort((a, b) => ((b.job_id || 0) - (a.job_id || 0)) || String(b.created_at).localeCompare(String(a.created_at)) || (a.id - b.id));
@@ -194,9 +194,9 @@
     }, 2000);
   }
 
-  // ── desenho ────────────────────────────────────────────────
+  // ── drawing ────────────────────────────────────────────────
   function render() {
-    // ao redesenhar, o foco volta para o mesmo controle
+    // on redraw, focus returns to the same control
     const key = document.activeElement && document.activeElement.dataset.k;
     const head = { home: ["cv.home", "cv.homeHelp"], pick: ["cv.pick", "cv.pickHelp"], outputs: ["cv.outputs", "cv.outputsHelp"], results: ["cv.results", "cv.resultsHelp"] }[S.page];
     $("cv-title").textContent = S.batch && S.page !== "pick" ? t(S.page === "results" ? "cv.batch" : "cv.batchOutputs")
@@ -257,7 +257,7 @@
       ...subs, ["cv.duration", clock(src.duration)], ["cv.size", size(src.size)]];
   }
 
-  // legendas disponíveis: as que o VidFind transcreveu e as que já vêm no arquivo
+  // available subtitles: the ones VidFind transcribed and the ones already in the file
   function subSources(burn) {
     const src = S.info.source;
     return [...(src.transcripts || []).map((x) => ["t:" + x.key, t("cv.subTranscript", { lang: x.lang || "?" })]),
@@ -325,10 +325,10 @@
       </section></div>`;
   }
 
-  // ── ajuste personalizado ───────────────────────────────────
+  // ── custom settings ────────────────────────────────────────
   const tracksNow = () => S.form.tracks || S.info.original_tracks;
 
-  // campos de um formulário: seleção, texto e número ligados a S.form.spec
+  // fields of a form: select, text and number bound to S.form.spec
   function fields() {
     const x = S.form.spec;
     const sel = (key, label, pairs, off) => `<label>${esc(label)}<select class="select" data-f="${key}" data-k="f-${key}" ${off ? "disabled" : ""}>${pairs.map(([v, l, no]) =>
@@ -424,7 +424,7 @@
     return group(t("cv.subs"), body) + `<p class="cv-note">${t(none ? "cv.noSubsHelp" : S.batch ? "cv.subBatchHelp" : "cv.subHelp")}</p>`;
   }
 
-  // o perfil guarda só a forma; "nada muda" neste original não impede de salvar
+  // the profile only stores the format; "nothing changes" on this original does not prevent saving
   const canSave = () => { const f = S.form; return !!f.name.trim() && !!f.check && (!f.check.error || f.check.error === "nothing_changes"); };
 
   function checkHtml() {
@@ -445,7 +445,7 @@
     return `<p>${esc(t("cv.willMake", { what: describe(c.spec, c.spec.acodec === "none" ? [] : tracksNow()), size: size(c.estimate_bytes) }))}</p><p class="cv-note">${esc(notes)}</p>`;
   }
 
-  function changed() {       // corrige o que o contêiner não aceita e pergunta ao servidor
+  function changed() {       // fixes what the container does not accept and asks the server
     const f = S.form, x = f.spec;
     if (S.out === "video") {
       if (x.subs === "burn" && x.sub_src === "all") x.sub_src = "auto";
@@ -460,7 +460,7 @@
     checkTimer = setTimeout(async () => {
       let res;
       try {
-        if (S.batch) {                               // conferido em todos os arquivos
+        if (S.batch) {                               // checked on every file
           const item = (await plan([{ spec: x }])).items[0];
           res = item.fits ? item : { error: Object.keys(item.errors)[0] };
         } else res = await api("/api/convert/check", "POST", { video_path: S.path, spec: x, tracks: f.tracks });
@@ -473,17 +473,17 @@
     const ok = S.info.compat[x.cont];
     if (!ok.video.includes(x.vcodec) || (x.subs === "burn" && x.vcodec === "orig")) x.vcodec = ok.video.find((c) => c !== "orig");
     if (x.acodec !== "none" && x.acodec !== "orig" && !ok.audio.includes(x.acodec)) x.acodec = ok.audio.find((c) => c !== "orig");
-    // copiar o áudio não serve se alguma faixa (do original ou do acervo) não cabe no contêiner
+    // copying the audio does not work if some track (from the original or the archive) does not fit the container
     const external = tracksNow().some((tr) => { const a = S.info.audios.find((y) => "a" + y.id === tr.src); return a && !a.copy.includes(x.cont); });
     if (x.acodec === "orig" && (!ok.audio.includes("orig") || external)) x.acodec = ok.audio.find((c) => c !== "orig");
   }
   function editTracks(fn) { const list = tracksNow().map((x) => ({ ...x })); fn(list); S.form.tracks = list; changed(); }
 
-  // o que saiu de fato; com pixel não quadrado (DVD) a largura exibida difere da gravada
+  // what actually came out; with non-square pixels (DVD) the displayed width differs from the stored one
   const outputText = (i) => [`${i.width}×${i.height}` + (i.display_width && i.display_width !== i.width ? ` (${i.display_width}×${i.height})` : ""),
     VFI18N.fpsText(i)].filter(Boolean).join(" · ");
 
-  // ── resultados ─────────────────────────────────────────────
+  // ── results ────────────────────────────────────────────────
   function renderResults() {
     if (!$("cv-rows")) $("cv-body").innerHTML = `<p class="muted" id="cv-status" role="status"></p><progress class="cv-progress hidden" id="cv-total" max="100"></progress><div id="cv-viewer"></div><ul class="cv-list" id="cv-rows"></ul><p class="cv-chips" id="cv-actions" style="margin-top:12px"></p>`;
     const running = S.rows.some(active);
@@ -513,7 +513,7 @@
       ${S.batch ? `<button type="button" class="btn" data-act="selready" data-k="selready" ${count("ready") ? "" : "disabled"}>${t("cv.selectReady")}</button>
         <button type="button" class="btn btn-danger" data-act="stop" data-k="stop" ${running ? "" : "disabled"}>${t("cv.cancelRest")}</button>`
       : `<button type="button" class="btn" data-act="another" data-k="another">${t("cv.addOutputs")}</button>`}`;
-    // a prévia fica fora da lista: a atualização do progresso não reinicia o vídeo
+    // the preview stays outside the list: progress updates do not restart the video
     const box = $("cv-viewer"), row = S.rows.find((r) => r.id === S.viewer);
     if (!row) box.innerHTML = "";
     else if (box.dataset.id !== String(row.id) || !box.firstChild) {
@@ -525,7 +525,7 @@
     box.dataset.id = row ? row.id : "";
   }
 
-  // ── eventos ────────────────────────────────────────────────
+  // ── events ─────────────────────────────────────────────────
   const item = (extra) => ({ preset: null, name: "", tracks: null, ...extra });
 
   const ACTIONS = {
@@ -607,7 +607,7 @@
   };
   function move(i, step) { const [x] = S.queue.splice(i, 1); S.queue.splice(i + step, 0, x); render(); return replan(); }
 
-  // um pedido por arquivo: os que o plano recusou ficam de fora, e uma falha não derruba os outros
+  // one request per file: those the plan refused are left out, and one failure does not bring down the others
   async function startBatch() {
     const state = S, id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
     state.busy = true;
@@ -638,7 +638,7 @@
   root.addEventListener("change", (e) => {
     const el = e.target;
     if (el.dataset.f) { S.form.spec[el.dataset.f] = el.type === "number" ? Number(el.value) : el.value; changed(); }
-    else if (el.dataset.time) {          // "1:02.5", "62.5" ou vazio
+    else if (el.dataset.time) {          // "1:02.5", "62.5" or empty
       const text = el.value.trim().replace(",", ".");
       const secs = text ? text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) : null;
       S.form.spec[el.dataset.time] = Number.isNaN(secs) ? text : secs; changed();
@@ -657,7 +657,7 @@
     S.search = $("cv-q").value; S.next = 1;
     try { await loadVideos(); render(); } catch (err) { fail(err); }
   });
-  // o player avisa quando o navegador não abre o original
+  // the player reports when the browser cannot open the original
   root.addEventListener("error", (e) => { if (e.target.closest && e.target.closest(".cv-orig") && $("cv-noplay")) $("cv-noplay").classList.remove("hidden"); }, true);
   root.addEventListener("dragstart", (e) => { const li = e.target.closest && e.target.closest("li[data-i]"); if (li) { dragFrom = Number(li.dataset.i); e.dataTransfer.setData("text/plain", ""); } });
   root.addEventListener("dragover", (e) => { if (dragFrom !== null && e.target.closest("li[data-i]")) e.preventDefault(); });

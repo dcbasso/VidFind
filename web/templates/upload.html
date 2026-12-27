@@ -237,7 +237,7 @@
   <script src="/static/add_files.js"></script>
   <script>
 
-    const KIND = new URLSearchParams(location.search).get("kind");   // lido antes de showSource limpar a URL
+    const KIND = new URLSearchParams(location.search).get("kind");   // read before showSource cleans the URL
     const fillColl = () => VFColl.fill(document.getElementById("folder-input"), { empty: "coll.none" });
 
     async function init() {
@@ -255,7 +255,7 @@
       VFI18N.applyStatic();
     }
 
-    // ── Origem: arquivo, link ou pasta de rede (?src=) ──
+    // ── Source: file, link or network folder (?src=) ──
     const SOURCES = ["file", "link", "folder"];
     const srcTabs = [...document.querySelectorAll(".add-tabs .tab-btn")];
     let source = null;

@@ -1,4 +1,4 @@
-"""RAG /api/ask (passo 2): citações validadas, isolamento por usuário, SSE. Sem Meilisearch/modelo reais."""
+"""RAG /api/ask (step 2): validated citations, per-user isolation, SSE. No real Meilisearch/model."""
 
 from __future__ import annotations
 
@@ -169,7 +169,7 @@ def test_queue_busy_flag_only_for_local(env, monkeypatch):
     assert _events(c.post("/api/ask", json={"question": "q"}))[0][1]["queue_busy"] is True
 
 
-# ── recuperação: termo exato entre aspas e ruído de falas curtas ─────────────
+# ── retrieval: exact quoted term and noise from short lines ─────────────────
 
 def _fake_meili(monkeypatch, rag_mod, by_query):
     sent = []
@@ -194,9 +194,9 @@ def test_quoted_term_is_searched_as_exact_phrase_first(monkeypatch):
     sent = _fake_meili(monkeypatch, rag, {'"peraí"': [_hit("Não, peraí.", 73)],
                                           "foi dito alguma vez a palavra \"peraí\"?": [_hit("assunto qualquer longo o bastante")]})
     out = rag.retrieve("http://m", "k", 'foi dito alguma vez a palavra "peraí"?')
-    assert sent[0] == ('"peraí"', False)                       # frase exata, só palavras-chave
-    assert out[0]["text"] == "Não, peraí." and out[0]["n"] == 1   # acerto exato vem primeiro, mesmo curto
-    assert any(q == "peraí" and h for q, h in sent)            # e a pergunta sem palavras vazias
+    assert sent[0] == ('"peraí"', False)                       # exact phrase, keywords only
+    assert out[0]["text"] == "Não, peraí." and out[0]["n"] == 1   # the exact hit comes first, even if short
+    assert any(q == "peraí" and h for q, h in sent)            # and the question without stop words
 
 
 def test_short_semantic_noise_is_dropped_but_exact_hits_kept(monkeypatch):
@@ -212,7 +212,7 @@ def test_short_hit_with_a_question_word_survives_without_quotes(monkeypatch):
     _fake_meili(monkeypatch, rag, {"peraí": [_hit("Não, peraí.", 73), _hit("Tá.", 80)],
                                    "foi dito peraí nos vídeos?": [_hit("Mais focada.", 90)]})
     out = rag.retrieve("http://m", "k", "foi dito peraí nos vídeos?")
-    assert [x["text"] for x in out] == ["Não, peraí."]          # "Tá." e "Mais focada." são ruído
+    assert [x["text"] for x in out] == ["Não, peraí."]          # "Tá." and "Mais focada." are noise
 
 
 def test_content_query_and_quotes():
@@ -222,7 +222,7 @@ def test_content_query_and_quotes():
     assert rag.quoted_terms("it's fine, don't worry") == []
 
 
-# ── a resposta não depende da conexão (o balão acompanha a troca de tela) ────
+# ── the answer does not depend on the connection (the bubble follows screen changes) ────
 
 def test_answer_is_saved_and_can_be_followed_after_leaving(env, monkeypatch):
     app_mod, db_mod, routes = env
@@ -239,7 +239,7 @@ def test_answer_is_saved_and_can_be_followed_after_leaving(env, monkeypatch):
     _login(c, db_mod, "ed@x.com", "editor")
     r = c.post("/api/ask", json={"question": "q", "model_id": m["id"]}, buffered=False)
     next(iter(r.response))
-    r.close()                                             # a pessoa mudou de tela
+    r.close()                                             # the person changed screens
     cid = c.get("/api/ai/conversations").get_json()["conversations"][0]["id"]
     conv = c.get(f"/api/ai/conversations/{cid}").get_json()["conversation"]
     assert conv["running"] is True and [x["role"] for x in conv["messages"]] == ["user"]
@@ -248,7 +248,7 @@ def test_answer_is_saved_and_can_be_followed_after_leaving(env, monkeypatch):
     _login(other, db_mod, "b@x.com", "editor")
     assert other.get(f"/api/ai/conversations/{cid}/stream").status_code == 404
     release.set()
-    ev = _events(c.get(f"/api/ai/conversations/{cid}/stream"))      # reatou: vê desde o começo
+    ev = _events(c.get(f"/api/ai/conversations/{cid}/stream"))      # reattached: sees it from the beginning
     assert [e for e, _ in ev] == ["meta", "sources", "token", "token", "done"]
     conv = c.get(f"/api/ai/conversations/{cid}").get_json()["conversation"]
     assert conv["running"] is False and conv["messages"][-1]["content"] == "primeira segunda"
@@ -273,7 +273,7 @@ def test_agent_falls_back_to_search_when_model_has_no_tools(env, monkeypatch):
 
 
 def test_subtitle_as_webvtt_for_the_player(env, monkeypatch):
-    """Legenda no vídeo (WCAG 1.2.2): mesmo conteúdo do SRT, sem virar marcação no VTT."""
+    """Subtitle on the video (WCAG 1.2.2): same content as the SRT, without becoming markup in the VTT."""
     web, db_mod, _ = env
     monkeypatch.setattr(web, "_fetch_segments", lambda path, lang=None: [
         {"start": 1.5, "end": 4, "text": "a <b>\n\n& c"}])

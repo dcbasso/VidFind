@@ -1,4 +1,4 @@
-"""Acervo: filtros pela ficha técnica, contagens por opção, ordenação e páginas."""
+"""Library: filters by technical data, counts per option, sorting and pages."""
 from __future__ import annotations
 
 from shared import library, tech
@@ -45,7 +45,7 @@ def test_filters_counts_and_pages(env, tmp_path):
     assert names(sort="-duration") == ["alfa", "gama", "beta", "delta"]
     assert names(sort="duration")[-1] == "delta"
 
-    # a contagem de um filtro respeita os outros, mas não a própria escolha
+    # a filter's count respects the others, but not its own choice
     fhd = get(resolution="fhd")["facets"]
     assert fhd["resolution"] == {"fhd": 2, "4k": 1, "vertical": 1} and fhd["audio"] == {"2": 1, "1": 1}
 

@@ -1,4 +1,4 @@
-"""Ficha técnica: todas as faixas de áudio, releitura quando o arquivo muda e limpeza ao apagar."""
+"""Technical data: all audio tracks, re-read when the file changes and cleanup on delete."""
 from __future__ import annotations
 
 import os

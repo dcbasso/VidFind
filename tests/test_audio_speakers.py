@@ -1,4 +1,4 @@
-"""Corte, fade e normalização; fila, nomes e leitura de quem fala."""
+"""Cut, fade and normalization; queue, names and the who-speaks reading."""
 from __future__ import annotations
 
 import pytest
@@ -47,8 +47,8 @@ def test_lines_are_grouped_by_voice():
     np = pytest.importorskip("numpy")
     a, b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
     vectors = np.stack([a, b, a, b, (a * 0.9 + b * 0.436)])
-    assert speakers.assign(vectors, [3, 3, 3, 3, 0.8]) in ([0, 1, 0, 1, 0], [1, 0, 1, 0, 1])   # a curta segue a voz
+    assert speakers.assign(vectors, [3, 3, 3, 3, 0.8]) in ([0, 1, 0, 1, 0], [1, 0, 1, 0, 1])   # the short one follows the voice
     assert len(set(speakers.assign(vectors[:4], [3, 3, 3, 3], count=1))) == 1
-    noise = np.stack([a] * 20 + [b * 0.9 - a * 0.436])          # um resto de 2 s não vira pessoa
+    noise = np.stack([a] * 20 + [b * 0.9 - a * 0.436])          # a 2 s leftover does not become a person
     assert set(speakers.assign(noise, [3] * 20 + [2])) == {0}
     assert len(set(speakers.assign(noise, [3] * 20 + [2], count=2))) == 2

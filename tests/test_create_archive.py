@@ -1,4 +1,4 @@
-"""Área Criar com o acervo: quadro e trecho de um vídeo, origem registrada, fila e tempos/tokens."""
+"""Create area with the archive: frame and excerpt of a video, recorded source, queue and times/tokens."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import importlib
 import subprocess
 import sys
 
-from test_create_images import env, REPO_ROOT, _element  # noqa: F401  (fixture reaproveitada)
+from test_create_images import env, REPO_ROOT, _element  # noqa: F401  (reused fixture)
 from test_create_video import needs_ffmpeg
 
 
@@ -53,7 +53,7 @@ def test_frame_and_excerpt_keep_the_source(env, tmp_path):  # noqa: F811
     clip = r.get_json()["images"][0]
     queued = ana.get("/api/jobs").get_json()["creations"]
     assert [c["status"] for c in queued if c["id"] == clip["id"]] == ["queued"]
-    assert not client("root@x.com").get("/api/jobs").get_json()["creations"]      # item de outra pessoa
+    assert not client("root@x.com").get("/api/jobs").get_json()["creations"]      # someone else's item
 
     sys.path.insert(0, str(REPO_ROOT / "indexer"))
     import indexer
@@ -72,10 +72,10 @@ def test_frame_and_excerpt_keep_the_source(env, tmp_path):  # noqa: F811
     out = db_mod.get_create_image(made["id"])
     assert out["status"] == "done", out["error"]
     path = gen_mod.folder(project["id"]) / out["file"]
-    assert 1.8 < float(_probe(path, "format=duration")) < 2.3      # o trecho inteiro, não o 1 s da cena
+    assert 1.8 < float(_probe(path, "format=duration")) < 2.3      # the whole excerpt, not the scene's 1 s
     level = subprocess.run(["ffmpeg", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
                            capture_output=True, text=True).stderr
-    assert float(level.split("max_volume:")[1].split()[0]) > -40   # o som original continua lá
+    assert float(level.split("max_volume:")[1].split()[0]) > -40   # the original sound is still there
 
 
 def test_step_and_creation_tokens_accumulate(env, tmp_path):  # noqa: F811
@@ -102,7 +102,7 @@ def test_continue_creates_next_scene_from_last_frame(env, tmp_path):  # noqa: F8
     first = project["data"]["scenes"][0]["id"]
     clip = ana.post(url + "/images/from-video", json={"video_path": video_path, "target": "clip", "scene_id": first,
                                                       "start": 0, "end": 3}).get_json()["images"][0]
-    assert ana.post(f"/api/create/images/{clip['id']}/continue").status_code == 409     # ainda na fila
+    assert ana.post(f"/api/create/images/{clip['id']}/continue").status_code == 409     # still in the queue
 
     sys.path.insert(0, str(REPO_ROOT / "indexer"))
     import indexer

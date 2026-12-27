@@ -1,5 +1,5 @@
-/* VidFind — página de um áudio: o mesmo modelo da página do vídeo, com a forma de onda no lugar da imagem.
-   Na aba Detalhes entram a origem e os dados do arquivo; na aba Arquivos, os formatos do áudio. Depende de i18n.js. */
+/* VidFind — page of an audio item: the same model as the video page, with the waveform in place of the picture.
+   The Details tab gets the source and file data; the Files tab gets the audio formats. Depends on i18n.js. */
 (function () {
   const t = (k, v) => VFI18N.t(k, v);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,14 +12,14 @@
   const group = (id, key, inner) => `<div class="meta-group" id="${id}"><h2 data-i18n="${key}">${t(key)}</h2>${inner}</div>`;
   const row = (k, v) => `<div class="meta-row"><span class="meta-label">${esc(t(k))}</span><span class="meta-value">${esc(v)}</span></div>`;
 
-  // a onda sobe para o lugar da imagem; os formatos entram no começo da aba Arquivos
+  // the waveform moves up to where the picture would be; the formats go at the start of the Files tab
   function layout() {
     document.querySelector(".vp-main").prepend(document.querySelector(".tl-box"));
     $("pane-files").insertAdjacentHTML("afterbegin",
       group("ap-files", "vf.versions", `<ul class="vf-list"></ul><p class="cut-note" role="status"></p>`));
   }
 
-  // blocos do começo da aba Detalhes; a página do vídeo reescreve a aba, por isso são redesenhados a cada vez
+  // blocks at the start of the Details tab; the video page rewrites the tab, so they are redrawn every time
   function details(box) {
     box.innerHTML = group("ap-origin", "ap.origin", "<div></div>") + group("ap-facts", "ap.facts", "<div></div>");
     $("ap-origin").hidden = true;

@@ -1,4 +1,4 @@
-"""Downloader: validação de links, API, isolamento, cookies e o ciclo do worker (yt-dlp simulado, sem rede)."""
+"""Downloader: link validation, API, isolation, cookies and the worker cycle (simulated yt-dlp, no network)."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def test_cookies_admin_only_and_never_exposed(env):
     assert "S3GREDO" not in root.get("/api/downloads/cookies").get_data(as_text=True)
     assert dl.cookies_path().stat().st_mode & 0o777 == 0o600
     root.put("/api/downloads/cookies", json={"cookies": "lixo"})
-    assert dl.cookies_status()["configured"]       # um envio inválido não apaga o que funciona
+    assert dl.cookies_status()["configured"]       # an invalid upload does not erase what works
     assert root.delete("/api/downloads/cookies").get_json()["configured"] is False
 
 
@@ -138,7 +138,7 @@ def test_classify(env, msg, code):
 
 
 def _fake(monkeypatch, worker, script):
-    """Troca o yt-dlp por um script Python que recebe a pasta de trabalho."""
+    """Replaces yt-dlp with a Python script that receives the working folder."""
     monkeypatch.setattr(worker, "build_command",
                         lambda url, opts, work, cookies=None, size="": [sys.executable, "-u", "-c", script, work])
 
@@ -166,7 +166,7 @@ shutil.copy({str(src)!r}, dst); print('@F|' + dst)
     dest = tmp / "videos" / "RAW" / "Curso" / "Receita de pao-abc.mp4"
     assert dest.is_file() and [v["play_path"] for v in d["videos"]] == [str(dest)]
     job = db.get_latest_job_for_video_path(str(dest))
-    # 4k não entra: o original é menor. pt-BR é o idioma principal, então só "en" é tradução
+    # 4k is left out: the original is smaller. pt-BR is the primary language, so only "en" is a translation
     assert [s["step_type"] for s in job["steps"]] == ["transcode:720p", "subtitle:pt-BR", "translate_sub:en"]
     assert job["options"]["timebox_interval"] == 4
     seen = lambda: ana.get(f"/api/downloads/{did}").get_json()["download"]["videos"][0]["job"]
@@ -174,7 +174,7 @@ shutil.copy({str(src)!r}, dst); print('@F|' + dst)
     db.update_step(job["steps"][0]["id"], status="completed", progress_pct=100.0)
     assert seen()["step"] == "subtitle:pt-BR"
     db.create_job(video_id=d["videos"][0]["id"], created_by=None, options={"edit_plan_id": 1})
-    assert seen()["id"] == job["id"]          # job de edição não muda o estado do download
+    assert seen()["id"] == job["id"]          # an edit job does not change the download state
     assert not (tmp / "videos" / ".downloads" / str(did)).exists()
 
 

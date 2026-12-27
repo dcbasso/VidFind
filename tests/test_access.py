@@ -1,4 +1,4 @@
-"""Fila de processamento para editores e Área criativa liberada por pessoa."""
+"""Processing queue for editors and Creative area allowed per person."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_editors_see_the_queue_by_default_and_only_their_own_when_off(env):
     assert ana.get(f"/api/jobs/{mine}").status_code == 200
     assert ana.get("/api/auth/me").get_json()["user"]["access"]["queue"] is False
     assert {j["id"] for j in admin.get("/api/jobs").get_json()["jobs"]} == {mine, other}
-    assert ana.get("/queue").status_code == 200        # o link de "acompanhar" do envio continua valendo
+    assert ana.get("/queue").status_code == 200        # the upload's "follow" link still works
 
 
 def test_creative_area_is_granted_or_blocked_per_person(env):
@@ -51,15 +51,15 @@ def test_creative_area_is_granted_or_blocked_per_person(env):
         assert admin.patch(f"/api/users/{ana_me['id']}", json={"create_access": value}).status_code == 200
 
     assert admin_me["access"]["create"] is True
-    assert allowed() == (False, 403)                    # padrão: desligada
+    assert allowed() == (False, 403)                    # default: off
     grant(True)
     assert allowed() == (True, 200)
     admin.patch("/api/create/access", json={"editors_enabled": True})
     grant(False)
-    assert allowed() == (False, 403)                    # bloqueio vale mais que o padrão
+    assert allowed() == (False, 403)                    # a block takes precedence over the default
     grant(None)
     assert allowed() == (True, 200)
     admin.patch(f"/api/users/{ana_me['id']}", json={"name": "Ana"})
-    assert allowed() == (True, 200)                     # outra alteração não mexe no acesso
+    assert allowed() == (True, 200)                     # another change does not touch the access
     assert ana.patch(f"/api/users/{ana_me['id']}", json={"create_access": True}).status_code == 403
     assert admin.patch(f"/api/users/{ana_me['id']}", json={"create_access": "sim"}).status_code == 400

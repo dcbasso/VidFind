@@ -1,4 +1,4 @@
-// VidFind — escolher um quadro ou um trecho de um vídeo do acervo (área Criar). Usa t, esc e api de create.html.
+// VidFind — pick a frame or an excerpt of an archive video (Create area). Uses t, esc and api from create.html.
 (function () {
   "use strict";
   const CSS = `#vf-pick { margin: auto; padding: 14px; width: min(920px, 94vw); max-height: 92vh; overflow: auto;
@@ -19,7 +19,7 @@
     #vf-pick .err { color: var(--color-err, #f87171); }`;
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-  /* kind: "frame" | "clip". onPick recebe {video_path, time} ou {video_path, start, end}. */
+  /* kind: "frame" | "clip". onPick receives {video_path, time} or {video_path, start, end}. */
   function open({ kind, onPick }) {
     const doc = window.parent !== window ? window.parent.document : document;
     const old = doc.getElementById("vf-pick");
@@ -61,7 +61,7 @@
         : `<span class="muted">${esc(t("cr.pick.none"))}</span>`;
     }
 
-    // pelo nome e pelo que aparece na cena (índice de cenas, que já diz o instante)
+    // by name and by what appears in the scene (scenes index, which already tells the instant)
     async function search() {
       const q = $q("input[type=search]").value.trim(), mine = ++turn;
       const byName = videos.filter((v) => (v.video_name || "").toLowerCase().includes(q.toLowerCase()));
@@ -108,7 +108,7 @@
       if (b.dataset.do === "use") use(b);
     });
     $q("input[type=search]").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 300); });
-    // os atalhos da tela principal não agem com o diálogo aberto
+    // the main screen shortcuts do not act while the dialog is open
     dialog.addEventListener("keydown", (e) => e.stopPropagation());
     dialog.addEventListener("close", () => { video.pause(); dialog.remove(); });
     doc.body.appendChild(dialog);

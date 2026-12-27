@@ -1,4 +1,4 @@
-/* Página do vídeo: player e linha do tempo à esquerda, painel à direita. Só tokens de theme.css. */
+/* Video page: player and timeline on the left, panel on the right. Only theme.css tokens. */
 .vp { height: calc(100vh - 56px); overflow-y: auto; container-type: inline-size; }
 .vp-grid { display: flex; flex-direction: column; }
 .vp-main { min-width: 0; }
@@ -77,7 +77,7 @@
 #au-export[hidden], #au-export label[hidden] { display: none; }
 #organize[hidden] { display: none; }
 #detail-thumb { width: 96px; border-radius: var(--radius-sm); }
-/* aba Arquivos */
+/* Files tab */
 .vf-list { list-style: none; }
 .vf-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; padding: 8px 0; border-bottom: 1px solid var(--color-divider); }
 .vf-list li:last-child { border-bottom: 0; }
@@ -94,7 +94,7 @@ footer a { color: var(--color-neutral-300); }
 
 @container (max-width: 899px) { .vp-main footer { display: none; } }
 
-/* largura suficiente (conta o menu e o assistente aberto): duas colunas */
+/* wide enough (counting the menu and the open assistant): two columns */
 @container (min-width: 900px) {
   .vp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 34%); height: calc(100vh - 56px); }
   .vp-main { overflow-y: auto; }
@@ -109,7 +109,7 @@ footer a { color: var(--color-neutral-300); }
 .page-head { display: flex; min-width: 0; }
 .tag-input { max-width: 180px; }
 
-/* comentários e status de revisão */
+/* comments and review status */
 .vp-review { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-neutral-400); }
 .vp-review[hidden] { display: none; }
 .vp-review .select { width: auto; border-left-width: 4px; }
@@ -139,12 +139,12 @@ footer a { color: var(--color-neutral-300); }
 .cm-time:hover, .cm-act:hover { color: var(--color-text); background: color-mix(in srgb, var(--color-text) 6%, transparent); }
 .cm-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .cm-reply { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-/* áudio: player baixo e nada que dependa de imagem */
+/* audio: low player and nothing that depends on a picture */
 .vp-audio .player-wrap { background: var(--color-surface); padding: 24px 16px; }
 .vp-audio .player-wrap video { height: 54px; width: 100%; }
 .vp-audio :is(#tab-scenes, #tab-cuts, #tl-scenes, #tl-cuts, #cc-toggle, .tl-label[data-i18n="vp.tl.scenes"], .tl-label[data-i18n="vp.tl.cuts"], [data-act="cut"]) { display: none !important; }
 
-/* forma de onda e qualidade do áudio */
+/* waveform and audio quality */
 .tl .wave-row[hidden] { display: none; }
 .tl-track.tl-wave { height: 48px; }
 .tl-wave svg { display: block; width: 100%; height: 100%; }
@@ -153,7 +153,7 @@ footer a { color: var(--color-neutral-300); }
 .aq-issues { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
 .aq-issues li { border-left: 3px solid var(--color-err); padding-left: 8px; }
 
-/* função das faixas e direitos */
+/* track role and rights */
 .rt-field, .rt-track label { display: grid; gap: 3px; font-size: 12px; color: var(--color-neutral-400); margin-bottom: 8px; }
 .rt-field :is(input, textarea), .rt-track :is(input, select) { width: 100%; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-neutral-700); border-radius: var(--radius-sm); padding: 5px 8px; font: inherit; font-size: 13px; }
 .rt-track { border: 1px solid var(--color-divider); border-radius: var(--radius-sm); padding: 8px 10px 0; margin: 0 0 10px; }
@@ -167,7 +167,7 @@ footer a { color: var(--color-neutral-300); }
 #pane-audios.hidden { display: none; }
 #pane-audios > p:last-child { align-self: flex-start; }
 
-/* quadros capturados */
+/* captured frames */
 .sh-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 12px; padding: 14px 16px; }
 .sh-list li { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .sh-list img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-sm); }
@@ -175,17 +175,17 @@ footer a { color: var(--color-neutral-300); }
 .sh-list a.action-btn { text-decoration: none; }
 .sh-list > .cut-note { grid-column: 1 / -1; }
 
-/* página de áudio: o mesmo modelo do vídeo, com a forma de onda no lugar da imagem */
+/* audio page: the same model as the video, with the waveform in place of the picture */
 .vp-audio :is(#sh-now, #detail-source, #ap-origin[hidden]) { display: none !important; }
 .vp-audio .tl-box { padding-top: 20px; }
 .vp-audio .tl-track.tl-wave { height: 220px; }
 .vp-audio .player-wrap { padding: 8px 20px 12px; }
 .vp-audio :is(.meta-group:has(> #vf-versions), #vf-conv-group) { display: none; }
-.vp-derived #sp-box { display: none; }        /* as vozes são separadas no vídeo de origem */
-.vp-side .meta-group { padding-right: 34px; }      /* a aba Jobs fica na borda */
+.vp-derived #sp-box { display: none; }        /* the voices are separated on the source video */
+.vp-side .meta-group { padding-right: 34px; }      /* the Jobs tab sits on the edge */
 .ap-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: var(--radius-sm); margin-bottom: 8px; }
 
-/* botões de ação (vídeo, áudio e imagem) */
+/* action buttons (video, audio and image) */
 .action-btn {
   background: none; border: 1px solid var(--color-neutral-700); color: var(--color-neutral-400);
   border-radius: 2px; padding: 5px 12px; font-size: 0.72rem;

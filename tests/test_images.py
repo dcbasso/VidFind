@@ -1,4 +1,4 @@
-"""Imagens no acervo: envio conferido, ficha técnica, dados da câmera, filtros e o que não se aplica."""
+"""Images in the archive: checked upload, technical data, camera data, filters and what does not apply."""
 from __future__ import annotations
 
 import io
@@ -14,7 +14,7 @@ from PIL import Image  # noqa: E402
 
 def _jpeg(size=(400, 200)) -> bytes:
     exif = Image.Exif()
-    exif[0x0112] = 6                                   # gravada deitada: aparece em pé
+    exif[0x0112] = 6                                   # stored lying down: shown upright
     exif[0x0110] = "Camera X"
     exif.get_ifd(0x8825).update({1: "S", 2: (23.0, 30.0, 0.0), 3: "W", 4: (46.0, 36.0, 0.0)})
     out = io.BytesIO()

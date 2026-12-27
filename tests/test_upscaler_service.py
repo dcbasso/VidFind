@@ -1,4 +1,4 @@
-"""Serviço de upscaling com um modelo falso (vizinho mais próximo) e ffmpeg real: blocos e o fluxo do worker."""
+"""Upscaling service with a fake model (nearest neighbor) and real ffmpeg: blocks and the worker flow."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def test_worker_upscales_with_the_service(service):
     dur, kinds = _probe(e["output_path"])
     assert (kinds["video"]["width"], kinds["video"]["height"]) == (1080, 1920) and "audio" in kinds
     assert 2.7 < dur < 3.3
-    assert [p.name for p in Path(e["output_path"]).parent.iterdir()] == [Path(e["output_path"]).name]   # sem sobras
+    assert [p.name for p in Path(e["output_path"]).parent.iterdir()] == [Path(e["output_path"]).name]   # no leftovers
 
 
 def test_service_refuses_paths_outside_edits(service):
@@ -81,7 +81,7 @@ def test_rtx_size_reaches_the_side_up_to_4x():
     assert upscaler.rtx_size(360, 640, 2160) == (1440, 2560)
 
 
-# imita a linha de comando do SeedVR2: grava <entrada>.mp4 sem áudio na pasta de --output
+# mimics the SeedVR2 command line: writes <input>.mp4 without audio into the --output folder
 FAKE_SEEDVR2 = '''
 import pathlib, subprocess, sys
 src, out, side = sys.argv[1], sys.argv[sys.argv.index("--output") + 1], sys.argv[sys.argv.index("--resolution") + 1]
@@ -108,7 +108,7 @@ def test_seedvr2_output_keeps_the_audio(service, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("engine", ["lanczos", "realesrgan"])
 def test_dvd_pixels_are_not_stretched(service, engine):
-    src = service[5]                  # 720x480 com pixel 32:27, como um DVD 16:9
+    src = service[5]                  # 720x480 with 32:27 pixel, like a 16:9 DVD
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=720x480:rate=25:duration=2",
                     "-vf", "setsar=32/27", "-pix_fmt", "yuv420p", str(src)], check=True)
     op = {"op": "upscale", "engine": engine, "height": 1080, "sharpen": False}
@@ -120,12 +120,12 @@ def test_dvd_pixels_are_not_stretched(service, engine):
 
 
 def test_mpeg2_dvd_source_upscales(service):
-    src = service[5]                  # MPEG-2 entrelaçado com áudio MP2, como num .mpg de DVD
+    src = service[5]                  # interlaced MPEG-2 with MP2 audio, as in a DVD .mpg
     mpg = src.with_suffix(".mpg")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=720x480:rate=30000/1001:duration=3",
                     "-f", "lavfi", "-i", "sine=duration=3", "-vf", "setsar=8/9,setfield=tff", "-c:v", "mpeg2video",
                     "-flags", "+ilme+ildct", "-c:a", "mp2", "-f", "dvd", str(mpg)], check=True)
-    mpg.replace(src)                  # o ffmpeg reconhece o formato pelo conteúdo
+    mpg.replace(src)                  # ffmpeg recognizes the format by the content
     op = {"op": "upscale", "engine": "realesrgan", "height": 1080, "sharpen": False}
     cut = {"op": "cut", "segments": [{"start": 1, "end": 2}]}
     e, job = _run(service, {"summary": "", "ops": [cut, op]})

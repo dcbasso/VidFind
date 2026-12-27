@@ -1,4 +1,4 @@
-"""Projeto de imagens: proporção e tamanho, histórico, ampliação, download com marca de IA e uso em elemento."""
+"""Image project: aspect ratio and size, history, upscaling, download with AI mark and use in an element."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from test_create_images import env, REPO_ROOT, PNG, _element, _upload  # noqa: F401  (fixture reaproveitada)
+from test_create_images import env, REPO_ROOT, PNG, _element, _upload  # noqa: F401  (reused fixture)
 from test_create_video import needs_ffmpeg
 
 
@@ -54,7 +54,7 @@ def test_gallery_projects_generate_and_keep_history(env):  # noqa: F811
     assert [p["id"] for p in ana.get("/api/create/projects").get_json()["projects"]] == [video["id"]]
 
     url = f"/api/create/projects/{gallery['id']}/images"
-    assert ana.post(url, json={"target": "image"}).status_code == 400                       # sem descrição
+    assert ana.post(url, json={"target": "image"}).status_code == 400                       # no description
     assert ana.post(url, json={"target": "image", "instruction": "x", "ratio": "7:3"}).status_code == 400
     assert ana.post(f"/api/create/projects/{video['id']}/images",
                     json={"target": "image", "instruction": "x"}).status_code == 400
@@ -62,7 +62,7 @@ def test_gallery_projects_generate_and_keep_history(env):  # noqa: F811
     assert r.status_code == 202, r.get_json()
     made = r.get_json()["images"]
     assert len(made) == 2 and made[0]["width"] < made[0]["height"]
-    assert client("root@x.com").get(url).status_code == 404                                 # alheio
+    assert client("root@x.com").get(url).status_code == 404                                 # someone else's
 
 
 @needs_ffmpeg
@@ -80,7 +80,7 @@ def test_upscale_download_and_use_in_element(env, tmp_path):  # noqa: F811
 
     url = f"/api/create/images/{photo['id']}/upscale"
     assert ana.post(url, json={"factor": 7}).status_code == 400
-    assert ana.post(url, json={"factor": 2, "engine": "realesrgan"}).status_code == 409     # serviço fora
+    assert ana.post(url, json={"factor": 2, "engine": "realesrgan"}).status_code == 409     # service down
     r = ana.post(url, json={"factor": 2})
     assert r.status_code == 202, r.get_json()
     big = r.get_json()["images"][0]
@@ -94,13 +94,13 @@ def test_upscale_download_and_use_in_element(env, tmp_path):  # noqa: F811
     from shared import video
     assert video.image_size(str(path)) == (640, 400)
 
-    # refazer a partir da ampliada parte do original, não acumula
+    # redoing from the upscaled one starts from the original, it does not accumulate
     again = ana.post(f"/api/create/images/{big['id']}/upscale", json={"factor": 4}).get_json()["images"][0]
     assert (again["width"], again["refs"]) == (1280, [photo["id"]])
 
     jpg = ana.get(f"/api/create/images/{big['id']}/file?download=1&format=jpg")
     assert jpg.status_code == 200 and jpg.data[:2] == b"\xff\xd8"
-    assert gen_mod.AI_MARK.encode() not in jpg.data                                          # foto ampliada sem IA
+    assert gen_mod.AI_MARK.encode() not in jpg.data                                          # photo upscaled without AI
     assert ana.get(f"/api/create/images/{big['id']}/file?download=1&format=bmp").status_code == 400
 
     r = ana.post(f"/api/create/images/{big['id']}/use", json={"name": "Farol", "kind": "environment"})
@@ -140,7 +140,7 @@ def test_upscaler_enlarges_a_still_image(tmp_path):
     spec.loader.exec_module(service)
     src, dst = _png(tmp_path, 40, 30), tmp_path / "out.png"
     double = lambda w, h: (lambda f: np.repeat(np.repeat(f, 4, axis=0), 4, axis=1), w * 4, h * 4)
-    service.process_image(str(src), str(dst), double, 60)      # modelo 4x, lado menor pedido 60
+    service.process_image(str(src), str(dst), double, 60)      # 4x model, requested short side 60
     from shared import video
     assert video.image_size(str(dst)) == (80, 60)
 
@@ -166,7 +166,7 @@ def test_gallery_uses_elements_and_element_lists_who_uses_it(env):  # noqa: F811
 
     usage = ana.get(f"/api/create/elements/{rex['id']}/usage").get_json()
     assert usage == {"projects": [{"id": gallery["id"], "name": "Cartazes", "kind": "images"}], "hidden": 0}
-    assert client("root@x.com").get(f"/api/create/elements/{rex['id']}/usage").status_code == 404   # não vê o elemento
+    assert client("root@x.com").get(f"/api/create/elements/{rex['id']}/usage").status_code == 404   # does not see the element
     assert db_mod.element_usage(rex["id"], 999999) == {"projects": [], "hidden": 1}
 
 
