@@ -7,17 +7,14 @@ There is only text and validation here. Executing a recipe (plan → approval �
 
 from __future__ import annotations
 
-# Order = display and Markdown order. (key, title in the Markdown)
-FIELDS = (
-    ("goal", "Objetivo"),
-    ("rules", "Regras"),
-    ("start", "Início"),
-    ("end", "Fim"),
-    ("format", "Formato de saída"),
-    ("structure", "Estrutura"),
-    ("examples", "Exemplos"),
-)
-FIELD_KEYS = tuple(k for k, _ in FIELDS)
+# Display and Markdown order.
+FIELD_KEYS = ("goal", "rules", "start", "end", "format", "structure", "examples")
+# Headings of the Markdown export, in the reader's language.
+TITLES = {
+    "en": ("Goal", "Rules", "Start", "End", "Output format", "Structure", "Examples"),
+    "pt": ("Objetivo", "Regras", "Início", "Fim", "Formato de saída", "Estrutura", "Exemplos"),
+    "es": ("Objetivo", "Reglas", "Inicio", "Fin", "Formato de salida", "Estructura", "Ejemplos"),
+}
 MAX_FIELD = 4000
 MAX_NAME = 120
 MAX_DESC = 500
@@ -64,13 +61,13 @@ def clean_description(desc) -> str:
     return desc
 
 
-def to_markdown(recipe: dict) -> str:
+def to_markdown(recipe: dict, lang: str = "en") -> str:
     """Exchange format for agents/MCP and for copy and paste."""
     lines = [f"# {recipe['name']}", ""]
     if recipe.get("description"):
         lines += [recipe["description"], ""]
     c = recipe.get("content") or {}
-    for key, title in FIELDS:
+    for key, title in zip(FIELD_KEYS, TITLES.get(lang) or TITLES["en"]):
         if c.get(key):
             lines += [f"## {title}", "", c[key], ""]
     return "\n".join(lines).rstrip() + "\n"
@@ -78,4 +75,4 @@ def to_markdown(recipe: dict) -> str:
 
 def to_prompt(recipe: dict) -> str:
     """Text that step 7 injects into the planner. Same content as the Markdown, without the file title."""
-    return to_markdown(recipe).split("\n", 2)[-1].strip()
+    return to_markdown(recipe, "pt").split("\n", 2)[-1].strip()

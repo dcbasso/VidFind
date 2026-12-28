@@ -155,7 +155,7 @@
             const a = data.args || {};
             wait.step(t("ask.tool." + data.name) + (a.query ? ": " + a.query : a.script ? ": " + a.script : ""));
           } else if (ev === "sources") sources = data.sources;
-          else if (ev === "token") { text += data.text; show(citeHtml(text, sources, strict)); }
+          else if (ev === "token") { text += data.text; show(citeHtml(strict ? text : VFI18N.serverText(text), sources, strict)); }
           else if (ev === "done") {
             finished = true;
             show(citeHtml(data.answer, data.sources, strict) + sourcesHtml(data.sources) + metricsHtml(data.metrics) + debugHtml(data));

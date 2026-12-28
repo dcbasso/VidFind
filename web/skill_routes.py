@@ -21,6 +21,7 @@ from shared.db import (
     list_ai_skills,
     update_ai_skill,
 )
+from shared.messages import message
 from auth import admin_required, load_current_user, login_required
 from ask_routes import MEILI_KEY, MEILI_URL, _pick_model, _sse, stream_run
 
@@ -70,7 +71,7 @@ def skill_import():
             elif d.get("text"):
                 parsed, source, url = skills.parse_skill_md(str(d["text"])[: skills.MAX_SKILL_BYTES]), "paste", ""
             else:
-                return jsonify({"error": "invalid_skill", "detail": "envie text, url ou file"}), 400
+                return jsonify({"error": "invalid_skill", "detail": message("skill_no_input")}), 400
     except skills.SkillError as e:
         return jsonify({"error": "invalid_skill", "detail": str(e)}), 400
     try:
@@ -191,7 +192,7 @@ def skill_run(sid: int):
                     if kind == "tool":
                         yield _sse("tool", payload)
                     else:
-                        answer = payload or "Não consegui gerar o conteúdo."
+                        answer = payload or message("skill_no_content")
             except Exception:
                 meter.finish("error")
                 yield _sse("error", {"error": "model_failed"})

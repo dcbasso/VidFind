@@ -113,7 +113,7 @@ def grab_frame(src: str, seconds: float, out: Path) -> None:
     _ffmpeg(["-ss", f"{seconds:.3f}", "-i", str(src), "-frames:v", "1", "-vf",
              f"scale=trunc(iw*sar/2)*2:ih,scale='min({FRAME_WIDTH},iw)':-2,setsar=1", str(out.resolve())], out.parent)
     if not out.is_file():
-        raise VideoError("ffmpeg_failed: sem quadro neste instante")
+        raise VideoError("ffmpeg_failed: no frame at this instant")
 
 
 def last_frame(src: str, out: Path, end: float = 0) -> None:
@@ -124,7 +124,7 @@ def last_frame(src: str, out: Path, end: float = 0) -> None:
     # each frame of the last second overwrites the previous one: the last one remains
     _ffmpeg(["-sseof", "-1", "-i", str(Path(src).resolve()), "-update", "1", str(out.resolve())], out.parent)
     if not out.is_file():
-        raise VideoError("ffmpeg_failed: sem quadro neste instante")
+        raise VideoError("ffmpeg_failed: no frame at this instant")
 
 
 def image_size(path: str) -> tuple[int, int]:

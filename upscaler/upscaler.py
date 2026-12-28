@@ -71,12 +71,12 @@ def fetch_model(engine: str) -> str:
         print(f"Downloading {m['url']}", flush=True)
         urllib.request.urlretrieve(m["url"], got)
         if got.stat().st_size != m["bytes"]:
-            raise RuntimeError(f"download do modelo com tamanho inesperado ({got.stat().st_size} bytes)")
+            raise RuntimeError(f"model download has an unexpected size ({got.stat().st_size} bytes)")
         if m.get("zip"):
             with zipfile.ZipFile(got) as z:
                 member = next((n for n in z.namelist() if n.rsplit("/", 1)[-1] == m["file"]), None)
                 if not member:
-                    raise RuntimeError(f"{m['file']} não está no pacote do modelo")
+                    raise RuntimeError(f"{m['file']} is not in the model package")
                 got.write_bytes(z.read(member))     # the destination name is ours: nothing extracted by the zip path
         os.replace(got, dest)
     return str(dest)
@@ -154,7 +154,7 @@ def load_model(engine: str):
 
     model = ModelLoader().load_from_file(fetch_model(engine))
     if not isinstance(model, ImageModelDescriptor):
-        raise RuntimeError("o arquivo não é um modelo de imagem")
+        raise RuntimeError("the file is not an image model")
     gpu = torch.cuda.is_available()
     half = gpu and model.supports_half
     model.eval()
@@ -238,7 +238,7 @@ def process(src: str, dst: str, make, side: int, progress, canceled) -> None:
             enc.stdin.close()
             if dec.wait() != 0 or enc.wait() != 0 or not done:
                 err.seek(0)
-                raise RuntimeError("ffmpeg falhou na ampliação: " + err.read().decode(errors="replace")[-300:])
+                raise RuntimeError("ffmpeg failed while upscaling: " + err.read().decode(errors="replace")[-300:])
     finally:
         for p in (dec, enc):
             if p and p.poll() is None:
@@ -259,7 +259,7 @@ def process_image(src: str, dst: str, make, side: int) -> None:
     dec = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", src, "-frames:v", "1", "-f", "rawvideo",
                           "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=300)
     if len(dec.stdout) < width * height * 3:
-        raise RuntimeError("ffmpeg não leu a imagem")
+        raise RuntimeError("ffmpeg could not read the image")
     enlarge, out_w, out_h = make(width, height)
     frame = np.frombuffer(dec.stdout[:width * height * 3], np.uint8).reshape(height, width, 3)
     vf = []
@@ -269,7 +269,7 @@ def process_image(src: str, dst: str, make, side: int) -> None:
                           f"{out_w}x{out_h}", "-i", "-", *vf, "-frames:v", "1", dst],
                          input=enlarge(frame).tobytes(), capture_output=True, timeout=600)
     if enc.returncode != 0:
-        raise RuntimeError("ffmpeg falhou ao gravar a imagem")
+        raise RuntimeError("ffmpeg failed to write the image")
 
 
 def run_seedvr2(src: str, dst: str, side: int, progress, canceled) -> None:
@@ -301,12 +301,12 @@ def run_seedvr2(src: str, dst: str, side: int, progress, canceled) -> None:
             tail = log.read_text(errors="replace")
             print(tail[-4000:], flush=True)
             oom = "out of memory" in tail.lower()
-            raise RuntimeError("SeedVR2 sem memória na placa (ajuste UPSCALE_SEEDVR2_ARGS)" if oom
+            raise RuntimeError("SeedVR2 ran out of GPU memory (adjust UPSCALE_SEEDVR2_ARGS)" if oom
                                else "SeedVR2 falhou: " + tail.strip()[-300:])
         mux = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-i", src, "-map", "0:v",
                               "-map", "1:a?", "-c", "copy", dst], capture_output=True, text=True, timeout=1800)
         if mux.returncode != 0:
-            raise RuntimeError("ffmpeg falhou ao juntar o áudio: " + mux.stderr[-300:])
+            raise RuntimeError("ffmpeg failed to join the audio: " + mux.stderr[-300:])
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────

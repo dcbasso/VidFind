@@ -502,7 +502,7 @@
         <input type="checkbox" data-sel="${r.id}" data-k="sel${r.id}" aria-label="${esc(t("cv.select", { name }))}" ${S.selected.has(r.id) ? "checked" : ""} ${ready ? "" : "disabled"}>
         <div class="cv-name"><b>${esc(name)}</b><span>${esc(describe(r.spec, r.tracks))} · ${ready ? size(r.size_bytes) : "~" + size(r.estimate_bytes)}</span>
           ${ready && r.info && r.info.width ? `<span>${esc(outputText(r.info))}</span>` : ""}
-          ${r.error ? `<span class="cv-err">${esc(r.error.slice(-200))}</span>` : ""}
+          ${r.error ? `<span class="cv-err">${esc(VFI18N.serverText(r.error).slice(-200))}</span>` : ""}
           ${r.state === "running" ? `<progress class="cv-progress" max="100" value="${r.progress}" aria-label="${esc(name)}"></progress>` : ""}</div>
         <span class="cv-state ${r.state}">${t("cv.st." + r.state)}${r.state === "running" ? " " + Math.round(r.progress) + "%" : ""}${ready && !r.playable ? " · " + t("cv.onlyDownload") : ""}</span>
         ${ready && r.playable ? `<button type="button" class="btn" data-act="watch" data-id="${r.id}" data-k="watch${r.id}">${t({ audio: "cv.listen", image: "cv.view" }[kindOf(r.spec)] || "vf.watch")}</button>` : ""}

@@ -55,7 +55,7 @@ def call(method: str, path: str, body: dict | None = None, timeout: float = 10) 
     """Talks to the `upscaler` service. Raises OSError if it is not configured or does not answer."""
     base = os.environ.get("UPSCALER_URL", "").rstrip("/")
     if not base:
-        raise OSError("UPSCALER_URL não configurado")
+        raise OSError("UPSCALER_URL not set")
     req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
                                  method=method, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:

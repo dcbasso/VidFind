@@ -33,7 +33,7 @@ def fetch(url: str, dest: str) -> None:
                 shown = pct
                 print(f"  {pct * 10}% of {total / 1e9:.1f} GB", flush=True)
     if total and os.path.getsize(part) != total:
-        raise SystemExit(f"download incompleto: {dest}. Rode de novo para continuar.")
+        raise SystemExit(f"incomplete download: {dest}. Run again to resume.")
     os.replace(part, dest)
 
 

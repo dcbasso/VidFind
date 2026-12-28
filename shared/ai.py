@@ -54,7 +54,7 @@ def litellm_model_name(api_type: str, model: str) -> str:
         return f"ollama_chat/{model}"
     if api_type == "openai_compat":
         return f"openai/{model}"
-    raise ValueError(f"api_type não suportado: {api_type}")
+    raise ValueError(f"unsupported api_type: {api_type}")
 
 
 def completion_kwargs(provider: dict, model: str, messages: list[dict],

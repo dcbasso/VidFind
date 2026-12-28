@@ -33,6 +33,7 @@ from shared.db import (
     set_setting,
     update_create_item,
 )
+from shared.messages import message
 from auth import admin_required, can_create, load_current_user, login_required, scope_required
 
 bp = Blueprint("create", __name__)
@@ -229,8 +230,8 @@ def items_duplicate(group: str, iid: int):
     src = get_create_item(iid, me["id"], TYPES[group])
     if not src:
         return _not_found()
-    name = creation.clean_name(_body().get("name") or f"{src['name'][:100]} (cópia)")
-    item = add_create_item(me["id"], src["type"], src["kind"], name, src["data"], note=f"cópia de #{iid}")
+    name = creation.clean_name(_body().get("name") or f"{src['name'][:100]} (copy)")
+    item = add_create_item(me["id"], src["type"], src["kind"], name, src["data"], note=message("note_copied_item", id=iid))
     return jsonify({"item": _view(item)}), 201
 
 
@@ -252,7 +253,7 @@ def items_restore(group: str, iid: int, version: int):
     if not old:
         return _not_found()
     item = update_create_item(iid, me["id"], TYPES[group], name=old["name"], data=old["data"],
-                              note=f"restaurada da v{version}")
+                              note=message("note_restored", version=version))
     return jsonify({"item": _view(item)}) if item else _not_found()
 
 
@@ -371,4 +372,4 @@ def project_scene_rewrite(iid: int, sid: str):
         return err
     # the redone scene keeps the id and needs approval again
     new_scene = {**new[0], "id": sid, "approved": False}
-    return _save_scenes(project, [new_scene if s["id"] == sid else s for s in scenes], f"cena {sid} refeita por IA")
+    return _save_scenes(project, [new_scene if s["id"] == sid else s for s in scenes], message("note_scene_redone", scene=sid))

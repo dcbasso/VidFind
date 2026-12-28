@@ -54,7 +54,7 @@ def start(conv_id: int, events) -> bool:
             for chunk in events:
                 run.push(chunk)
         except Exception:
-            logging.getLogger(__name__).exception("resposta do assistente falhou")
+            logging.getLogger(__name__).exception("assistant answer failed")
             run.push(f"event: error\ndata: {json.dumps({'error': 'model_failed'})}\n\n")
         finally:
             run.push(done=True)

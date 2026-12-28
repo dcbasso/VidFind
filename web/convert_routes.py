@@ -294,7 +294,7 @@ def _convert_images(video: dict, ids: list[int], specs: list[dict]):
             images.convert(source_path, str(out), spec)
             set_conversion_output(cid, str(out), out.stat().st_size, "")
     except Exception:
-        current_app.logger.exception("conversão de imagem falhou: %s", source_path)
+        current_app.logger.exception("image conversion failed: %s", source_path)
         for path in made:
             path.unlink(missing_ok=True)
         for cid in ids:

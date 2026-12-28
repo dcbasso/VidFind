@@ -56,7 +56,7 @@ def _reindex(paths: list[str], folder: str) -> None:
             if state == "succeeded":
                 break
             if state in ("failed", "canceled") or time.monotonic() > deadline:
-                raise requests.RequestException(f"tarefa {uid} do índice: {state}")
+                raise requests.RequestException(f"index task {uid}: {state}")
             time.sleep(0.2)
 
 
@@ -78,7 +78,7 @@ def move():
     except video_move.Busy:
         return jsonify({"error": "busy"}), 409
     except requests.RequestException:
-        current_app.logger.exception("busca indisponível ao mudar de coleção")
+        current_app.logger.exception("search unavailable while changing collection")
         return jsonify({"error": "search_unavailable"}), 503
     return jsonify({"moved": moved, "folder": video_move.folder_for(target["folder"])})
 

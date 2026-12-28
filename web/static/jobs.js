@@ -105,7 +105,7 @@
       <div>${name}</div>
       ${j.current_step ? `<div class="vfj-muted">${esc(VFI18N.stepLabel({ label: j.current_step }))}</div>` : ""}
       <div class="vfj-bar"><i style="width:${pct}%"></i></div>
-      ${j.error_message ? `<div class="vfj-err">${esc(j.error_message)}</div>` : ""}
+      ${j.error_message ? `<div class="vfj-err">${esc(VFI18N.serverText(j.error_message))}</div>` : ""}
       <div class="vfj-muted">${esc(jobTiming(j))}</div>
       ${steps}
       <div class="vfj-row" style="justify-content:flex-start;margin-top:6px">

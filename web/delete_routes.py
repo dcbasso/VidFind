@@ -74,9 +74,9 @@ def delete_video():
     except video_delete.Busy:
         return jsonify({"error": "busy"}), 409
     except requests.RequestException:
-        current_app.logger.exception("busca indisponível ao apagar o vídeo %s", video["id"])
+        current_app.logger.exception("search unavailable while deleting video %s", video["id"])
         return jsonify({"error": "search_unavailable"}), 503
     thumbs.remove(video["id"])
     if result["failed"]:
-        current_app.logger.warning("vídeo %s apagado, mas sobraram arquivos: %s", video["id"], result["failed"])
+        current_app.logger.warning("video %s deleted, but files were left behind: %s", video["id"], result["failed"])
     return jsonify({"ok": True, "failed_files": len(result["failed"])})

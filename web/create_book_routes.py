@@ -27,6 +27,7 @@ from shared.db import (
     update_create_item,
     utc_now,
 )
+from shared.messages import message
 from auth import admin_required, load_current_user
 from create_image_routes import MAX_PENDING, _view as _image_view
 from create_routes import _model, creator_required
@@ -162,7 +163,7 @@ def outline(iid: int):
     count = _number(b, "count", 5, 1, creation.MAX_CHAPTERS)
     messages = ebook.outline_messages(project, elements, count, str(b.get("instruction") or "")[:creation.MAX_FIELD])
     chapters, err = _ask("book_outline", model, messages, lambda t: ebook.parse_outline(t, elements, count))
-    return err or _save(project, {**book, "chapters": chapters}, "sumário gerado por IA")
+    return err or _save(project, {**book, "chapters": chapters}, message("note_outline"))
 
 
 @bp.post(PROJECT + "/chapters/<cid>/write")
@@ -187,7 +188,7 @@ def write_chapter(iid: int, cid: str):
     # the summary of what was actually written feeds the following chapters
     chapters[index] = {**chapters[index], "text": text, "summary": summary or chapters[index]["summary"],
                        "approved": False}
-    return _save(project, {**book, "chapters": chapters}, f"capítulo {index + 1} escrito por IA")
+    return _save(project, {**book, "chapters": chapters}, message("note_chapter", number=index + 1))
 
 
 def _assemble(project: dict) -> dict:
