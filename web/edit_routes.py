@@ -80,7 +80,7 @@ def _plan_with_model(provider, model_name, messages, duration, chat=None):
         except edits.EditError as e:
             error = str(e)
             messages = messages + [{"role": "assistant", "content": ai.message_text(resp)[:2000]},
-                                   {"role": "user", "content": f"Resposta recusada ({error}). Responda só o JSON válido."}]
+                                   {"role": "user", "content": f"Answer refused ({error}). Answer only the valid JSON."}]
     raise edits.EditError(error)
 
 
@@ -224,7 +224,7 @@ def _ask_cuts(provider, model_name, messages, duration, segs, max_seconds, chat=
         except edits.EditError as e:
             error = str(e)
             messages = messages + [{"role": "assistant", "content": text[:2000]},
-                                   {"role": "user", "content": f"Resposta recusada ({error}). Responda só o JSON válido."}]
+                                   {"role": "user", "content": f"Answer refused ({error}). Answer only the valid JSON."}]
     raise edits.EditError(error)
 
 

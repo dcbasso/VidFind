@@ -227,7 +227,7 @@ def test_run_skill_streams_and_saves_in_user_conversation(env, monkeypatch):
     assert ev[0][0] == "meta" and ev[-1][0] == "done"
     assert ev[-1][1]["answer"] == "00:05 Abertura [1]"                  # skill text is not filtered by citations
     assert sent["messages"][0]["content"].startswith("# YouTube Content")
-    assert "[00:05] olá mundo" in sent["messages"][1]["content"] and "Pedido: curto" in sent["messages"][1]["content"]
+    assert "[00:05] olá mundo" in sent["messages"][1]["content"] and "Request: curto" in sent["messages"][1]["content"]
     cid = ev[0][1]["conversation_id"]
     assert [m["role"] for m in ed.get(f"/api/ai/conversations/{cid}").get_json()["conversation"]["messages"]] == ["user", "assistant"]
     assert admin.get(f"/api/ai/conversations/{cid}").status_code == 404   # isolation

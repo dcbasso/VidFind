@@ -94,3 +94,10 @@ def test_suggest_needs_fields_and_saves_nothing(env, tmp_path, monkeypatch):
     path = _video(db, tmp_path)["play_path"]
     r = admin.post("/api/video/fields/suggest", json={"video_path": path})
     assert r.status_code == 409 and r.get_json()["error"] == "no_fields"
+
+
+def test_suggestion_accepts_keys_copied_from_the_field_list():
+    from shared import fields
+    targets = [{"id": 1, "name": "Client", "type": "text", "options": []}]
+    assert fields.parse('{"values": {"id 1": "Acme"}}', targets) == {"1": "Acme"}
+    assert '{"values": {"1": value}}' in fields.messages("v", targets, "", "")[0]["content"]

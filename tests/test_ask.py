@@ -90,8 +90,8 @@ def test_to_snippets_and_messages():
     sn = rag.to_snippets(hits)
     assert [s["n"] for s in sn] == [1, 2] and sn[0]["text"] == "fala aqui" and sn[1]["type"] == "scene"
     msgs = rag.build_messages("pergunta?", sn, [{"role": "user", "content": "oi"}])
-    assert msgs[0]["role"] == "system" and msgs[-1]["content"].endswith("Pergunta: pergunta?")
-    assert "[1] (a @ t, fala) fala aqui" in msgs[-1]["content"]
+    assert msgs[0]["role"] == "system" and "Question: pergunta?" in msgs[-1]["content"]
+    assert "[1] (a @ t, speech) fala aqui" in msgs[-1]["content"]
 
 
 def test_ask_streams_and_persists(env, monkeypatch):
@@ -283,3 +283,21 @@ def test_subtitle_as_webvtt_for_the_player(env, monkeypatch):
     assert r.mimetype == "text/vtt" and "Content-Disposition" not in r.headers
     assert r.get_data(as_text=True) == "WEBVTT\n\n00:00:01.500 --> 00:00:04.000\na &lt;b&gt; &amp; c\n"
     assert client.get("/api/subtitle?video_path=x.mp4").headers["Content-Disposition"].startswith("attachment")
+
+
+@pytest.mark.parametrize("question, lang", [
+    ("how many videos I have on my env?", "en"), ("how many items are in the archive?", "en"),
+    ("quantos itens tem no acervo?", "pt"), ("quantos vídeos eu tenho?", "pt"),
+    ("¿cuántos videos tengo?", "es"), ("cuantos elementos hay en el archivo", "es"),
+    ("o que falam sobre preço?", "pt"), ('who said "bom dia"?', "en"),
+    ("iPhone 15", None), ("2024", None), ("combien de vidéos ai-je ?", None),
+])
+def test_language_of_the_question(question, lang):
+    from shared import rag
+    assert rag.detect_language(question) == lang
+
+
+def test_language_rule_names_the_language_or_falls_back():
+    from shared import rag
+    assert rag.language_rule("pt", "how many videos?").startswith("Answer in English")
+    assert "answer in Spanish" in rag.language_rule("es", "iPhone 15")

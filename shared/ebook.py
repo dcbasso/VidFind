@@ -36,16 +36,17 @@ def _context(project: dict, elements: list[dict]) -> str:
     d = project["data"]
     text = creation._brief(project, elements)
     if d["scenes"]:
-        text += "\n\nRoteiro já definido:\n" + "\n".join(
+        text += "\n\nScript already defined:\n" + "\n".join(
             f"{i}. {s['title']}: {s['action']}" for i, s in enumerate(d["scenes"], 1))
     return text
 
 
 def outline_messages(project: dict, elements: list[dict], count: int, instruction: str = "") -> list[dict]:
-    system = ('Você é escritor. Planeje um livro a partir do enredo. Responda SOMENTE um JSON no formato '
-              '{"chapters":[{"title":"","summary":"","elements":["nome"]}]}. "summary" diz o que acontece no capítulo, '
-              'em 2 ou 3 frases; "elements" usa apenas nomes exatos das fichas.')
-    ask = f"Planeje {count} capítulos." + (f" Pedido adicional: {instruction}" if instruction else "")
+    system = ('You are a writer. Plan a book from the plot. Answer ONLY with JSON in the format '
+              '{"chapters":[{"title":"","summary":"","elements":["name"]}]}. "summary" says what happens in the chapter, '
+              'in 2 or 3 sentences; "elements" uses only exact names from the records. Write titles and summaries in '
+              'the language given in "Language of the text and dialogue".')
+    ask = f"Plan {count} chapters." + (f" Additional request: {instruction}" if instruction else "")
     return [{"role": "system", "content": system},
             {"role": "user", "content": f"{_context(project, elements)}\n\n{ask}"}]
 
@@ -77,23 +78,23 @@ def chapter_messages(project: dict, elements: list[dict], index: int, words: int
     chapter = chapters[index]
     outline = "\n".join(f"{i}. {c['title']}: {c['summary']}" for i, c in enumerate(chapters, 1))
     ending = chapters[index - 1]["text"][-1200:] if index else ""
-    system = ("Você é escritor. Escreva o texto corrido de UM capítulo, no idioma pedido, coerente com as fichas, "
-              "o enredo e os capítulos anteriores. Sem título, sem marcação, parágrafos separados por linha em "
-              "branco. Depois do texto, uma última linha começando com \"RESUMO:\" dizendo o que ficou "
-              "estabelecido neste capítulo.")
-    user = f"{_context(project, elements)}\n\nSumário:\n{outline}\n\n"
+    system = ("You are a writer. Write the running text of ONE chapter, in the language given in \"Language of the "
+              "text and dialogue\", consistent with the records, the plot and the previous chapters. No title, no "
+              "markup, paragraphs separated by a blank line. After the text, a last line starting with \"SUMMARY:\" "
+              "saying what was established in this chapter.")
+    user = f"{_context(project, elements)}\n\nTable of contents:\n{outline}\n\n"
     if ending:
-        user += f"Final do capítulo anterior:\n{ending}\n\n"
-    user += f"Escreva o capítulo {index + 1} (\"{chapter['title']}\"), com cerca de {words} palavras."
-    user += f" Narre SOMENTE isto: {chapter['summary']}"
+        user += f"End of the previous chapter:\n{ending}\n\n"
+    user += f"Write chapter {index + 1} (\"{chapter['title']}\"), with about {words} words."
+    user += f" Narrate ONLY this: {chapter['summary']}"
     if index + 1 < len(chapters):
         # without this the small model resolves the story already in the first chapter
-        user += (f" Pare antes do que vem depois e não antecipe nem resolva o próximo capítulo "
+        user += (f" Stop before what comes next and do not anticipate or resolve the next chapter "
                  f"({chapters[index + 1]['summary']})")
     if chapter["text"]:
-        user += f"\n\nVersão atual, a reescrever:\n{chapter['text'][:6000]}"
+        user += f"\n\nCurrent version, to be rewritten:\n{chapter['text'][:6000]}"
     if instruction:
-        user += f"\nPedido: {instruction}"
+        user += f"\nRequest: {instruction}"
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
@@ -101,7 +102,7 @@ def parse_chapter(text: str) -> tuple[str, str]:
     """(text, summary). The summary is optional: without it the outline's one still applies."""
     text = (text or "").strip()
     # on its own line (any case) or in uppercase stuck to the last paragraph
-    marker = r"(?:\n[\s*#_]*(?i:resumo|summary|resumen)|[\s*_]*\b(?:RESUMO|SUMMARY|RESUMEN))[\s*_]*:"
+    marker = r"(?:\n[\s*#_]*(?i:resumo|sum{1,2}ary|resumen)|[\s*_]*\b(?:RESUMO|SUM{1,2}ARY|RESUMEN))[\s*_]*:"    # the model writes "SUMARY"
     parts = re.split(marker, "\n" + text)
     body, summary = (parts[0], parts[-1]) if len(parts) > 1 else (text, "")
     body = re.sub(r"^\s*(#+[^\n]*\n|\*\*[^\n]*\*\*\s*\n)", "", body.strip()).strip()

@@ -8,6 +8,8 @@ Portuguese stays where it is actually a translation or Portuguese-specific data:
 
 `.todo/FEATURES.md` and `.todo/REDESIGN.md` each have a `.pt-BR.md` copy: update both together.
 
+LLM prompts and the data given to the model are in English. The answer language is set by `rag.language_rule(lang, text)`: pass the text the person typed, and repeat the rule after tool results (the small model answers in the language of what it just read).
+
 ## What it is
 
 **VidFind** — a system to index and text-search the spoken content of videos in a local archive. It transcribes the videos with Whisper, saves `.srt` subtitles, indexes the segments in Meilisearch and exposes a web search interface that returns timestamps.

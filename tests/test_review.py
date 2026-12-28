@@ -70,7 +70,7 @@ def test_review_status_reaches_library_and_assistant(env, tmp_path):
     assert [v["video_name"] for v in result["items"]] == ["a"] and result["items"][0]["open_comments"] == 1
     assert result["facets"]["review"] == {"changes": 1, "none": 1}
     line = agent.describe_video(result["items"][0])
-    assert "precisa de ajuste" in line and "1 comentário" in line
+    assert "needs changes" in line and "1 open comment" in line
     assert agent._LIBRARY_ARGS["review_status"] == "review"
 
     assert put("").get_json()["review"] is None

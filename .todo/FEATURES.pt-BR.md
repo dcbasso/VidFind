@@ -735,6 +735,6 @@ traduções em português no `i18n.js` ficam. Commits e PRs antigos ficam como e
 - [x] Etapa 2: comentários, docstrings, logs, scripts, `.env.example`, arquivos do compose e `web/openapi.py`
 - [x] Etapa 3: inglês como padrão da aplicação (interface, `config.json`, texto de reserva no HTML, instalações novas);
       instalações existentes mantêm `pt-BR` como padrão de transcrição
-- [ ] Etapa 4: prompts em inglês, testados na VM. As respostas da IA seguem o idioma da pergunta e, quando não dá
-      para identificar, o da interface (feito, falta testar na VM);
-      manter os padrões de detecção nos três idiomas
+- [x] Etapa 4: prompts em inglês, testados na VM. As respostas da IA seguem o idioma da pergunta (o servidor o
+      informa quando consegue distinguir pt/en/es) e, quando não dá para saber, o idioma da interface; os padrões
+      de detecção nos três idiomas continuam

@@ -158,7 +158,7 @@ def ai_model_test(mid: int):
     prov = {"api_type": m["provider_api_type"], "base_url": m["provider_base_url"]}
     t0 = time.time()
     try:
-        resp = ai.chat(prov, m["model"], [{"role": "user", "content": "Responda apenas: ok"}],
+        resp = ai.chat(prov, m["model"], [{"role": "user", "content": "Answer only: ok"}],
                        max_tokens=16, timeout=120)
         return jsonify({"ok": True, "reply": ai.message_text(resp)[:200],
                         "seconds": round(time.time() - t0, 1)})

@@ -206,7 +206,7 @@ def test_model_runs_script_and_result_is_data():
     assert ev[0][0] == "tool" and ev[-1] == ("final", "pronto")
     assert seen == [("scripts/count.py", ["a"], ["instruction.txt", "transcript.txt"])]
     assert "42" in [m for m in msgs if m["role"] == "tool"][0]["content"]
-    assert "ISOLADO" in msgs[0]["content"] and "scripts/count.py" in msgs[0]["content"]
+    assert "ISOLATED" in msgs[0]["content"] and "scripts/count.py" in msgs[0]["content"]
 
 
 def test_model_that_skips_required_script_is_made_to_run_it():
@@ -220,7 +220,7 @@ def test_model_that_skips_required_script_is_made_to_run_it():
     msgs = skill_exec.build_messages(skill, "v", "t")
     ev = list(skill_exec.run_skill(chat, skill, msgs, "t", "", run_fn=lambda *a, **k: {"ok": True, "exit_code": 0, "stdout": "52", "stderr": "", "files": {}}))
     assert [e[0] for e in ev] == ["tool", "final"] and ev[-1][1] == "52 falas"      # the made-up answer never gets out
-    assert "não executou" in [m for m in msgs if m["role"] == "user"][-1]["content"]
+    assert "did not run" in [m for m in msgs if m["role"] == "user"][-1]["content"]
 
 
 def test_nudge_happens_once_then_gives_up_and_optional_scripts_are_not_forced():
