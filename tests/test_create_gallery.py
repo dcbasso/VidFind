@@ -184,3 +184,17 @@ def test_gallery_refuses_more_than_three_references(env):  # noqa: F811
                                                      "data": {"element_ids": ids}}).get_json()["item"]
     r = ana.post(f"/api/create/projects/{gallery['id']}/images", json={"target": "image", "instruction": "x"})
     assert r.get_json()["error"] == "too_many_references"
+
+
+def test_new_project_follows_installation_language(env):  # noqa: F811
+    client, db_mod, _, _ = env
+    ana = client("ana@x.com")
+
+    def created(data):
+        return ana.post("/api/create/projects", json={"name": "p", "data": data}).get_json()["item"]["data"]
+
+    db_mod.set_setting("default_language", "en")
+    assert created({})["language"] == "en"
+    db_mod.set_setting("default_language", "es")
+    assert created({})["language"] == "es"
+    assert created({"language": "pt-BR"})["language"] == "pt-BR"       # an explicit choice wins

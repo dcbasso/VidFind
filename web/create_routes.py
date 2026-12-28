@@ -149,7 +149,11 @@ def items_create(group: str):
         data = creation.clean_element_data(kind, b.get("data"))
     else:
         kind = creation.GALLERY if b.get("kind") == creation.GALLERY else ""
-        data = creation.clean_project_data(b.get("data"))
+        raw = b.get("data")
+        lang = get_setting("default_language", "en")      # a new project follows the installation language
+        if lang in creation.LANGUAGES and (raw is None or isinstance(raw, dict)):
+            raw = {"language": lang, **(raw or {})}
+        data = creation.clean_project_data(raw)
         _check_elements(me["id"], data["element_ids"], [])
     item = add_create_item(me["id"], TYPES[group], kind, name, data)
     return jsonify({"item": _view(item)}), 201
