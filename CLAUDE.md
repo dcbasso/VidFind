@@ -14,47 +14,41 @@ LLM prompts and the data given to the model are in English. The answer language 
 
 **VidFind** — a system to index and text-search the spoken content of videos in a local archive. It transcribes the videos with Whisper, saves `.srt` subtitles, indexes the segments in Meilisearch and exposes a web search interface that returns timestamps.
 
-## Architecture (4 Docker services)
+## Architecture (Docker Compose services)
 
 ```
-ad-search/
-├── docker-compose.yml
-├── .env                        ← VIDEOS_PATH + MEILI_MASTER_KEY
-├── indexer/
-│   ├── Dockerfile
-│   └── indexer.py              ← transcription and indexing pipeline
-└── web/
-    ├── Dockerfile
-    ├── app.py                  ← Flask API (search + filters)
-    └── templates/index.html    ← search frontend
+├── docker-compose.yml          ← base (CPU); docker-compose.gpu.yml is the NVIDIA overlay
+├── .env                        ← VIDEOS_PATH, MEILI_MASTER_KEY, models (see presets/)
+├── shared/                     ← code used by web and worker (database, AI, rules)
+├── web/                        ← Flask: app.py + *_routes.py, templates/, static/
+├── indexer/indexer.py          ← persistent worker: the job queue
+├── downloader/, upscaler/, imagegen/, tts/, sandbox/   ← optional or isolated services
+└── scripts/, docs/, tests/
 ```
 
-| Service          | Image / Build          | Port  | Purpose                                     |
-|------------------|------------------------|-------|---------------------------------------------|
-| `meilisearch`    | getmeili/meilisearch   | 7700  | Full-text search engine                     |
-| `whisper-worker` | openai-whisper-asr-webservice | 9000 | Audio to SRT transcription over HTTP  |
-| `indexer`        | ./indexer              | —     | One-off job: walks videos, transcribes, indexes |
-| `web`            | ./web                  | 8080  | Search interface (Flask + Jinja2)           |
+| Service          | Image / Build          | Purpose                                     |
+|------------------|------------------------|---------------------------------------------|
+| `web`            | ./web                  | Interface and API, port 8080                |
+| `indexer`        | ./indexer              | Persistent worker: transcription, scenes, indexing, conversions, edits, creation queue |
+| `meilisearch`    | getmeili/meilisearch   | Full-text and semantic search               |
+| `whisper-worker` | openai-whisper-asr-webservice | Audio to SRT transcription over HTTP |
+| `ollama`         | ollama/ollama          | Local models (chat, vision, translation, embeddings) |
+| `downloader`     | ./downloader           | Downloads links with yt-dlp                 |
+| `skill-runner`   | ./sandbox              | Runs skill scripts in isolation             |
+| `upscaler`, `imagegen`, `tts` | ./upscaler, ./imagegen, ./tts | Optional, enabled by compose profiles |
 
-## Indexer pipeline (`indexer/indexer.py`)
+## Indexing pipeline (`indexer/indexer.py`)
 
-1. Waits for Meilisearch and Whisper to become available
-2. Walks `VIDEOS_PATH` recursively looking for `.mp4 / .mov` (ignores hidden folders)
-3. For each video, skips it if it already has a saved `.srt` **and** is indexed in Meilisearch
-4. Extracts audio with `ffmpeg` → WAV PCM 16kHz mono (temporary file)
-5. Sends the WAV to `POST /asr?output=srt&language=pt` on Whisper
-6. Saves the `.srt` in a separate volume (`srt_data`), mirroring the folder structure
-7. Parses the SRT into segments and indexes them in Meilisearch with the fields:
-   - `id` (MD5 of the path + segment index)
-   - `video_path`, `video_name`, `folder`
-   - `srt_path`, `start`, `end`, `timestamp`
-   - `text` (transcribed speech — main search field)
-   - `context` (segment + neighbors; only feeds the semantic search embedding)
+1. The worker claims a job from the queue in SQLite (created by upload, download, import or reprocessing)
+2. Each job has steps with checkpoints: conversions, subtitles, translations, scenes, indexing
+3. Subtitles: `ffmpeg` extracts WAV PCM 16kHz mono, Whisper returns the SRT in the video's primary language; it is saved in the `srt_data` volume, mirroring the folder structure
+4. Speech is indexed in `videos` with `id`, `video_path`, `video_name`, `folder`, `srt_path`, `start`, `end`, `timestamp`, `text` (main search field) and `context` (segment + neighbors; only feeds the semantic search embedding)
+5. Scenes: frames are described by the vision model and indexed in `video_scenes`
 
 ## Web API (`web/app.py`)
 
 - `GET /` — serves `index.html`
-- `GET /video` — serves `video.html` (video detail page): player with subtitles, timeline (speech/scenes/cuts, keyboard), Transcript/Scenes/Details/Files/Cuts panel (**Files**: versions to watch or download, SRT/TXT/scenes and audio track export; the Download button opens the tab) and **Manage** (only what changes the item: collection, swap audio track, thumbnail, tags, delete); styles in `web/static/video.css`
+- `GET /video` — serves `video.html` (video and audio detail page): player with subtitles, timeline (speech/scenes/cuts, keyboard), Transcript/Scenes/Details/Files/Cuts panel (**Files**: versions to watch or download, SRT/TXT/scenes and audio track export; the Download button opens the tab) and **Manage** (only what changes the item: collection, swap audio track, thumbnail, tags, delete); styles in `web/static/video.css`
 - **Converter** (Convert menu, `/convert`; `shared/convert.py`, `web/convert_routes.py`, `web/static/convert.js`): `GET /api/convert/source?video_path=`, `POST /api/convert/check`, `POST /api/convert {video_path, items:[{preset}|{spec, tracks?, name?}]}` (one job with a `conv:<id>` step per output, in order; does not count as video state), `GET /api/convert[?video_path=|batch=]`, `POST /api/convert/plan {video_paths, items}` (batch: what it generates and what it skips; web sends one `POST /api/convert` per file with the same `batch`, column `conversions.batch`), `GET /api/convert/<id>/file[?download=1]`, `DELETE /api/convert/<id>`, `/api/convert/profiles` (personal). Tables `conversions` and `convert_profiles`; files in `VIDEOS_PATH/.converted/<video_id>/`; they do not go into `video_files` nor change the player. `spec.kind` = `video`|`audio`|`image` (no `kind` = video): audio comes from an audio item or from a video's track (same queue; `shared/audio_edit.command`); images are converted on the spot by `web` (`shared/images.convert`, no job), which rebuilds the image from its pixels so that no metadata gets through unless asked for. Subtitles (`spec.subs` = `embed`|`burn`): VidFind transcripts (`convert.transcripts`) or tracks from the original; burned-in ones use libass `force_style`, where top-center is 6. `GET /api/convert/extracted` groups the audio taken from videos (the video's Audios tab, `web/static/extracted.js`). **Items taken from videos** (`shared/derived.py`, table `derived_items`): each extracted track/excerpt becomes an audio item in the archive (the worker creates it with `derived.sync`, with no job or transcription, with its own file in `RAW/`); the other formats remain conversions of the video (`derived.conversions_of`) and are deleted together with the item. `GET /api/audio/item` and `web/static/audio_page.js` build the audio page (same `video.html`); `/api/transcript` returns the source video's speech (`from_source`). **Web copy** (`shared/webcopy.py`, table `web_copies`): the worker creates on its own an H.264 MP4 for what the browser cannot open (conversion with `preset=webcopy`, low priority; `POST /api/video/web-copy` asks again); `web/static/watch.js` chooses what plays. Video, audio and image use the same screen model (`video.css`: viewer on the left, tabs on the right, Manage in a dialog). **Frames**: `POST /api/video/frame {video_path, time, format: png|jpg}` saves the frame as an image in the archive (`shared/frames.py`), `GET /api/video/frames?video_path=` (Frames tab, `web/static/frames.js`). **Frame rate**: `tech.frame_timing` measures from the packets (`video_tech.fps_mode` cfr|vfr); "same as original" writes CFR if the source is CFR. Pending items in `.todo/FEATURES.md` 11.6
 - `GET /api/home` — **Home** screen (`/`, `web/static/home.js`): to review, open comments, recently added. Search sits in the top bar on every screen (`shell.js`, `#vf-q`); results come grouped by video and "Where to search" replaces the old Subtitles/Scenes tabs (`?tab=legendas|cenas` still work)
 - `GET /api/config` — injectable configuration (`web/config.json`)
@@ -121,16 +115,12 @@ Operational summary:
 - Eight themes: `grafite` (default) / `lago` / `ameixa` / `claro` / `estudio` / `contraste` / `sepia` / `papel`, plus `auto` (claro or grafite, following the system) — `data-theme` on `<html>`, 5 roles per theme + formula ramps (`color-mix`), tokens only in `web/static/theme.css`
 - i18n **of the interface only** (not the content): `web/static/i18n.js` (pt/en/es) on **every** page (new text goes into all three languages), language selector in the UI, persisted in `localStorage["vf-lang"]`
 - Navigation: `web/static/shell.js` creates the side menu and top bar on every screen (a new screen does not draw its own header); accessibility target WCAG 2.1 AA
-- Frontend routes: `/` (search/scenes/videos) and `/video?path=&t=` (detail)
+- Frontend routes: see the Pages table in FRONTEND.md
 - Never hardcode colors (use CSS variables) nor UI strings (use `t()`/`data-i18n`)
 
 ## Templates
 
-```
-web/templates/
-├── index.html   ← search, scenes, video listing (3 tabs)
-└── video.html   ← detail: player + subtitles + scenes (dedicated page)
-```
+One file per screen in `web/templates/`: `index` (home, search, library, assistant, recipes), `video`, `image`, `create`, `convert`, `upload`, `admin` (also the queue), `profile`, `login`. Details in [FRONTEND.md](FRONTEND.md).
 
 ## Essential configuration (`.env`)
 
@@ -142,17 +132,10 @@ MEILI_MASTER_KEY=your-secret-key-here
 ## Main commands
 
 ```bash
-# Start the persistent services
-docker compose up -d meilisearch whisper-worker web
-
-# Run the indexer (once; resumes where it stopped if interrupted)
-docker compose up indexer
-
-# Follow the indexer logs
-docker compose logs -f indexer
-
-# Reindex new videos added to the folder
-docker compose up indexer
+docker compose up -d                 # start the services (profiles come from COMPOSE_PROFILES)
+docker compose logs -f indexer       # follow the worker
+docker compose up -d --build web indexer   # apply code changes
+python -m pytest -q                  # tests (no Meilisearch or model needed)
 ```
 
 ## Installation and user guidance
@@ -175,15 +158,15 @@ Every new feature ships with: an explanation on the screen itself (including how
 - **Idempotency**: the indexer checks that the `.srt` exists in the volume AND is present in the index before reprocessing — safe to run several times.
 - **Server messages**: text that Python shows to people (job errors, validation details, version notes) goes into `shared/messages.py` in English, with an `srv.<code>` entry in `i18n.js` in all three languages; screens display it through `VFI18N.serverText()`. Error codes returned by the API are translated as before.
 - **Default language**: interface and new installations are English (`web/config.json` `lang`, setting `default_language`); installations created earlier keep the stored `pt-BR`. Transcription uses the video's primary language, chosen at upload.
-- **Supported formats**: `.mp4`, `.MP4`, `.mov`, `.MOV` — defined in `VIDEO_EXTS`.
-- **ffmpeg timeout**: 5 minutes per video. Whisper timeout: 30 minutes per file.
+- **Supported formats**: video containers in `VIDEO_EXTS` (`.mp4`, `.mov`, `.mkv`, `.mxf`, `.mpg`, `.vob`, `.ts`, `.avi` and others), audio and images in `shared/media.py`.
+- **Timeouts**: ffmpeg and Whisper have per-call limits in `indexer/indexer.py` (Whisper: 30 minutes per file).
 - **Meilisearch index**: `videos` — searchable attributes: `text`, `video_name`, `folder`; filterable: `video_path`, `folder`, `lang`; sortable: `start`.
 - **Semantic search**: embedder `default` (source `ollama`, model `OLLAMA_EMBED_MODEL`) configured by the indexer on `videos` and `video_scenes`; Meilisearch vectorizes by itself (including the old archive — no reprocessing). Requires Meilisearch ≥ v1.13 (compose uses v1.15); upgrade from v1.7 via `scripts/migrate-meili.sh`. See `docs/SEMANTIC-SEARCH.md`.
 - **Models**: change/list/prune via `scripts/models.sh` (catalog in `presets/models.tsv`; update it after each comparison). Reprocessing scenes uses the `replace_scenes` job option.
 - **Video with no audio / no speech**: the indexer checks the audio track (`ffprobe`); without audio, the subtitle step is `skipped` with `checkpoint.reason = "no_audio"` and scenes carry on. With audio, Whisper uses `vad_filter` (`WHISPER_VAD`) and hallucinated phrases ("Legendas pela comunidade Amara.org", "Obrigado por assistir") are discarded; if nothing is left, `reason = "no_speech"`. `/api/transcript` returns `no_audio` when the list comes back empty.
 - **Writing to the index**: always via `index_documents()` in the indexer (waits for the Meilisearch task, retries with backoff, fails the step if it persists — the job shows up with retry). Never call `add_documents`/`update_documents` without waiting for the task: with an embedder, Ollama down = the task fails silently.
 
-## v3.0 evolution (Upload, Persistent pipeline, Auth and API for AI agents)
+## Persistence, authentication and ingestion
 
 - **Shared database (`shared/db.py`)**: SQLite in WAL mode (`/data/vidfind.db`, `db_data` volume), shared between `web` and `indexer`.
 - **Mandatory authentication (`web/auth.py`)**: email + password with `admin` and `editor` roles (bootstrap via `ADMIN_EMAIL`/`ADMIN_PASSWORD` or the initial setup screen at `/login`).
