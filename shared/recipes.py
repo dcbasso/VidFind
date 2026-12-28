@@ -75,4 +75,4 @@ def to_markdown(recipe: dict, lang: str = "en") -> str:
 
 def to_prompt(recipe: dict) -> str:
     """Text that step 7 injects into the planner. Same content as the Markdown, without the file title."""
-    return to_markdown(recipe, "pt").split("\n", 2)[-1].strip()
+    return to_markdown(recipe, "en").split("\n", 2)[-1].strip()

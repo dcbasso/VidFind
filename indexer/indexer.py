@@ -1013,14 +1013,17 @@ def _count_tokens(body: dict) -> None:
         add_step_tokens(_token_step, prompt, completion)
 
 
+PROMPT_LANGUAGES = {"pt-BR": "Brazilian Portuguese", "en": "English", "es": "Spanish"}
+
+
 def ollama_translate_batch(texts: list[str], source_lang: str, target_lang: str) -> list[str]:
     """Translate a small batch of strings using local Ollama, preserving order."""
-    src_label = LANG_LABELS.get(source_lang, source_lang)
-    tgt_label = LANG_LABELS.get(target_lang, target_lang)
+    src_label = PROMPT_LANGUAGES.get(source_lang, source_lang)
+    tgt_label = PROMPT_LANGUAGES.get(target_lang, target_lang)
     numbered = "\n".join(f"[{i}] {t}" for i, t in enumerate(texts))
     prompt = (
-        f"Traduza as linhas abaixo de {src_label} para {tgt_label}. "
-        f"Mantenha EXATAMENTE o formato '[indice] tradução' em cada linha, sem comentários extras.\n\n"
+        f"Translate the lines below from {src_label} into {tgt_label}. "
+        f"Keep EXACTLY the format '[index] translation' on each line, with no extra comments.\n\n"
         f"{numbered}"
     )
     payload = {

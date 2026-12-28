@@ -304,7 +304,7 @@ def _ask_scenes(me: dict, model: dict, messages: list[dict], elements: list[dict
         except creation.CreationError as e:
             reason = str(e)
             messages = messages + [{"role": "assistant", "content": text[:2000]},
-                                   {"role": "user", "content": f"Resposta recusada ({reason}). Responda só o JSON válido."}]
+                                   {"role": "user", "content": f"Answer refused ({reason}). Answer only the valid JSON."}]
     meter.finish("error")
     return None, (jsonify({"error": "script_rejected", "reason": reason}), 422)
 

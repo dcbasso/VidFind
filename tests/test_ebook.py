@@ -114,7 +114,7 @@ def test_outline_chapter_and_exports(env):
     assert {"OEBPS/cover.jpg", "OEBPS/img1.jpg", "OEBPS/c1.xhtml", "OEBPS/nav.xhtml"} <= set(z.namelist())
 
 
-@pytest.mark.parametrize("tail", ["\nRESUMO: fim.", " RESUMO: fim.", "\n**Resumo:** fim."])
+@pytest.mark.parametrize("tail", ["\nRESUMO: fim.", " RESUMO: fim.", "\n**Resumo:** fim.", " SUMARY: fim."])
 def test_summary_marker_never_leaks_into_the_text(tail):
     from shared.ebook import parse_chapter
     text, summary = parse_chapter(TEXT + tail)

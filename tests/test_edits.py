@@ -82,7 +82,7 @@ def test_build_ffmpeg_is_fixed_shape():
 def test_planner_prompt_lists_only_catalog_and_flags_data():
     msgs = edits.planner_messages("regra X", "pedido Y", "v", 60, "[00:01] oi")
     sys_, usr = msgs[0]["content"], msgs[1]["content"]
-    assert all(f'"{k}"' in sys_ for k in edits.OPS) and "DADOS" in sys_
+    assert all(f'"{k}"' in sys_ for k in edits.OPS) and "DATA" in sys_
     assert "regra X" in usr and "pedido Y" in usr and "60.0" in usr
 
 

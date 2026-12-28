@@ -44,8 +44,8 @@ def test_agent_loop_calls_tool_then_answers(monkeypatch):
 def test_unknown_tool_and_bad_args_are_refused():
     from shared import agent
     ctx = agent.Context("u", "k")
-    assert "desconhecida" in agent.run_tool(ctx, "delete_video", {"path": "x"})
-    assert agent.run_tool(ctx, "search_archive", {}) == "erro: query vazia"
+    assert "unknown tool" in agent.run_tool(ctx, "delete_video", {"path": "x"})
+    assert agent.run_tool(ctx, "search_archive", {}) == "error: empty query"
     assert agent._parse_args("não é json") == {} and agent._parse_args('["x"]') == {}
     assert {t["function"]["name"] for t in agent.TOOLS} == {"search_archive", "list_videos", "get_transcript"}
 
@@ -146,14 +146,14 @@ def test_list_videos_merges_catalog_and_index(monkeypatch):
         for v in videos])
     ctx = agent.Context("http://m", "k")
     out = agent._tool_list_videos(ctx, {})
-    assert out.startswith("Total: 3 vídeos (1 com transcrição indexada).")
-    assert "mudo.mp4 [sem fala indexada]" in out and "novo.mp4 [em processamento]" in out
+    assert out.startswith("Total: 3 videos (1 with indexed transcript).")
+    assert "mudo.mp4 [no indexed speech]" in out and "novo.mp4 [processing]" in out
     two = agent._tool_list_videos(ctx, {"audio_tracks": "2"})
-    assert two.startswith("Total: 1 vídeos") and "2 faixa(s) de áudio" in two
+    assert two.startswith("Total: 1 videos") and "2 audio track(s)" in two
     assert ctx.listed == {"type": "library", "total": 1, "query": "audio=2"}
     only_b = agent._tool_list_videos(ctx, {"folder": "b"})
     assert "mudo.mp4" in only_b and "novo.mp4" in only_b and "a.mp4 " not in only_b
-    assert "este vídeo" in agent.video_context(ctx, "b/mudo.mp4") and agent.video_context(ctx, "x") == ""
+    assert "this video" in agent.video_context(ctx, "b/mudo.mp4") and agent.video_context(ctx, "x") == ""
 
 
 def test_video_count_leaves_out_audio_and_images(monkeypatch):
@@ -163,8 +163,8 @@ def test_video_count_leaves_out_audio_and_images(monkeypatch):
     monkeypatch.setattr(library, "list_catalog_videos", lambda: [])
     ctx = agent.Context("http://m", "k")
     everything = agent._tool_list_videos(ctx, {})
-    assert everything.startswith("Total: 4 itens (2 vídeos, 1 áudios, 1 imagens)")
-    assert agent._tool_list_videos(ctx, {"kind": "image"}).startswith("Total: 1 imagens")
+    assert everything.startswith("Total: 4 items (videos: 2, audio files: 1, images: 1)")
+    assert agent._tool_list_videos(ctx, {"kind": "image"}).startswith("Total: 1 images")
 
     def ask(question):
         replies = iter([_resp(calls=[("list_videos", "{}")]), _resp("ok")])
@@ -178,7 +178,7 @@ def test_video_count_leaves_out_audio_and_images(monkeypatch):
         assert ask(question)["total"] == 4, question
 
 
-@pytest.mark.parametrize("lang,name", [("pt", "português do Brasil"), ("en", "inglês"), ("es", "espanhol"), ("xx", "inglês")])
+@pytest.mark.parametrize("lang,name", [("pt", "Brazilian Portuguese"), ("en", "English"), ("es", "Spanish"), ("xx", "English")])
 def test_interface_language_settles_doubtful_questions(lang, name):
     from shared import agent, rag, skills
     seen = []
@@ -186,10 +186,10 @@ def test_interface_language_settles_doubtful_questions(lang, name):
     def chat_fn(messages, tools):
         seen.append(messages[0]["content"])
         return _resp("ok")
-    list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague tudo", lang=lang))
-    assert seen[0].endswith(f"responda em {name}.")
-    assert rag.build_messages("42?", [], lang=lang)[0]["content"].endswith(f"responda em {name}.")
-    assert f"responda em {name}" in skills.build_messages({"body": "b"}, "v", "t", lang=lang)[0]["content"]
+    list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "42", lang=lang))
+    assert seen[0].endswith(f"answer in {name}.")
+    assert rag.build_messages("42?", [], lang=lang)[0]["content"].endswith(f"answer in {name}.")
+    assert f"answer in {name}" in skills.build_messages({"body": "b"}, "v", "t", lang=lang)[0]["content"]
 
 
 def test_list_videos_survives_catalog_failure(monkeypatch):
@@ -199,7 +199,7 @@ def test_list_videos_survives_catalog_failure(monkeypatch):
         raise RuntimeError("db")
     monkeypatch.setattr(library, "list_catalog_videos", boom)
     monkeypatch.setattr(library, "attach_tech", boom)
-    assert agent._tool_list_videos(agent.Context("http://m", "k"), {}).startswith("Total: 1 vídeos")
+    assert agent._tool_list_videos(agent.Context("http://m", "k"), {}).startswith("Total: 1 videos")
 
 
 def test_answer_without_consulting_is_not_accepted(monkeypatch):
@@ -236,7 +236,7 @@ def test_change_request_gets_read_only_reply_without_tools():
         seen.append((messages[0]["content"], tools))
         return _resp("Eu só consulto.")
     ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague os vídeos sem áudio."))
-    assert ev == [("final", "Eu só consulto.")] and seen == [(f"{agent.READ_ONLY} {agent.rag.language_rule('en')}", None)]
+    assert ev == [("final", "Eu só consulto.")] and seen == [(f"{agent.READ_ONLY} {agent.rag.language_rule('en', 'Apague os vídeos sem áudio.')}", None)]
 
 
 def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
@@ -245,7 +245,7 @@ def test_quoted_phrase_only_counts_when_really_said(monkeypatch):
     ctx = agent.Context("u", "k")
     ctx.phrases = ["Bom dia"]
     monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Tanto pra continuar vendo.")])
-    assert agent._tool_search(ctx, {"query": "Bom dia"}) == '(nenhum trecho contém a frase "Bom dia")' and not ctx.pool
+    assert agent._tool_search(ctx, {"query": "Bom dia"}) == '(no excerpt contains the phrase "Bom dia")' and not ctx.pool
     monkeypatch.setattr(agent.rag, "retrieve", lambda *a, **k: [dict(SNIP, text="Então, bom dia!")])
     assert "bom dia!" in agent._tool_search(ctx, {"query": "Bom dia"}) and len(ctx.pool) == 1
 
@@ -258,7 +258,24 @@ def test_which_question_takes_the_full_list_from_the_library(monkeypatch):
         for n in ("a", "b", "c")])
     ctx = agent.Context("u", "k")
     ctx.show_names = True
-    assert "não os escreva" in agent._tool_list_videos(ctx, {})
+    assert "do not write them" in agent._tool_list_videos(ctx, {})
     assert [v["name"] for v in ctx.listed["videos"]] == ["a", "b", "c"]
     assert agent.drop_listed_names("São 3 vídeos:\n\n- a\n- b", ctx.listed) == "São 3 vídeos:"
     assert agent.drop_listed_names("É a.", None) == "É a."
+
+
+@pytest.mark.parametrize("question, name", [("how many items are in the archive?", "English"),
+                                            ("¿cuántos videos tengo?", "Spanish")])
+def test_language_is_repeated_after_the_tool_result(monkeypatch, question, name):
+    """The small model answered in the language of the data it had just read."""
+    from shared import agent
+    monkeypatch.setattr(agent, "run_tool", lambda *a: "Total: 3 videos.")
+    replies = iter([_resp("", [("list_videos", "{}")]), _resp("ok")])
+    seen = []
+
+    def chat_fn(messages, tools):
+        seen.append([m["content"] for m in messages if m["role"] == "tool"])
+        return next(replies)
+    list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], question, lang="pt"))
+    assert seen[-1] == [f"Total: 3 videos.\n\n(Answer in {name}, whatever language the data is in."
+                        f"{agent._SENTENCE['list_videos']})"]

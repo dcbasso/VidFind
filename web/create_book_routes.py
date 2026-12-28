@@ -119,7 +119,7 @@ def _ask(kind: str, model: dict, messages: list[dict], parse):
         except creation.CreationError as e:
             reason = str(e)
             messages = messages + [{"role": "assistant", "content": text[:2000]},
-                                   {"role": "user", "content": f"Resposta recusada ({reason}). Siga o formato pedido."}]
+                                   {"role": "user", "content": f"Answer refused ({reason}). Follow the requested format."}]
     meter.finish("error")
     return None, (jsonify({"error": "script_rejected", "reason": reason}), 422)
 
