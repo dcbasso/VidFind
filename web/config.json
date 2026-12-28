@@ -4,5 +4,5 @@
   "theme": "grafite",
   "lang": "en",
   "resolutions": ["4k", "1080p", "720p", "RAW"],
-  "hidden_folder_segments": ["STUDIO HEXATA"]
+  "hidden_folder_segments": []
 }

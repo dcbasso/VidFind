@@ -8,8 +8,15 @@
 
 | Route | Template | Purpose |
 |------|----------|--------|
-| `/` | `index.html` | Search, scenes, video listing (tabs) |
-| `/video?path=&t=` | `video.html` | Video detail: player + subtitles + scenes |
+| `/` | `index.html` | Home, search, library (All/Videos/Audio/Images), assistant, recipes (tabs) |
+| `/video?path=&t=` | `video.html` | Video and audio detail: player, timeline, tabs |
+| `/image?path=` | `image.html` | Image detail |
+| `/create` | `create.html` | Creative area |
+| `/convert` | `convert.html` | Converter |
+| `/upload` | `upload.html` | Add: upload, link, network folder |
+| `/admin`, `/queue` | `admin.html` | Administration and processing queue |
+| `/profile` | `profile.html` | User profile |
+| `/login` | `login.html` | Sign in and first-run setup |
 
 ---
 
@@ -23,7 +30,8 @@ Lets whoever uses the project customize the visual identity **without changing c
   "title": "VidFind",
   "theme": "grafite",
   "lang": "en",
-  "resolutions": ["4k", "1080p", "720p"]
+  "resolutions": ["4k", "1080p", "720p", "RAW"],
+  "hidden_folder_segments": []
 }
 ```
 
@@ -34,6 +42,7 @@ Lets whoever uses the project customize the visual identity **without changing c
 | `theme` | `"auto"` \| `"grafite"` \| `"lago"` \| `"ameixa"` \| `"claro"` \| `"estudio"` \| `"contraste"` \| `"sepia"` \| `"papel"` | Default theme (the user can override it in Quick settings). |
 | `lang` | `"pt"` \| `"en"` \| `"es"` | Default **interface** language (the user can override it in Quick settings). |
 | `resolutions` | string[] | Resolution tokens for the download menu, in display order. See §4.3. |
+| `hidden_folder_segments` | string[] | Folder names left out of a collection's label while the collection has not been renamed. |
 
 The frontend loads it through `GET /api/config`. Failures are silent: the system works without the file.
 
@@ -112,18 +121,19 @@ in `ICONS` and use `icon("name")`. `video.html` uses simple unicode glyphs.
 
 i18n covers **only the interface texts**, not the indexed content (speech/scenes
 stay in the archive's language). Shared module: [`web/static/i18n.js`](web/static/i18n.js),
-loaded by `index.html` and `video.html` via `<script src="/static/i18n.js">`. No
+loaded by every page via `<script src="/static/i18n.js">`. No
 build, no dependency.
 
 API (`window.VFI18N` + global `t`):
 
 | Call | Use |
 |---------|-----|
-| `VFI18N.init(configLang?)` | Once, early. Sets the language: `localStorage["vf-lang"]` → `config.lang` → `"pt"` |
+| `VFI18N.init(configLang?)` | Once, early. Sets the language: `localStorage["vf-lang"]` → `config.lang` → `"en"` |
 | `t("key", { var })` | Translates, with `{var}` interpolation |
 | `VFI18N.applyStatic(root?)` | Fills `[data-i18n]` (textContent), `[data-i18n-ph]` (placeholder), `[data-i18n-title]` (title) |
 | `VFI18N.setLang("en")` | Changes language: persists, sets `<html lang>`, applies static texts and fires `onChange` |
 | `VFI18N.onChange(fn)` | Re-render callback on language change |
+| `VFI18N.serverText(text)` | Translates a message the server stored or returned in English (`shared/messages.py`) |
 | `VFI18N.langs` / `VFI18N.lang` | Available languages `[{id,label}]` / current language |
 
 **Two kinds of strings:**
@@ -135,12 +145,12 @@ API (`window.VFI18N` + global `t`):
 receives the video name): `applyStatic()` would overwrite the data.
 
 Language selector: `<select id="ui-lang">` in the top bar (created by `shell.js`) and on the login screen. Number/date
-formatting follows the language (`pt-BR`/`en-US`). `data-i18n-aria` fills `aria-label`.
+formatting follows the language (`pt-BR`/`es`/`en`). `data-i18n-aria` fills `aria-label`.
 
 ### Language priority rule
 1. `localStorage.getItem("vf-lang")` (user's choice)
 2. `config.json > lang`
-3. Fallback: `"pt"`
+3. Fallback: `"en"`
 
 ---
 
@@ -155,9 +165,9 @@ in the first folder segment under `VIDEOS_PATH` **and** as a `_<token>` suffix i
 file name. Only `1080p` is indexed; the others are derived from it:
 
 ```
-1080p/STUDIO HEXATA/SINDUSCON/C0214_169_1080p.mp4   ← indexed
-   4k/STUDIO HEXATA/SINDUSCON/C0214_169_4k.mp4      ← derived (swap folder + suffix)
- 720p/STUDIO HEXATA/SINDUSCON/C0214_169_720p.mp4
+1080p/events/opening/C0214_169_1080p.mp4   ← indexed
+   4k/events/opening/C0214_169_4k.mp4      ← derived (swap folder + suffix)
+ 720p/events/opening/C0214_169_720p.mp4
 ```
 
 **Flow:**
@@ -228,7 +238,7 @@ WATCH VIDEO button, sets `currentTime = start` on `loadedmetadata`, shows "jumpe
 HH:MM:SS" and an "open full page" link → `/video`. Closes with X, outside click and `Esc`.
 
 ### Keyboard shortcuts
-`/` focuses the search; `1`–`6` switch screens (section 5.1); `Esc` closes modal/dialog/popover.
+`/` focuses the search; `1`–`8` switch screens (section 5.1) and `9` opens Add; `Esc` closes modal/dialog/popover.
 Ignored when focus is in a field (except `Esc`).
 
 ---
@@ -239,7 +249,7 @@ Ignored when focus is in a field (except `Esc`).
 - Search: single field in the top bar (`#vf-q`, created by `shell.js`). In Search it searches as you type; on other screens, Enter opens Search. `/` focuses the field (in the Library, the name filter)
 - The URL keeps `q` and `type` (going back from a video restores the results)
 - Results grouped by video, ordered by the best excerpt; 3 excerpts visible and "Show more"
-- Shortcuts 1–6: Home, Search, Videos, Assistant, Create, Add
+- Shortcuts 1–9: Home, Search, All, Videos, Audio, Images, Assistant, Creative area, Add
 - Below Search, "Found in fields" (`#field-hits`, `GET /api/fields/search`)
 
 ## 5.2 Add (`/upload`) and Admin
@@ -319,14 +329,15 @@ All state lives in module-level variables in the `<script>`:
 
 | Variable | Type | Description |
 |----------|------|-----------|
-| `activeTab` | string | Active tab (`geral`/`legendas`/`cenas`/`videos`/`perguntar`/`receitas`/`downloader`; default `geral`) |
+| `activeTab` | string | Active tab (`inicio`/`geral`/`todos`/`videos`/`audios`/`imagens`/`assistente`/`receitas`/`criar`; default `inicio`) |
 | `searchMode` | string | `hybrid`/`keyword`/`semantic`, `<select id=mode-select>`, persisted in `localStorage["vf-search-mode"]` |
-| `folderByTab` | object | Active folder per tab `{ geral, legendas, cenas, videos, perguntar, receitas, downloader }` |
-| `foldersCaptions` | array | Folders from `/api/folders` (Subtitles/Scenes) |
-| `allVideos` | array | Cache of all videos (client-side filter) |
-| `videosLoaded` | bool | Lazy load of the Videos tab |
+| `searchType` | string | What to search (speech and scenes, or one of them), `<select id=type-select>` |
+| `folderByTab` | object | Collection chosen per tab (the Library keeps its own filters in the URL) |
+| `foldersCaptions` | array | Folders from `/api/folders` |
+| `allVideos` | array | Cache of all videos |
+| `contentLang` | string | Content language of the search, `localStorage["vf-content-lang"]` |
 | `statsData` | object | `{ captions, scenes, videos, folders }` (counters) |
-| `lastResults` / `lastVideos` | array | Last rendered items (referenced by `data-idx` in play/copy) |
+| `lastResults` | array | Last rendered results (referenced by `data-idx` in play/copy) |
 
 ---
 
@@ -344,7 +355,7 @@ All state lives in module-level variables in the `<script>`:
 - **New config.json field**: read it in `fetch("/api/config").then(...)` and apply it. Keep it backward compatible (optional fields).
 - **New tab in index.html**: add the item in `static/shell.js` (`tab(id, key)`), handle it in `setTab()`/`render()`, and add a `TAB_DEFS`.
 - **New action button**: use the `.btn` class. Add `data-action="..."` and handle it in the `#content` delegation listener.
-- **New video fields in the detail view**: add them to the `/api/videos` response and render them in `renderVideos()`.
+- **New video fields in the Library**: add them to `/api/library` (`shared/library.py`) and render them in `web/static/library.js`.
 
 ## Assistant (`web/static/assistant.js` + `assistant.css`)
 
