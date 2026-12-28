@@ -18,6 +18,7 @@ from shared.db import (
     get_ai_conversation,
     get_ai_model,
     get_ai_skill,
+    get_user_prefs,
     list_ai_skills,
     update_ai_skill,
 )
@@ -173,7 +174,8 @@ def skill_run(sid: int):
     full = get_ai_model(model["id"])
     provider = {"api_type": full["provider_api_type"], "base_url": full["provider_base_url"]}
     busy = full["provider_kind"] == "local" and count_running_jobs() > 0
-    messages = (skill_exec.build_messages if script_mode else skills.build_messages)(skill, video_name, transcript, instruction)
+    lang = d.get("lang") if d.get("lang") in ("pt", "en", "es") else get_user_prefs(me["id"])["lang"] or "en"
+    messages = (skill_exec.build_messages if script_mode else skills.build_messages)(skill, video_name, transcript, instruction, lang)
     label = f'{skill["name"]} · {video_name}' + (f" — {instruction}" if instruction else "")
 
     def generate():

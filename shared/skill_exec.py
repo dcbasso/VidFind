@@ -49,8 +49,9 @@ def format_result(res: dict) -> str:
     return "\n".join(parts)[:MAX_TOOL_RESULT]
 
 
-def build_messages(skill: dict, video_name: str, transcript: str, instruction: str = "") -> list[dict]:
-    msgs = skills.build_messages(skill, video_name, transcript, instruction)
+def build_messages(skill: dict, video_name: str, transcript: str, instruction: str = "",
+                   lang: str = "en") -> list[dict]:
+    msgs = skills.build_messages(skill, video_name, transcript, instruction, lang)
     msgs[0]["content"] += SCRIPT_RULES + "\n\nScripts disponíveis: " + ", ".join(sorted(skill["script_files"]))
     return msgs
 

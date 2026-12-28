@@ -156,6 +156,42 @@ def test_list_videos_merges_catalog_and_index(monkeypatch):
     assert "este vídeo" in agent.video_context(ctx, "b/mudo.mp4") and agent.video_context(ctx, "x") == ""
 
 
+def test_video_count_leaves_out_audio_and_images(monkeypatch):
+    """25 items in the archive, but only the videos are videos."""
+    from shared import agent
+    library = _fake_index(monkeypatch, ["a/a.mp4", "a/b.mp4", "a/c.mp3", "a/d.jpg"])
+    monkeypatch.setattr(library, "list_catalog_videos", lambda: [])
+    ctx = agent.Context("http://m", "k")
+    everything = agent._tool_list_videos(ctx, {})
+    assert everything.startswith("Total: 4 itens (2 vídeos, 1 áudios, 1 imagens)")
+    assert agent._tool_list_videos(ctx, {"kind": "image"}).startswith("Total: 1 imagens")
+
+    def ask(question):
+        replies = iter([_resp(calls=[("list_videos", "{}")]), _resp("ok")])
+        run = agent.Context("http://m", "k")
+        list(agent.run_agent(lambda m, t: next(replies), run, [], question))
+        return run.listed
+    # the model left the filter out: the server adds it when the question is about videos
+    for question in ("how many videos I have?", "quantos vídeos eu tenho?"):
+        assert ask(question) == {"type": "library", "total": 2, "query": "kind=video"}, question
+    for question in ("quantos itens tem no acervo?", "how many videos and images?", "quantos áudios tirei dos vídeos?"):
+        assert ask(question)["total"] == 4, question
+
+
+@pytest.mark.parametrize("lang,name", [("pt", "português do Brasil"), ("en", "inglês"), ("es", "espanhol"), ("xx", "inglês")])
+def test_interface_language_settles_doubtful_questions(lang, name):
+    from shared import agent, rag, skills
+    seen = []
+
+    def chat_fn(messages, tools):
+        seen.append(messages[0]["content"])
+        return _resp("ok")
+    list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague tudo", lang=lang))
+    assert seen[0].endswith(f"responda em {name}.")
+    assert rag.build_messages("42?", [], lang=lang)[0]["content"].endswith(f"responda em {name}.")
+    assert f"responda em {name}" in skills.build_messages({"body": "b"}, "v", "t", lang=lang)[0]["content"]
+
+
 def test_list_videos_survives_catalog_failure(monkeypatch):
     from shared import agent
     library = _fake_index(monkeypatch, ["a/a.mp4"])
@@ -200,7 +236,7 @@ def test_change_request_gets_read_only_reply_without_tools():
         seen.append((messages[0]["content"], tools))
         return _resp("Eu só consulto.")
     ev = list(agent.run_agent(chat_fn, agent.Context("u", "k"), [], "Apague os vídeos sem áudio."))
-    assert ev == [("final", "Eu só consulto.")] and seen == [(agent.READ_ONLY, None)]
+    assert ev == [("final", "Eu só consulto.")] and seen == [(f"{agent.READ_ONLY} {agent.rag.language_rule('en')}", None)]
 
 
 def test_quoted_phrase_only_counts_when_really_said(monkeypatch):

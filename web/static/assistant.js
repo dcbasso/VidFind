@@ -227,9 +227,9 @@
       r = await fetch(skill ? `/api/skills/${skill.id}/run` : "/api/ask", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(skill
-          ? { video_path: st.videoId, instruction: question, model_id: model.id, conversation_id: st.convId }
+          ? { video_path: st.videoId, instruction: question, model_id: model.id, conversation_id: st.convId, lang: VFI18N.lang }
           : { question, model_id: model.id, conversation_id: st.convId, agent: true,
-              folder: host && pageFolder ? pageFolder() : "", video_path: context }),
+              folder: host && pageFolder ? pageFolder() : "", video_path: context, lang: VFI18N.lang }),
       });
     } catch (e) { /* handled below */ }
     if (mine !== run) return;

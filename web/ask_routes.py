@@ -67,6 +67,7 @@ def ask():
     if not model:
         return jsonify({"error": "no_model"}), 400
     folder = str(d.get("folder", "")).strip()
+    lang = d.get("lang") if d.get("lang") in ("pt", "en", "es") else get_user_prefs(me["id"])["lang"] or "en"
 
     conv_id = d.get("conversation_id")
     if conv_id is not None:
@@ -116,7 +117,7 @@ def ask():
         tools_used = []
         try:
             seen = agent_mod.video_context(ctx, video_path) if video_path else ""
-            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question, params["ai_agent_max_steps"], seen):
+            for kind, payload in agent_mod.run_agent(chat_fn, ctx, history, question, params["ai_agent_max_steps"], seen, lang):
                 if kind == "tool":
                     tools_used.append(payload.get("name"))
                     yield _sse("tool", payload)
@@ -156,7 +157,7 @@ def ask():
         parts: list[str] = []
         meter = Meter("ask", me["id"], model["id"], full["model"], conv["id"], busy)
         try:
-            stream = ai.chat(provider, full["model"], rag.build_messages(question, snippets, history),
+            stream = ai.chat(provider, full["model"], rag.build_messages(question, snippets, history, lang),
                              stream=True, temperature=params["ai_temperature_ask"])
             for chunk in stream:
                 delta = chunk.choices[0].delta.content if chunk.choices else None
