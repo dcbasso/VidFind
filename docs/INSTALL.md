@@ -226,8 +226,8 @@ through the queue, and the file is downloaded from the converter), or save it as
 ### Metadata, track roles and rights
 
 **Details** on the item page shows the tags embedded in the file (ID3, BWF, iXML; the file is never rewritten), lets you
-record the role and language of each audio track, and the rights (author, holder, ISRC, licence, expiry, permitted use).
-**Videos** filters by licence state (expired, expiring within 30 days) and track role. Nothing to install.
+record the role and language of each audio track, and the rights (author, holder, ISRC, license, expiry, permitted use).
+**Videos** filters by license state (expired, expiring within 30 days) and track role. Nothing to install.
 
 ### Trim, fade, normalise and who is speaking
 

@@ -145,7 +145,7 @@ def clean_project_data(raw, current: dict | None = None) -> dict:
         "tone": _text(d.get("tone"), MAX_FIELD, "tone"),
         "output": d.get("output") or "video",
         "format": d.get("format") or "16:9",
-        "language": d.get("language") or "pt-BR",
+        "language": d.get("language") or "en",
     }
     for key, allowed in (("output", OUTPUTS), ("format", FORMATS), ("language", LANGUAGES)):
         if out[key] not in allowed:

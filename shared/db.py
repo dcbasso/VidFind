@@ -773,7 +773,7 @@ def init_db(db_path: str | None = None) -> None:
 def ensure_default_admin(
     email: str | None = None,
     password: str | None = None,
-    name: str = "Administrador",
+    name: str = "Administrator",
     db_path: str | None = None,
 ) -> dict | None:
     """Create initial admin account if no users exist yet."""

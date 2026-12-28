@@ -319,7 +319,7 @@ def auth_setup():
         return jsonify({"error": "already_initialized"}), 400
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip()
-    name = (data.get("name") or "Administrador").strip()
+    name = (data.get("name") or "Administrator").strip()
     password = data.get("password") or ""
     if not email or "@" not in email or len(password) < 6:
         return jsonify({"error": "invalid_input", "detail": message("setup_invalid")}), 400
