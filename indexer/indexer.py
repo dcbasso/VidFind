@@ -73,6 +73,7 @@ from shared.db import (
     get_conversion,
     set_conversion_output,
 )
+from shared.messages import message
 
 VIDEOS_PATH            = os.environ.get("VIDEOS_PATH", "/videos")
 SCAN_SUBDIR            = os.environ.get("VIDEO_SCAN_SUBDIR", "")
@@ -297,13 +298,12 @@ def index_documents(index, docs, op: str = "add", job_id: int | None = None) -> 
                 return
             err = _task_field(task, "error") or {}
             msg = err.get("message") if isinstance(err, dict) else str(err)
-            last_err = f"task {status}: {msg or 'sem detalhes'}"
+            last_err = f"task {status}: {msg or 'no details'}"
             # Meilisearch already retries the embedding for ~9 min before failing the
             # task; if Ollama is still down, further attempts only block the queue.
             if "embed" in (msg or "").lower() and not ollama_reachable():
                 raise IndexWriteError(
-                    f"Ollama indisponível: falha ao gerar embeddings de {count} documento(s) "
-                    f"no índice '{getattr(index, 'uid', '?')}' ({last_err}). Religue o Ollama e use 'tentar de novo'."
+                    message("index_ollama_down", count=count, index=getattr(index, 'uid', '?'), error=last_err)
                 )
         except IndexWriteError:
             raise
@@ -315,8 +315,8 @@ def index_documents(index, docs, op: str = "add", job_id: int | None = None) -> 
         if attempt < INDEX_WRITE_RETRIES:
             time.sleep(INDEX_RETRY_BACKOFF_S * (2 ** (attempt - 1)))
     raise IndexWriteError(
-        f"Falha ao gravar {count} documento(s) no índice '{getattr(index, 'uid', '?')}' "
-        f"após {INDEX_WRITE_RETRIES} tentativas ({last_err}). Verifique o Ollama/embedder."
+        message("index_write_failed", count=count, index=getattr(index, 'uid', '?'),
+                attempts=INDEX_WRITE_RETRIES, error=last_err)
     )
 
 
@@ -537,7 +537,7 @@ def detect_nvidia() -> None:
     NVIDIA.update(conversion.test_nvidia())
     set_setting("conversion_gpu", json.dumps(NVIDIA))
     set_setting("upscale_hardware", json.dumps(upscaling.detect_hardware()))
-    print("🎞️  Converting on the NVIDIA GPU: " + (", ".join(NVIDIA["codecs"]) or f"indisponível ({NVIDIA['reason']})"), flush=True)
+    print("🎞️  Converting on the NVIDIA GPU: " + (", ".join(NVIDIA["codecs"]) or f"unavailable ({NVIDIA['reason']})"), flush=True)
 
 
 def _device_for(pref: str, codec: str) -> tuple[str, str | None]:
@@ -611,7 +611,7 @@ def _run_ffmpeg(job: dict, step: dict, cmd: list[str], label: str, worker_id: st
         if rc != 0:
             err.seek(0)
             tail = err.read().decode(errors="replace").strip()[-300:]
-            raise RuntimeError(f"ffmpeg falhou na conversão {label} (rc={rc}): {tail}")
+            raise RuntimeError(message("ffmpeg_convert", label=label, rc=rc, tail=tail))
 
 
 def _use_in_player(job: dict, path: str, height: int) -> None:
@@ -655,7 +655,7 @@ def _edit_ffmpeg(job: dict, step: dict, cmd: list[str], total: float, worker_id:
                     pass
         rc = proc.wait()
         if rc != 0 or not Path(cmd[-1]).exists():
-            raise RuntimeError(f"ffmpeg falhou na edição (rc={rc})")
+            raise RuntimeError(message("ffmpeg_edit", rc=rc))
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -668,7 +668,7 @@ def _ai_upscale(job: dict, step: dict, up: dict, src: Path, dst: Path, worker_id
     try:
         run_id = upscaling.call("POST", "/run", body)["id"]
     except OSError as exc:
-        raise RuntimeError(f"serviço de upscaling indisponível ou ocupado: {exc}")
+        raise RuntimeError(message("upscaler_busy", error=exc))
     state, misses = {"status": "running"}, 0
     try:
         while state["status"] == "running":
@@ -680,7 +680,7 @@ def _ai_upscale(job: dict, step: dict, up: dict, src: Path, dst: Path, worker_id
             except OSError as exc:
                 misses += 1
                 if misses >= 10:
-                    raise RuntimeError(f"o serviço de upscaling parou de responder: {exc}")
+                    raise RuntimeError(message("upscaler_silent", error=exc))
                 continue
             update_step(step["id"], progress_pct=lo + (hi - lo) * state["progress"] / 100.0)
     finally:
@@ -690,7 +690,7 @@ def _ai_upscale(job: dict, step: dict, up: dict, src: Path, dst: Path, worker_id
             except OSError:
                 pass
     if state["status"] != "done" or not dst.exists():
-        raise RuntimeError(f"a ampliação por IA falhou: {state.get('error') or state['status']}")
+        raise RuntimeError(message("upscale_failed", error=state.get('error') or state['status']))
 
 
 def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None:
@@ -700,11 +700,11 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
 
     row = get_edit_plan(int(plan_id_s), None)
     if not row or row["status"] != "approved":
-        raise RuntimeError("plano de edição não aprovado")
+        raise RuntimeError(message("plan_not_approved"))
     raw = job["raw_path"]
     src = raw if Path(raw).exists() else (job.get("play_path") or raw)
     if not Path(src).exists():
-        raise RuntimeError("vídeo de origem não encontrado")
+        raise RuntimeError(message("source_video_missing"))
     duration = job.get("duration") or get_video_duration(src) or 0.0
     plan = edits.validate_plan(row["plan"], duration)     # revalidates: the duration may have changed since the plan
     segments = edits.base_segments(plan, duration)
@@ -716,10 +716,10 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
     info = (probe_video(Path(src)) or {}).get("video") or {}
     if up:
         if not upscaling.ENGINES[up["engine"]]["implemented"]:
-            raise RuntimeError(f"motor de upscaling indisponível: {up['engine']}")
+            raise RuntimeError(message("engine_unavailable", engine=up['engine']))
         side = upscaling.source_side(info.get("width"), info.get("height"), vert["mode"] if vert else None)
         if side >= up["height"]:
-            raise RuntimeError(f"o vídeo já tem {side}p: não há o que ampliar para {up['height']}p")
+            raise RuntimeError(message("nothing_to_upscale", side=side, height=up['height']))
 
     out_dir = Path(VIDEOS_PATH) / ".edits" / str(row["id"])     # hidden folder: the scanner does not reindex it
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -740,7 +740,7 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
         segments = edits.drop_silences(segments, edits.parse_silences(r.stderr))
     total = sum(e - s for s, e in segments)
     if total < edits.MIN_SEGMENT:
-        raise RuntimeError("nada sobrou depois de remover os silêncios")
+        raise RuntimeError(message("nothing_left"))
 
     srt_file = None
     if edits.op_of(plan, "burn_subtitles"):
@@ -752,7 +752,7 @@ def run_edit_step(job: dict, step: dict, plan_id_s: str, worker_id: str) -> None
                     cues = parse_srt(dest.read_text(encoding="utf-8", errors="replace"))
                     break
         if not cues:
-            raise RuntimeError("o vídeo não tem legenda para gravar na imagem")
+            raise RuntimeError(message("no_subtitle_to_burn"))
         srt_file = out_dir / "sub.srt"
         srt_file.write_text(edits.cues_to_srt(edits.remap_cues(cues, segments)), encoding="utf-8")
 
@@ -802,7 +802,7 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
     for ref in {t["src"] for t in row["tracks"] if t["src"].startswith("a")}:
         audio = get_video_by_id(int(ref[1:]))
         if not audio or not Path(audio["raw_path"]).is_file():
-            raise RuntimeError("o áudio escolhido como faixa não existe mais")
+            raise RuntimeError(message("track_audio_missing"))
         probe = run_ffprobe(Path(audio["raw_path"])) or {}
         codec = next((s.get("codec_name") for s in probe.get("streams", []) if s.get("codec_type") == "audio"), None)
         externals[int(ref[1:])] = {"path": audio["raw_path"], "codec": codec}
@@ -835,7 +835,7 @@ def run_conv_step(job: dict, step: dict, conv_id_s: str, worker_id: str) -> None
         # an original that does not decode lets ffmpeg exit successfully with a file with nothing in it
         made = run_ffprobe(tmp_path) or {}
         if not any(s.get("codec_type") == "video" for s in made.get("streams", [])):
-            raise RuntimeError("a conversão saiu vazia: o original pode estar corrompido")
+            raise RuntimeError(message("conversion_empty"))
         os.replace(tmp_path, out_path)
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -855,7 +855,7 @@ def _burn_source(source: str, spec: dict, src: dict, work: Path) -> str:
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", source, "-map", f"0:s:{item['n'] - 1}",
                         str(dest)], check=True, capture_output=True, timeout=600)
     if not dest.stat().st_size:
-        raise RuntimeError("a legenda escolhida está vazia")
+        raise RuntimeError(message("subtitle_empty"))
     return str(dest)
 
 
@@ -871,13 +871,13 @@ def _run_audio_conv(job: dict, step: dict, row: dict, source: str, worker_id: st
         try:
             cmd = convert.build_audio_command(source, str(tmp_path), spec, src)
         except audio_edit.AudioError as exc:
-            raise RuntimeError("o trecho está mudo: não há o que normalizar" if exc.code == "silent"
-                               else f"não foi possível medir o áudio ({exc.code})") from None
+            raise RuntimeError(message("excerpt_silent") if exc.code == "silent"
+                               else message("audio_not_measured", code=exc.code)) from None
         _run_ffmpeg(job, step, cmd, step["label"], worker_id)
         made = run_ffprobe(tmp_path) or {}
         length = float((made.get("format") or {}).get("duration") or 0)
         if not length or not any(s.get("codec_type") == "audio" for s in made.get("streams", [])):
-            raise RuntimeError("a conversão saiu vazia: o original pode estar corrompido")
+            raise RuntimeError(message("conversion_empty"))
         os.replace(tmp_path, out_path)
     finally:
         tmp_path.unlink(missing_ok=True)
@@ -895,9 +895,9 @@ def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
     """Separates the voices of the original. Does not touch subtitles or the index."""
     src = job["raw_path"] if Path(job["raw_path"]).exists() else (job.get("play_path") or job["raw_path"])
     if not Path(src).exists():
-        raise RuntimeError("arquivo de origem não encontrado")
+        raise RuntimeError(message("source_file_missing"))
     if (job.get("duration") or get_video_duration(src) or 0) > speakers.MAX_SECONDS:
-        raise RuntimeError("arquivo longo demais para separar as vozes (máximo 3 horas)")
+        raise RuntimeError(message("file_too_long_speakers"))
     lines = []
     for cand in (job.get("play_path"), job["raw_path"]):
         if cand:
@@ -906,7 +906,7 @@ def run_speakers_step(job: dict, step: dict, worker_id: str) -> None:
                 lines = [(c["start"], c["end"]) for c in parse_srt(srt.read_text(encoding="utf-8", errors="replace"))]
                 break
     if not lines:
-        raise RuntimeError("sem transcrição: as vozes são separadas a partir das falas")
+        raise RuntimeError(message("no_transcript_speakers"))
     last = [0.0]
 
     def progress(done: float) -> None:
@@ -988,7 +988,7 @@ def transcribe_audio(video_path: str, lang: str) -> str | None:
         ], capture_output=True, timeout=300)
         if result.returncode != 0:
             # The start of stderr is just the version banner; the real error is at the end.
-            raise RuntimeError(f"ffmpeg áudio falhou: {result.stderr.decode(errors='replace').strip()[-300:]}")
+            raise RuntimeError(message("ffmpeg_audio", error=result.stderr.decode(errors='replace').strip()[-300:]))
 
         with open(wav_path, "rb") as f:
             r = requests.post(
@@ -998,7 +998,7 @@ def transcribe_audio(video_path: str, lang: str) -> str | None:
             )
         if r.status_code == 200:
             return r.text
-        raise RuntimeError(f"Whisper retornou HTTP {r.status_code}")
+        raise RuntimeError(message("whisper_http", status=r.status_code))
     finally:
         if os.path.exists(wav_path):
             os.remove(wav_path)
@@ -1631,7 +1631,7 @@ def _quality_loop() -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="VidFind persistent pipeline worker")
-    parser.add_argument("--scan-once", action="store_true", help="Enfileira vídeos ainda não catalogados em VIDEOS_PATH e processa a fila uma vez")
+    parser.add_argument("--scan-once", action="store_true", help="Queue the videos in VIDEOS_PATH that are not catalogued yet and process the queue once")
     args = parser.parse_args()
 
     init_db()

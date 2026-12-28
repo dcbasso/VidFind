@@ -193,7 +193,7 @@ def test_empty_output_is_a_failure(env, monkeypatch):
     job = _run(db, idx, r.get_json()["job_id"])
     assert job["steps"][0]["status"] == "failed"
     row = c.get("/api/convert").get_json()["conversions"][0]
-    assert row["state"] == "failed" and "vazia" in row["error"]
+    assert row["state"] == "failed" and "came out empty" in row["error"]
     assert c.get(f"/api/convert/{row['id']}/file").status_code == 404
 
 

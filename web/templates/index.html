@@ -1162,7 +1162,7 @@
     if (rcp.panel === "versions") {
       return `<div class="rcp-panel"><b>${t("rcp.versions")}</b>
         ${rcp.versions.map((v) => `<div class="rcp-row"><span class="who">v${v.version} · ${escHtml(v.author || "—")} · ${rcpDate(v.created_at)}
-          ${v.note ? `<span class="note"> — ${escHtml(v.note)}</span>` : ""}</span>
+          ${v.note ? `<span class="note"> — ${escHtml(VFI18N.serverText(v.note))}</span>` : ""}</span>
           ${v.version !== rcp.open.version && rcp.open.access !== "use" ? `<button class="btn btn-secondary rcp-restore" data-v="${v.version}">${t("rcp.restore")}</button>` : `<span class="rcp-ro">${v.version === rcp.open.version ? t("rcp.current") : ""}</span>`}</div>`).join("")}</div>`;
     }
     return "";
@@ -1210,13 +1210,13 @@
         msg(t("rcp.saved"));
       } catch (e) { fail(e); }
     });
-    on("rcp-dup", async () => { try { reopen((await rcpJson("/api/recipes/" + r.id + "/duplicate", "POST", {})).recipe); msg(t("rcp.duplicated")); } catch (e) { fail(e); } });
+    on("rcp-dup", async () => { try { reopen((await rcpJson("/api/recipes/" + r.id + "/duplicate", "POST", { name: (r.name + " " + t("dup.suffix")).slice(0, 120) })).recipe); msg(t("rcp.duplicated")); } catch (e) { fail(e); } });
     on("rcp-del", async () => {
       if (!confirm(t("rcp.confirmDelete"))) return;
       try { await rcpJson("/api/recipes/" + r.id, "DELETE"); rcp.open = null; renderRecipes(); } catch (e) { fail(e); }
     });
     on("rcp-md", async () => {
-      const text = await (await fetch("/api/recipes/" + r.id + "?format=md")).text();
+      const text = await (await fetch("/api/recipes/" + r.id + "?format=md&lang=" + VFI18N.lang)).text();
       try { await navigator.clipboard.writeText(text); msg(t("rcp.copied")); } catch (e) { window.prompt(t("rcp.copyMd"), text); }
     });
     on("rcp-versions", async () => {

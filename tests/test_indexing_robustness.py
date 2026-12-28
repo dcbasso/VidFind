@@ -88,7 +88,7 @@ def test_task_always_fails_raises(indexer):
 def test_embedding_failure_with_ollama_down_fails_fast(indexer, monkeypatch):
     monkeypatch.setattr(indexer, "ollama_reachable", lambda: False)
     index = FakeIndex(["failed"])
-    with pytest.raises(indexer.IndexWriteError, match="Ollama indisponível"):
+    with pytest.raises(indexer.IndexWriteError, match="Ollama unavailable"):
         indexer.index_documents(index, [{"id": "a"}])
     assert index.calls == 1
 

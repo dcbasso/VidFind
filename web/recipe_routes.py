@@ -81,7 +81,7 @@ def recipes_get(rid: int):
         return _not_found()
     fmt = request.args.get("format", "json")
     if fmt in ("md", "markdown"):
-        return Response(recipes.to_markdown(r), mimetype="text/markdown; charset=utf-8")
+        return Response(recipes.to_markdown(r, request.args.get("lang", "en")), mimetype="text/markdown; charset=utf-8")
     return jsonify({"recipe": _view(r)})
 
 

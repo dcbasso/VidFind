@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from shared import conversion
+from shared.messages import message
 
 DB_PATH_DEFAULT = "/data/vidfind.db"
 
@@ -1117,9 +1118,9 @@ def _clean_roles(roles) -> str:
 def create_ai_provider(name: str, api_type: str, base_url: str, kind: str = "local",
                        db_path: str | None = None) -> dict:
     if api_type not in AI_API_TYPES:
-        raise ValueError("api_type inválido")
+        raise ValueError("invalid api_type")
     if kind not in ("local", "remote"):
-        raise ValueError("kind inválido")
+        raise ValueError("invalid kind")
     conn = get_db(db_path)
     try:
         cur = conn.execute(
@@ -2423,7 +2424,7 @@ def restore_ai_recipe_version(recipe_id: int, user_id: int, version: int, db_pat
     finally:
         conn.close()
     return update_ai_recipe(recipe_id, user_id, name=v["name"], description=v["description"],
-                            content=json.loads(v["content"] or "{}"), note=f"restaurada da v{version}", db_path=db_path)
+                            content=json.loads(v["content"] or "{}"), note=message("note_restored", version=version), db_path=db_path)
 
 
 def duplicate_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, db_path: str | None = None) -> dict | None:
@@ -2431,8 +2432,8 @@ def duplicate_ai_recipe(recipe_id: int, user_id: int, name: str | None = None, d
     src = get_ai_recipe(recipe_id, user_id, db_path)
     if not src:
         return None
-    return create_ai_recipe(user_id, name or f"{src['name']} (cópia)", src["description"], src["content"],
-                            note=f"cópia de #{recipe_id} v{src['version']}", db_path=db_path)
+    return create_ai_recipe(user_id, name or f"{src['name']} (copy)", src["description"], src["content"],
+                            note=message("note_copied", id=recipe_id, version=src["version"]), db_path=db_path)
 
 
 def get_ai_recipe_shares(recipe_id: int, user_id: int, db_path: str | None = None) -> list[dict] | None:

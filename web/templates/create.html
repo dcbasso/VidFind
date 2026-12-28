@@ -193,7 +193,7 @@
       $("back").onclick = () => { if (!dirty || confirm(t("cr.confirmLeave"))) run(load); };
       const on = (id, fn) => { if ($(id)) $(id).onclick = () => run(fn); };
       on("save", async () => { await save(); msg(t("cr.saved")); });
-      on("dup", async () => { open = (await api(url("/duplicate"), "POST", {})).item; dirty = false; panel = ""; render(); msg(t("cr.duplicated")); });
+      on("dup", async () => { open = (await api(url("/duplicate"), "POST", { name: open.name.slice(0, 100) + " " + t("dup.suffix") })).item; dirty = false; panel = ""; render(); msg(t("cr.duplicated")); });
       on("del", async () => {
         if (!confirm(t("cr.confirmDelete", { name: open.name }))) return;
         await api(url(), "DELETE"); await load();
@@ -201,7 +201,7 @@
       on("versions", async () => {
         const { versions } = await api(url("/versions"));
         panel = `<div class="card"><table class="table">${versions.map((v) => `<tr><td>v${v.version}</td><td>${esc(v.author)}</td>
-          <td>${esc(new Date(v.created_at).toLocaleString(VFI18N.locale()))}</td><td class="muted">${esc(v.note)}</td>
+          <td>${esc(new Date(v.created_at).toLocaleString(VFI18N.locale()))}</td><td class="muted">${esc(VFI18N.serverText(v.note))}</td>
           <td>${canEdit() && v.version !== open.version ? `<button class="btn btn-sm restore" data-v="${v.version}">${esc(t("cr.restore"))}</button>` : ""}</td></tr>`).join("")}</table></div>`;
         render();
         $("view").querySelectorAll(".restore").forEach((b) => b.onclick = () => run(async () => {

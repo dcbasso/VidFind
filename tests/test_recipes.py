@@ -135,7 +135,7 @@ def test_duplicate_is_independent(env):
     rid = ana.post("/api/recipes", json=BODY).get_json()["recipe"]["id"]
     ana.put(f"/api/recipes/{rid}/shares", json={"shares": [{"user_id": _uid(db_mod, "bia@x.com"), "access": "use"}]})
     cp = bia.post(f"/api/recipes/{rid}/duplicate").get_json()["recipe"]
-    assert cp["name"] == "Reels 9:16 (cópia)" and cp["version"] == 1 and cp["access"] == "owner"
+    assert cp["name"] == "Reels 9:16 (copy)" and cp["version"] == 1 and cp["access"] == "owner"
     assert cp["content"] == ana.get(f"/api/recipes/{rid}").get_json()["recipe"]["content"]
     # the copy is Bia's: Bia edits it without affecting the original, and Ana does not see it
     bia.patch(f"/api/recipes/{cp['id']}", json={"name": "Minha"})
@@ -150,7 +150,7 @@ def test_markdown_export_and_people(env):
     md = ana.get(f"/api/recipes/{rid}?format=md")
     assert md.mimetype == "text/markdown"
     text = md.get_data(as_text=True)
-    assert text.startswith("# Reels 9:16") and "## Objetivo" in text and "## Fim" in text and "## Início" not in text
+    assert text.startswith("# Reels 9:16") and "## Goal" in text and "## End" in text and "## Start" not in text
     assert "Gerar um corte" in rec_mod.to_prompt({"name": "n", "description": "", "content": {"goal": "Gerar um corte"}})
     people = ana.get("/api/recipes/people").get_json()["people"]
     assert "ana@x.com" not in [p["email"] for p in people] and len(people) == 3

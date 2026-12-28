@@ -81,7 +81,7 @@ def test_remove_silence_shortens(world):
 def test_burn_subtitles_and_missing_srt_fails_cleanly(world):
     plan = {"summary": "", "ops": [{"op": "burn_subtitles"}]}
     e, job = _run(world, plan)
-    assert job["status"] == "failed" and "legenda" in job["error_message"]
+    assert job["status"] == "failed" and "subtitle" in job["error_message"]
     srt = "1\n00:00:01,000 --> 00:00:03,000\nola mundo\n"
     db_mod, idx, user, vid, root, src = world
     # new plan (the previous one failed); now with subtitles

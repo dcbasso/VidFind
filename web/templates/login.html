@@ -98,7 +98,7 @@
         });
         const data = await r.json();
         if (!r.ok) {
-          errBox.textContent = data.detail || t(data.error === "invalid_credentials" ? "login.invalid" : "login.error");
+          errBox.textContent = VFI18N.serverText(data.detail) || t(data.error === "invalid_credentials" ? "login.invalid" : "login.error");
           errBox.classList.remove("hidden");
           btn.disabled = false;
           return;

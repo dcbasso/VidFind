@@ -155,7 +155,7 @@
             const a = data.args || {};
             wait.step(t("ask.tool." + data.name) + (a.query ? ": " + a.query : a.script ? ": " + a.script : ""));
           } else if (ev === "sources") sources = data.sources;
-          else if (ev === "token") { text += data.text; show(citeHtml(text, sources, strict)); }
+          else if (ev === "token") { text += data.text; show(citeHtml(strict ? text : VFI18N.serverText(text), sources, strict)); }
           else if (ev === "done") {
             finished = true;
             show(citeHtml(data.answer, data.sources, strict) + sourcesHtml(data.sources) + metricsHtml(data.metrics) + debugHtml(data));
@@ -227,9 +227,9 @@
       r = await fetch(skill ? `/api/skills/${skill.id}/run` : "/api/ask", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(skill
-          ? { video_path: st.videoId, instruction: question, model_id: model.id, conversation_id: st.convId }
+          ? { video_path: st.videoId, instruction: question, model_id: model.id, conversation_id: st.convId, lang: VFI18N.lang }
           : { question, model_id: model.id, conversation_id: st.convId, agent: true,
-              folder: host && pageFolder ? pageFolder() : "", video_path: context }),
+              folder: host && pageFolder ? pageFolder() : "", video_path: context, lang: VFI18N.lang }),
       });
     } catch (e) { /* handled below */ }
     if (mine !== run) return;

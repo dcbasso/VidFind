@@ -462,7 +462,7 @@
             <strong>${Math.round(j.progress_pct || 0)}%</strong>
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${j.progress_pct || 0}%"></div></div>
-          ${j.error_message ? `<div class="alert alert-err" style="margin-top:8px;margin-bottom:0">${esc(j.error_message)}</div>` : ""}
+          ${j.error_message ? `<div class="alert alert-err" style="margin-top:8px;margin-bottom:0">${esc(VFI18N.serverText(j.error_message))}</div>` : ""}
           <div class="muted" style="font-size:12px;margin-top:6px">${esc(VFJobs.jobTiming(j))}</div>
           <div class="step-list">${stepsHtml}</div>
         </div>`;
@@ -750,7 +750,7 @@
       else { flash(t("sk.need"), true); return; }
       const d = await r.json();
       if (r.status === 409) { flash(t("sk.duplicate"), true); return; }
-      if (!r.ok) { flash(t("sk.importFail", { detail: d.detail || d.error }), true); return; }
+      if (!r.ok) { flash(t("sk.importFail", { detail: VFI18N.serverText(d.detail) || d.error }), true); return; }
       e.target.reset(); flash(t("sk.imported"), false);
       await loadSkills(); skillEdit(d.skill.id);
     });

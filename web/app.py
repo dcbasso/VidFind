@@ -104,6 +104,7 @@ from field_routes import bp as fields_bp
 from shared import tech
 from shared import library
 from shared import review
+from shared.messages import message
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vidfind-dev-secret-change-me")
@@ -321,7 +322,7 @@ def auth_setup():
     name = (data.get("name") or "Administrador").strip()
     password = data.get("password") or ""
     if not email or "@" not in email or len(password) < 6:
-        return jsonify({"error": "invalid_input", "detail": "Email válido e senha com mínimo 6 caracteres."}), 400
+        return jsonify({"error": "invalid_input", "detail": message("setup_invalid")}), 400
     user = create_user(email=email, name=name, password=password, role="admin")
     session["user_id"] = user["id"]
     return jsonify({"user": user}), 201
