@@ -63,7 +63,7 @@
     if (!g) return "";
     const m = d.metrics || {}, row = (k, v) => v == null || v === "" ? "" : `<div><span>${esc(k)}</span> ${esc(v)}</div>`;
     const qs = (g.queries || []).map((q) =>
-      `<div class="vfa-q">${esc(q.mode)} · <code>${esc(q.query)}</code> → ${q.error ? "erro" : `${q.hits} hits, ${q.new} novos, ${q.ms} ms`}</div>`).join("");
+      `<div class="vfa-q">${esc(q.mode)} · <code>${esc(q.query)}</code> → ${q.error ? t("asst.dbg.error") : t("asst.dbg.hits", { hits: q.hits, new: q.new, ms: q.ms })}</div>`).join("");
     return `<details class="vfa-debug"><summary>${esc(t("pf.debug"))}</summary>`
       + row(t("dbg.model"), g.model + " (" + g.provider + ")") + row("num_ctx", g.num_ctx) + row(t("dbg.queue"), t(g.queue_busy ? "mt.yes" : "mt.no"))
       + row("total", m.total_ms != null ? m.total_ms + " ms" : "") + row("1º token", m.ttft_ms != null ? m.ttft_ms + " ms" : "") + row("busca", g.search_ms != null ? g.search_ms + " ms" : "")

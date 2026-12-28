@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="grafite">
+<html lang="en" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VidFind · Vídeo</title>
+  <title>VidFind · Video</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -96,7 +96,7 @@
 </head>
 <body>
 <script src="/static/shell.js" data-page="video"></script>
-  <div class="page-head"><a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Voltar</span></a></div>
+  <div class="page-head"><a href="/" id="btn-back" class="action-btn">← <span data-i18n="video.back">Back</span></a></div>
 <script>document.getElementById("vf-page-tools").append(document.querySelector(".page-head"));</script>
 
 <main class="vp">
@@ -107,17 +107,17 @@
       <div class="tl-box">
         <div class="tl" id="timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"
              data-i18n-aria="vp.timeline" aria-describedby="tl-hint">
-          <span class="tl-label wave-row" data-i18n="vp.tl.wave" hidden>Áudio</span><span class="tl-track tl-wave wave-row" id="tl-wave" hidden></span>
-          <span class="tl-label" data-i18n="vp.tl.speech">Falas</span><span class="tl-track" id="tl-speech"></span>
-          <span class="tl-label" data-i18n="vp.tl.scenes">Cenas</span><span class="tl-track" id="tl-scenes"></span>
-          <span class="tl-label" data-i18n="vp.tl.cuts">Cortes</span><span class="tl-track" id="tl-cuts"></span>
-          <span class="tl-label" data-i18n="vp.tl.comments">Comentários</span><span class="tl-track" id="tl-comments"></span>
+          <span class="tl-label wave-row" data-i18n="vp.tl.wave" hidden>Audio</span><span class="tl-track tl-wave wave-row" id="tl-wave" hidden></span>
+          <span class="tl-label" data-i18n="vp.tl.speech">Speech</span><span class="tl-track" id="tl-speech"></span>
+          <span class="tl-label" data-i18n="vp.tl.scenes">Scenes</span><span class="tl-track" id="tl-scenes"></span>
+          <span class="tl-label" data-i18n="vp.tl.cuts">Cuts</span><span class="tl-track" id="tl-cuts"></span>
+          <span class="tl-label" data-i18n="vp.tl.comments">Comments</span><span class="tl-track" id="tl-comments"></span>
           <span class="tl-head" id="tl-head" aria-hidden="true"></span>
         </div>
         <div class="vp-under">
-          <button type="button" class="action-btn" id="cc-toggle" aria-pressed="false" data-i18n="vp.captions" hidden>Legenda no vídeo</button>
-          <button type="button" class="action-btn" id="sh-now" data-i18n="sh.capture">Capturar quadro</button>
-          <label class="vp-watch" id="watch-wrap" hidden><span data-i18n="wc.watching">Assistindo</span><select class="select" id="watch-select"></select></label>
+          <button type="button" class="action-btn" id="cc-toggle" aria-pressed="false" data-i18n="vp.captions" hidden>Captions on video</button>
+          <button type="button" class="action-btn" id="sh-now" data-i18n="sh.capture">Capture frame</button>
+          <label class="vp-watch" id="watch-wrap" hidden><span data-i18n="wc.watching">Watching</span><select class="select" id="watch-select"></select></label>
           <span class="cut-note" id="wc-status" role="status"></span>
           <span class="cut-note" id="tl-hint" data-i18n="vp.tlHint"></span>
         </div>
@@ -126,20 +126,20 @@
       <div class="vp-title">
         <div class="vp-title-text">
           <div class="video-folder" id="detail-folder">—</div>
-          <h1 class="video-name" id="detail-name">Carregando…</h1>
+          <h1 class="video-name" id="detail-name">Loading…</h1>
           <div class="cut-note" id="detail-meta"></div>
           <div class="tag-row" id="head-tags"></div>
           <div class="cut-note" id="detail-source"></div>
         </div>
-        <label class="vp-review" id="review-wrap" hidden><span data-i18n="rv.label">Revisão</span>
+        <label class="vp-review" id="review-wrap" hidden><span data-i18n="rv.label">Review</span>
           <select id="review-status" class="select">
-            <option value="" data-i18n="rv.none">Sem status</option>
-            <option value="review" data-i18n="rv.review">Em revisão</option>
-            <option value="changes" data-i18n="rv.changes">Ajustar</option>
-            <option value="approved" data-i18n="rv.approved">Aprovado</option>
+            <option value="" data-i18n="rv.none">No status</option>
+            <option value="review" data-i18n="rv.review">In review</option>
+            <option value="changes" data-i18n="rv.changes">Needs changes</option>
+            <option value="approved" data-i18n="rv.approved">Approved</option>
           </select></label>
-        <button type="button" class="action-btn" id="files-open">↓ <span data-i18n="vp.download">Baixar</span></button>
-        <button type="button" class="action-btn" id="manage-open" aria-haspopup="dialog" data-i18n="vp.manage">Gerenciar</button>
+        <button type="button" class="action-btn" id="files-open">↓ <span data-i18n="vp.download">Download</span></button>
+        <button type="button" class="action-btn" id="manage-open" aria-haspopup="dialog" data-i18n="vp.manage">Manage</button>
       </div>
 
       <div id="job-banner" class="hidden">
@@ -151,7 +151,7 @@
       </div>
 
       <footer>
-        <div class="footer-left" id="footer-left"><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="video.footer" id="footer-kind">Detalhe do Vídeo</span></div>
+        <div class="footer-left" id="footer-left"><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="video.footer" id="footer-kind">Video detail</span></div>
         <div class="footer-right"><span>Powered by</span> <a href="https://dantebasso.com.br" target="_blank" rel="noopener">Dante Basso</a></div>
       </footer>
     </div>
@@ -159,22 +159,22 @@
     <section class="vp-side" data-i18n-aria="vp.panel">
       <div class="vp-tabs">
         <div class="detail-tab-bar" role="tablist" data-i18n-aria="vp.panel">
-          <button type="button" role="tab" class="detail-tab active" id="tab-subtitles" data-pane="subtitles" aria-controls="pane-subtitles" aria-selected="true" data-i18n="vp.transcript">Transcrição</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Cenas</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Detalhes</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-files" data-pane="files" aria-controls="pane-files" aria-selected="false" tabindex="-1" data-i18n="vf.tab">Arquivos</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-audios" data-pane="audios" aria-controls="pane-audios" aria-selected="false" tabindex="-1" data-i18n="va.tab">Áudios</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-frames" data-pane="frames" aria-controls="pane-frames" aria-selected="false" tabindex="-1" data-i18n="sh.tab">Quadros</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cortes</button>
-          <button type="button" role="tab" class="detail-tab" id="tab-comments" data-pane="comments" aria-controls="pane-comments" aria-selected="false" tabindex="-1"><span data-i18n="cm.tab">Comentários</span> <span class="tab-count" id="comments-count" hidden></span></button>
+          <button type="button" role="tab" class="detail-tab active" id="tab-subtitles" data-pane="subtitles" aria-controls="pane-subtitles" aria-selected="true" data-i18n="vp.transcript">Transcript</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-scenes" data-pane="scenes" aria-controls="pane-scenes" aria-selected="false" tabindex="-1" data-i18n="video.tabScenes">Scenes</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-details" data-pane="details" aria-controls="pane-details" aria-selected="false" tabindex="-1" data-i18n="vp.details">Details</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-files" data-pane="files" aria-controls="pane-files" aria-selected="false" tabindex="-1" data-i18n="vf.tab">Files</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-audios" data-pane="audios" aria-controls="pane-audios" aria-selected="false" tabindex="-1" data-i18n="va.tab">Audio</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-frames" data-pane="frames" aria-controls="pane-frames" aria-selected="false" tabindex="-1" data-i18n="sh.tab">Frames</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-cuts" data-pane="cuts" aria-controls="pane-cuts" aria-selected="false" tabindex="-1" data-i18n="video.tabCuts">Cuts</button>
+          <button type="button" role="tab" class="detail-tab" id="tab-comments" data-pane="comments" aria-controls="pane-comments" aria-selected="false" tabindex="-1"><span data-i18n="cm.tab">Comments</span> <span class="tab-count" id="comments-count" hidden></span></button>
         </div>
       </div>
       <div class="vp-tools">
         <div id="content-lang-wrap" class="hidden">
-          <label for="content-lang-select" data-i18n="video.contentLang">Idioma</label>
+          <label for="content-lang-select" data-i18n="video.contentLang">Language</label>
           <select id="content-lang-select" class="select"></select>
         </div>
-        <button type="button" class="action-btn" id="vp-wide" aria-pressed="false" data-i18n="vp.wide">Ampliar painel</button>
+        <button type="button" class="action-btn" id="vp-wide" aria-pressed="false" data-i18n="vp.wide">Widen panel</button>
       </div>
 
       <div class="detail-pane" id="pane-subtitles" role="tabpanel" aria-labelledby="tab-subtitles" tabindex="0">
@@ -187,25 +187,25 @@
         <div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
       </div>
       <div class="detail-pane hidden" id="pane-files" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
-        <div class="meta-group"><h2 data-i18n="vf.versions">Versões</h2><ul class="vf-list" id="vf-versions"></ul></div>
-        <div class="meta-group hidden" id="vf-conv-group"><h2 data-i18n="cv.made">Conversões</h2><ul class="vf-list" id="vf-conv"></ul></div>
-        <div class="meta-group" id="vf-conv-go"><a class="action-btn" id="vf-convert" data-i18n="cv.go">Converter</a></div>
-        <div class="meta-group"><h2 data-i18n="vf.text">Texto</h2><ul class="vf-list" id="vf-text"></ul></div>
+        <div class="meta-group"><h2 data-i18n="vf.versions">Versions</h2><ul class="vf-list" id="vf-versions"></ul></div>
+        <div class="meta-group hidden" id="vf-conv-group"><h2 data-i18n="cv.made">Conversions</h2><ul class="vf-list" id="vf-conv"></ul></div>
+        <div class="meta-group" id="vf-conv-go"><a class="action-btn" id="vf-convert" data-i18n="cv.go">Convert</a></div>
+        <div class="meta-group"><h2 data-i18n="vf.text">Text</h2><ul class="vf-list" id="vf-text"></ul></div>
         <div class="meta-group" id="au-export" hidden></div>
       </div>
       <div class="detail-pane hidden" id="pane-audios" role="tabpanel" aria-labelledby="tab-audios" tabindex="0">
         <p class="cut-note" data-i18n="va.help"></p>
         <div id="va-box" role="status"></div>
-        <p><a class="action-btn" id="va-go" data-i18n="va.go">Tirar áudio no Conversor</a></p>
+        <p><a class="action-btn" id="va-go" data-i18n="va.go">Extract audio in the Converter</a></p>
       </div>
       <div class="detail-pane hidden" id="pane-frames" role="tabpanel" aria-labelledby="tab-frames" tabindex="0">
         <form class="cut-form" id="sh-form">
           <p class="cut-note" data-i18n="sh.help"></p>
           <div class="cut-row">
-            <label><span data-i18n="sh.time">Instante</span><input type="text" class="cut-time" id="sh-time" inputmode="decimal"></label>
-            <label><span data-i18n="cut.format">Formato</span>
+            <label><span data-i18n="sh.time">Time</span><input type="text" class="cut-time" id="sh-time" inputmode="decimal"></label>
+            <label><span data-i18n="cut.format">Format</span>
               <select id="sh-format"><option value="png">PNG</option><option value="jpg">JPG</option></select></label>
-            <button type="submit" class="action-btn" id="sh-go" data-i18n="sh.capture">Capturar quadro</button>
+            <button type="submit" class="action-btn" id="sh-go" data-i18n="sh.capture">Capture frame</button>
           </div>
           <p class="cut-note" id="sh-msg" role="status"></p>
         </form>
@@ -217,44 +217,44 @@
           <input type="text" class="cut-wide" id="suggest-instruction" maxlength="1000" data-i18n-ph="sug.ph">
         </div>
         <div class="cut-row">
-          <label><span data-i18n="sug.count">Quantos</span><input type="number" class="cut-time" id="suggest-count" min="1" max="8" value="3"></label>
-          <label><span data-i18n="sug.max">Duração máx. (s)</span><input type="number" class="cut-time" id="suggest-max" min="10" max="180" value="60"></label>
+          <label><span data-i18n="sug.count">How many</span><input type="number" class="cut-time" id="suggest-count" min="1" max="8" value="3"></label>
+          <label><span data-i18n="sug.max">Max length (s)</span><input type="number" class="cut-time" id="suggest-max" min="10" max="180" value="60"></label>
           <select id="suggest-model" hidden></select>
-          <button type="submit" class="action-btn" id="suggest-submit" data-i18n="sug.run">Sugerir com IA</button>
+          <button type="submit" class="action-btn" id="suggest-submit" data-i18n="sug.run">Suggest with AI</button>
         </div>
         <div class="cut-note" id="suggest-msg" role="status"></div>
       </form>
       <form class="cut-form" id="cut-form">
         <div class="cut-row">
-          <label><span data-i18n="cut.start">Início</span><input type="text" class="cut-time" id="cut-start" placeholder="0:00"></label>
-          <button type="button" class="action-btn" id="cut-mark-start" data-i18n="cut.mark">Marcar</button>
-          <label><span data-i18n="cut.end">Fim</span><input type="text" class="cut-time" id="cut-end" placeholder="0:30"></label>
-          <button type="button" class="action-btn" id="cut-mark-end" data-i18n="cut.mark">Marcar</button>
-          <button type="button" class="action-btn" id="cut-preview">▶ <span data-i18n="cut.preview">Prévia</span></button>
+          <label><span data-i18n="cut.start">Start</span><input type="text" class="cut-time" id="cut-start" placeholder="0:00"></label>
+          <button type="button" class="action-btn" id="cut-mark-start" data-i18n="cut.mark">Mark here</button>
+          <label><span data-i18n="cut.end">End</span><input type="text" class="cut-time" id="cut-end" placeholder="0:30"></label>
+          <button type="button" class="action-btn" id="cut-mark-end" data-i18n="cut.mark">Mark here</button>
+          <button type="button" class="action-btn" id="cut-preview">▶ <span data-i18n="cut.preview">Preview</span></button>
           <span class="cut-note" id="cut-length"></span>
         </div>
         <div class="cut-row">
           <input type="text" id="cut-title" maxlength="120" data-i18n-ph="cut.titlePh">
         </div>
         <div class="cut-row">
-          <label><span data-i18n="cut.format">Formato</span>
+          <label><span data-i18n="cut.format">Format</span>
             <select id="cut-vertical">
               <option value="" data-i18n="cut.fmt.original">Original</option>
-              <option value="crop" data-i18n="rcp.op.vertical.crop">9:16</option>
-              <option value="pad" data-i18n="rcp.op.vertical.pad">9:16</option>
+              <option value="crop" data-i18n="rcp.op.vertical.crop">Vertical 9:16 (crops the sides)</option>
+              <option value="pad" data-i18n="rcp.op.vertical.pad">Vertical 9:16 (black bars)</option>
             </select></label>
-          <label><input type="checkbox" id="cut-subs"><span data-i18n="rcp.op.burn_subtitles">Legenda</span></label>
-          <label><input type="checkbox" id="cut-silence"><span data-i18n="cut.silence">Remover silêncios</span></label>
-          <button type="submit" class="action-btn" id="cut-submit" data-i18n="cut.generate">Gerar corte</button>
+          <label><input type="checkbox" id="cut-subs"><span data-i18n="rcp.op.burn_subtitles">Burn subtitles into the picture</span></label>
+          <label><input type="checkbox" id="cut-silence"><span data-i18n="cut.silence">Remove silences</span></label>
+          <button type="submit" class="action-btn" id="cut-submit" data-i18n="cut.generate">Create cut</button>
         </div>
         <div id="cut-upscale"></div>
         <div class="cut-row">
-          <button type="button" class="action-btn" id="cut-output" data-i18n="conv.dlg.open">Ajustar saída</button>
+          <button type="button" class="action-btn" id="cut-output" data-i18n="conv.dlg.open">Adjust output…</button>
           <span class="cut-note" id="cut-output-sum"></span>
-          <button type="button" class="action-btn" id="cut-output-reset" data-i18n="conv.dlg.reset" hidden>Voltar ao padrão</button>
+          <button type="button" class="action-btn" id="cut-output-reset" data-i18n="conv.dlg.reset" hidden>Back to default</button>
         </div>
         <div class="cut-row" id="up-whole-row" hidden>
-          <button type="button" class="action-btn" id="up-whole" data-i18n="up.whole">Ampliar o vídeo inteiro</button>
+          <button type="button" class="action-btn" id="up-whole" data-i18n="up.whole">Upscale the whole video</button>
           <span class="cut-note" data-i18n="up.wholeHint"></span>
         </div>
         <div class="cut-note" id="cut-msg" role="status"></div>
@@ -267,9 +267,9 @@
           <textarea id="comment-body" rows="3" maxlength="2000" data-i18n-ph="cm.ph" data-i18n-aria="cm.ph"></textarea>
           <div class="cut-row">
             <label><input type="checkbox" id="comment-timed" checked> <span id="comment-at"></span></label>
-            <button type="submit" class="action-btn" data-i18n="cm.send">Comentar</button>
+            <button type="submit" class="action-btn" data-i18n="cm.send">Comment</button>
           </div>
-          <p class="cut-note" data-i18n="cm.hint">Ctrl+Enter envia. Todos com login veem.</p>
+          <p class="cut-note" data-i18n="cm.hint">Ctrl+Enter sends. Everyone with a login can see it.</p>
         </form>
         <label class="cm-filter cut-note"><input type="checkbox" id="comment-resolved"> <span id="comment-resolved-label"></span></label>
         <p class="cut-note cm-msg" id="comment-msg" role="status"></p>
@@ -280,22 +280,22 @@
 </main>
 
 <dialog id="manage-dialog" aria-labelledby="manage-title">
-  <div class="dlg-head"><h2 id="manage-title" data-i18n="vp.manage">Gerenciar</h2>
-    <button type="button" class="action-btn" id="manage-close" data-i18n="vp.close">Fechar</button></div>
+  <div class="dlg-head"><h2 id="manage-title" data-i18n="vp.manage">Manage</h2>
+    <button type="button" class="action-btn" id="manage-close" data-i18n="vp.close">Close</button></div>
   <div id="au-box" hidden></div>
   <div id="organize" hidden>
-    <h3 data-i18n="vp.organize">Coleção</h3>
+    <h3 data-i18n="vp.organize">Collection</h3>
     <div class="cut-row">
-      <label><span data-i18n="mv.to">Coleção</span><select id="detail-collection"></select></label>
-      <button type="button" class="action-btn" id="detail-move" data-i18n="mv.move">Mover</button>
+      <label><span data-i18n="mv.to">Collection</span><select id="detail-collection"></select></label>
+      <button type="button" class="action-btn" id="detail-move" data-i18n="mv.move">Move</button>
     </div>
-    <h3 data-i18n="vp.thumb">Miniatura</h3>
+    <h3 data-i18n="vp.thumb">Thumbnail</h3>
     <div class="cut-row">
       <img id="detail-thumb" alt="">
-      <button type="button" class="action-btn" id="thumb-frame" data-i18n="th.frame">Usar quadro atual</button>
-      <button type="button" class="action-btn" id="thumb-upload" data-i18n="th.upload">Enviar miniatura</button>
+      <button type="button" class="action-btn" id="thumb-frame" data-i18n="th.frame">Use current frame as thumbnail</button>
+      <button type="button" class="action-btn" id="thumb-upload" data-i18n="th.upload">Upload thumbnail</button>
       <input type="file" id="thumb-file" accept="image/jpeg,image/png,image/webp" hidden>
-      <button type="button" class="action-btn" id="thumb-reset" data-i18n="th.reset">Miniatura automática</button>
+      <button type="button" class="action-btn" id="thumb-reset" data-i18n="th.reset">Automatic thumbnail</button>
     </div>
     <p class="cut-note" id="organize-msg" role="status"></p>
   </div>
@@ -305,17 +305,17 @@
     <input class="tag-input" id="tag-input" list="tag-options" maxlength="40" data-i18n-ph="tags.add" data-i18n-aria="tags.add">
     <datalist id="tag-options"></datalist>
   </div>
-  <div class="dlg-danger"><button id="btn-delete" class="action-btn danger" type="button" data-i18n="del.button" hidden>Apagar vídeo</button></div>
+  <div class="dlg-danger"><button id="btn-delete" class="action-btn danger" type="button" data-i18n="del.button" hidden>Delete video</button></div>
 </dialog>
 
 <dialog id="del-dialog" aria-labelledby="del-title">
   <h2 id="del-title"></h2>
   <div id="del-body"></div>
-  <label id="del-ack-wrap"><input type="checkbox" id="del-ack"> <span data-i18n="del.ack">Entendo que não dá para desfazer</span></label>
+  <label id="del-ack-wrap"><input type="checkbox" id="del-ack"> <span data-i18n="del.ack">I understand this cannot be undone</span></label>
   <p class="cut-note" id="del-msg" role="status"></p>
   <div class="del-actions">
-    <button type="button" class="action-btn" id="del-cancel" data-i18n="del.cancel">Cancelar</button>
-    <button type="button" class="action-btn danger" id="del-confirm" data-i18n="del.confirm" disabled>Apagar tudo</button>
+    <button type="button" class="action-btn" id="del-cancel" data-i18n="del.cancel">Cancel</button>
+    <button type="button" class="action-btn danger" id="del-confirm" data-i18n="del.confirm" disabled>Delete everything</button>
   </div>
 </dialog>
 

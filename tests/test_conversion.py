@@ -116,8 +116,8 @@ def test_job_keeps_a_copy_with_one_step_per_profile(env):
     mine = ana.post("/api/conversion-profiles", json={"name": "Meu", "spec": {"codec": "h265", "height": 480}}).get_json()["profile"]
     ids = _ids(ana)
     job = ana.post("/api/jobs", json={"video_id": vid["id"], "profile_ids": [mine["id"], ids["Web 1080p"], ids["Web 720p"]]}).get_json()["job"]
-    assert [s["label"] for s in job["steps"]][:3] == [f"Convertendo vídeo ({n})" for n in ("Web 720p", "Web 1080p", "Meu")]
-    assert [s["step_type"] for s in job["steps"]] == ["convert:0", "convert:1", "convert:2", "subtitle:pt-BR", "scenes:pt-BR"]
+    assert [s["label"] for s in job["steps"]][:3] == [f"Converting video ({n})" for n in ("Web 720p", "Web 1080p", "Meu")]
+    assert [s["step_type"] for s in job["steps"]] == ["convert:0", "convert:1", "convert:2", "subtitle:en", "scenes:en"]
     ana.delete(f"/api/conversion-profiles/{mine['id']}")
     assert db.get_job_detail(job["id"])["options"]["conversions"][2]["spec"]["codec"] == "h265"
     for body, err in (([mine["id"]], "profile_not_found"), ("1", "profiles_invalid"), ([True], "profiles_invalid"),

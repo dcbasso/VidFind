@@ -1467,7 +1467,7 @@ def inbox_import():
 
     primary_lang = data.get("primary_lang") or get_setting("default_language", "pt-BR")
     if primary_lang not in SUPPORTED_LANGUAGES:
-        primary_lang = "pt-BR"
+        primary_lang = "en"
     extra_langs = [l for l in (data.get("extra_langs") or []) if l in SUPPORTED_LANGUAGES and l != primary_lang]
     interval = max(2, min(10, int(data.get("timebox_interval") or get_setting("default_timebox_interval", "10"))))
     priority = max(1, min(10, int(data.get("priority") or 5)))
@@ -1573,7 +1573,7 @@ def jobs_collection():
 
     primary_lang = data.get("primary_lang") or get_setting("default_language", "pt-BR")
     if primary_lang not in SUPPORTED_LANGUAGES:
-        primary_lang = "pt-BR"
+        primary_lang = "en"
     extra_langs = [l for l in (data.get("extra_langs") or []) if l in SUPPORTED_LANGUAGES and l != primary_lang]
     interval = max(2, min(10, int(data.get("timebox_interval") or get_setting("default_timebox_interval", "10"))))
     priority = max(1, min(10, int(data.get("priority") or 5)))

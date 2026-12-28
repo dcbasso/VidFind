@@ -2,7 +2,7 @@
   "logo_url": "",
   "title": "VidFind",
   "theme": "grafite",
-  "lang": "pt",
+  "lang": "en",
   "resolutions": ["4k", "1080p", "720p", "RAW"],
   "hidden_folder_segments": ["STUDIO HEXATA"]
 }

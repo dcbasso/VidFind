@@ -28,7 +28,7 @@ def test_audio_job_only_transcribes_and_cannot_be_cut(env):
     video = db.upsert_video(name="fala", folder="RAW", raw_path="/v/RAW/fala.mp3", play_path="/v/RAW/fala.mp3")
     r = c.post("/api/jobs", json={"video_id": video["id"], "generate_scenes": True, "resolutions": ["720p"]})
     steps = [s["step_type"] for s in db.get_job_detail(r.get_json()["job"]["id"])["steps"]]
-    assert steps == ["subtitle:pt-BR"]
+    assert steps == ["subtitle:en"]
     r = c.post("/api/edits/manual", json={"video_id": video["id"], "start": 0, "end": 2})
     assert r.status_code == 400 and r.get_json()["error"] == "audio_not_supported"
 

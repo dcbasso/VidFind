@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="grafite">
+<html lang="en" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title data-i18n="add.pageTitle">VidFind — Adicionar</title>
+  <title data-i18n="add.pageTitle">VidFind — Add</title>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
@@ -86,7 +86,7 @@
             <label for="v-lang" data-i18n="up.videoLang"></label>
             <select class="select" id="v-lang">
             <option value="pt-BR">Português (Brasil)</option>
-            <option value="en">English</option>
+            <option value="en" selected>English</option>
             <option value="es">Español</option>
             </select>
           </div>
@@ -129,7 +129,7 @@
             <label for="a-lang" data-i18n="bu.audioLang"></label>
             <select class="select" id="a-lang">
             <option value="pt-BR">Português (Brasil)</option>
-            <option value="en">English</option>
+            <option value="en" selected>English</option>
             <option value="es">Español</option>
             </select>
           </div>
@@ -190,7 +190,7 @@
           <label for="inbox-primary-lang" data-i18n="lang.primary"></label>
           <select class="select" id="inbox-primary-lang">
             <option value="pt-BR">Português (Brasil)</option>
-            <option value="en">English</option>
+            <option value="en" selected>English</option>
             <option value="es">Español</option>
           </select>
         </div>
@@ -248,6 +248,7 @@
       ]);
       if (!VFI18N.hasSaved() && cfg.lang) VFI18N.setLang(cfg.lang);
       fillColl();
+      VFAddLink.setDefaultLang((settingsRes.settings || {}).default_language);
       await VFAddFiles.init(settingsRes.settings || {}, KIND);
     }
 

@@ -2,7 +2,7 @@
    Shared by every page. No build step, no dependencies.
 
    Usage:
-     VFI18N.init(configLang);          // once, early (reads localStorage → config → 'pt')
+     VFI18N.init(configLang);          // once, early (reads localStorage → config → 'en')
      VFI18N.t("key", { var: value });  // translate (with {var} interpolation)
      VFI18N.applyStatic(root);         // fill [data-i18n]/[data-i18n-ph]/[data-i18n-title]
      VFI18N.setLang("en");             // switch language (persists + fires onChange)
@@ -77,6 +77,8 @@
       "lib.none.todos": "Nenhum item encontrado",
       "lib.none.videos": "Nenhum vídeo encontrado",
       "lib.none.audios": "Nenhum áudio encontrado",
+      "asst.dbg.error": "erro",
+      "asst.dbg.hits": "{hits} resultados, {new} novos, {ms} ms",
       "asst.title": "Assistente",
       "asst.open": "Abrir o assistente (Ctrl+J)",
       "asst.conversations": "Conversas",
@@ -2053,6 +2055,8 @@
       "lib.none.todos": "No items found",
       "lib.none.videos": "No videos found",
       "lib.none.audios": "No audio files found",
+      "asst.dbg.error": "error",
+      "asst.dbg.hits": "{hits} hits, {new} new, {ms} ms",
       "asst.title": "Assistant",
       "asst.open": "Open the assistant (Ctrl+J)",
       "asst.conversations": "Conversations",
@@ -4028,6 +4032,8 @@
       "lib.none.todos": "No se encontró ningún elemento",
       "lib.none.videos": "No se encontró ningún video",
       "lib.none.audios": "No se encontró ningún audio",
+      "asst.dbg.error": "error",
+      "asst.dbg.hits": "{hits} resultados, {new} nuevos, {ms} ms",
       "asst.title": "Asistente",
       "asst.open": "Abrir el asistente (Ctrl+J)",
       "asst.conversations": "Conversaciones",
@@ -5941,7 +5947,7 @@
 
   function t(key, vars) {
     let s = (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]);
-    if (s == null) s = TRANSLATIONS.pt[key];
+    if (s == null) s = TRANSLATIONS.en[key];
     if (s == null) return key;
     if (vars) for (const k in vars) s = s.replace(new RegExp("\\{" + k + "\\}", "g"), vars[k]);
     return s;
@@ -5959,14 +5965,22 @@
   // textos nossos com marcação (links, <code>): só chaves do dicionário, nunca dados
   const LOCALES = { pt: "pt-BR", en: "en-US", es: "es-ES" };
 
-  const PT_STEPS = { "Convertendo vídeo": "convert", "Gerando legenda": "subtitle", "Traduzindo legenda": "translate_sub",
-    "Descrevendo cenas": "scenes", "Traduzindo cenas": "translate_scenes", "Editando vídeo": "edit" };
+  // Label prefixes, to translate a label that comes without its step type (the job's current step).
+  // Jobs created before the labels were in English are stored in Portuguese.
+  const LABEL_STEPS = [
+    ["Converting video", "convert"], ["Converting (", "conv"], ["Generating subtitles", "subtitle"],
+    ["Translating subtitles", "translate_sub"], ["Describing scenes", "scenes"], ["Translating scenes", "translate_scenes"],
+    ["Editing video", "edit"], ["Identifying speakers", "speakers"],
+    ["Convertendo vídeo", "convert"], ["Convertendo (", "conv"], ["Gerando legenda", "subtitle"],
+    ["Traduzindo legenda", "translate_sub"], ["Descrevendo cenas", "scenes"], ["Traduzindo cenas", "translate_scenes"],
+    ["Editando vídeo", "edit"], ["Identificando quem fala", "speakers"],
+  ];
 
-  // Rótulo da etapa na língua da tela (o servidor grava em português).
+  // Step label in the language of the screen (the server stores it in English).
   function stepLabel(step) {
     const label = String(step.label || "");
     const kind = String(step.step_type || "").split(":")[0]
-      || (Object.entries(PT_STEPS).find(([p]) => label.startsWith(p)) || [])[1] || "";
+      || (LABEL_STEPS.find(([p]) => label.startsWith(p)) || [])[1] || "";
     const key = "step." + (kind === "transcode" ? "convert" : kind);
     const name = (label.match(/\((.*)\)\s*$/) || [])[1];
     return t(key) === key ? label : t(key, { name: name || "" });
@@ -5982,7 +5996,7 @@
   }
 
   function setLang(l) {
-    if (!TRANSLATIONS[l]) l = "pt";
+    if (!TRANSLATIONS[l]) l = "en";
     lang = l;
     try { localStorage.setItem("vf-lang", l); } catch (e) {}
     document.documentElement.setAttribute("lang", l);
@@ -5993,7 +6007,7 @@
   function init(configLang) {
     let saved = null;
     try { saved = localStorage.getItem("vf-lang"); } catch (e) {}
-    lang = (saved && TRANSLATIONS[saved]) ? saved : (TRANSLATIONS[configLang] ? configLang : "pt");
+    lang = (saved && TRANSLATIONS[saved]) ? saved : (TRANSLATIONS[configLang] ? configLang : "en");
     document.documentElement.setAttribute("lang", lang);
     return lang;
   }
