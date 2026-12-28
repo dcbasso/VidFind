@@ -183,6 +183,11 @@ takes the internal id, not the name on screen: `auto`, `grafite` (Core), `lago` 
 `claro` (Staging), `estudio` (Baseline), `contraste` (Validation), `sepia` (Legacy), `papel` (Dictionary).
 Nothing to install.
 
+**Language**: the interface starts in English; each person picks Portuguese or Spanish under the same gear button. To
+start in another language, set `lang` (`en`, `pt` or `es`) in `web/config.json`. The default language spoken in new
+videos is set under Admin > Global settings: English on new installations; installations created before keep
+Portuguese.
+
 ## Who sees the queue and the creative area (new interface)
 
 The queue has its own menu entry, **Processing queue**; **Admin** appears only for administrators (editors reach their API keys from

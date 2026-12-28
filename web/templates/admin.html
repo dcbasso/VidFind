@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="grafite">
+<html lang="en" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title data-i18n="admin.pageTitle">VidFind — Administração e Fila</title>
+  <title data-i18n="admin.pageTitle">VidFind — Administration</title>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
@@ -240,7 +240,7 @@
           <label for="set-lang" data-i18n="set.lang"></label>
           <select class="select" id="set-lang">
             <option value="pt-BR">Português (Brasil)</option>
-            <option value="en">English</option>
+            <option value="en" selected>English</option>
             <option value="es">Español</option>
           </select>
         </div>
@@ -848,7 +848,7 @@
       };
       document.getElementById("set-interval").value = s.default_timebox_interval || 10;
       document.getElementById("set-interval-val").textContent = (s.default_timebox_interval || 10) + "s";
-      document.getElementById("set-lang").value = s.default_language || "pt-BR";
+      document.getElementById("set-lang").value = s.default_language || "en";
       document.getElementById("set-proxy").value = s.default_proxy_resolution || "720p";
       const gpu = data.conversion_gpu, dev = document.getElementById("set-device");
       dev.value = s.conversion_device || "auto";

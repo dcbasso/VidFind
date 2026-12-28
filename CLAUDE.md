@@ -171,7 +171,7 @@ Every new feature ships with: an explanation on the screen itself (including how
 ## Important technical details
 
 - **Idempotency**: the indexer checks that the `.srt` exists in the volume AND is present in the index before reprocessing — safe to run several times.
-- **Fixed language**: transcription always uses `language=pt` (Portuguese). If the archive changes language, adjust the URL in `transcribe()`.
+- **Default language**: interface and new installations are English (`web/config.json` `lang`, setting `default_language`); installations created earlier keep the stored `pt-BR`. Transcription uses the video's primary language, chosen at upload.
 - **Supported formats**: `.mp4`, `.MP4`, `.mov`, `.MOV` — defined in `VIDEO_EXTS`.
 - **ffmpeg timeout**: 5 minutes per video. Whisper timeout: 30 minutes per file.
 - **Meilisearch index**: `videos` — searchable attributes: `text`, `video_name`, `folder`; filterable: `video_path`, `folder`, `lang`; sortable: `start`.

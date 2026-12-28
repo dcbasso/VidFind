@@ -22,7 +22,7 @@ Lets whoever uses the project customize the visual identity **without changing c
   "logo_url": "",
   "title": "VidFind",
   "theme": "grafite",
-  "lang": "pt",
+  "lang": "en",
   "resolutions": ["4k", "1080p", "720p"]
 }
 ```

@@ -734,7 +734,7 @@ Portuguese translations in `i18n.js` are kept. Old commits and PRs stay as they 
 
 - [x] Phase 1: `CLAUDE.md`, documentation and `.todo/` (with `.pt-BR.md` copies)
 - [x] Phase 2: code comments, docstrings, log messages, scripts, `.env.example`, compose files and `web/openapi.py`
-- [ ] Phase 3: English as the application default (interface, `config.json`, HTML fallback text, new installations);
+- [ ] Phase 3 (defaults done; user-facing messages from Python still pending): English as the application default (interface, `config.json`, HTML fallback text, new installations);
       existing installations keep `pt-BR` as the transcription default
 - [ ] Phase 4: prompts in English and AI answers in the language chosen by the user (pt/en/es), tested on the VM;
       keep the detection patterns for the three languages

@@ -38,7 +38,7 @@ LANG_LABELS = {
 
 DEFAULT_SETTINGS = {
     "default_timebox_interval": "10",
-    "default_language": "pt-BR",
+    "default_language": "en",          # new installations; existing ones keep the stored value
     "max_concurrent_jobs": "1",
     "inbox_subdir": "_inbox",
     "default_proxy_resolution": "720p",
@@ -1656,11 +1656,11 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
     """Build ordered (step_type, label) pairs from job options."""
     steps: list[tuple[str, str]] = []
     if options.get("edit_plan_id"):   # approved edit job: a single step, nothing to reindex
-        return [(f"edit:{int(options['edit_plan_id'])}", "Editando vídeo (plano aprovado)")]
+        return [(f"edit:{int(options['edit_plan_id'])}", "Editing video (approved plan)")]
     if options.get("speakers"):       # on demand: only separate the voices, nothing to reindex
-        return [("speakers", "Identificando quem fala")]
+        return [("speakers", "Identifying speakers")]
     if options.get("conversion_ids"):   # converter: one step per output, in the requested order, without reindexing
-        return [(f"conv:{int(i)}", f"Convertendo ({name})") for i, name in
+        return [(f"conv:{int(i)}", f"Converting ({name})") for i, name in
                 zip(options["conversion_ids"], options.get("conversion_names") or options["conversion_ids"])]
     primary_lang = options.get("primary_lang", "pt-BR")
     extra_langs = [
@@ -1670,7 +1670,7 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
 
     # 1. Conversions: one step per chosen profile (options.conversions keeps the copy of the settings)
     for i, c in enumerate(options.get("conversions") or []):
-        steps.append((f"convert:{i}", f"Convertendo vídeo ({c['name']})"))
+        steps.append((f"convert:{i}", f"Converting video ({c['name']})"))
 
     # Old API: fixed resolutions generated from RAW
     resolutions = options.get("resolutions") or []
@@ -1680,19 +1680,19 @@ def build_steps_for_options(options: dict[str, Any]) -> list[tuple[str, str]]:
         r for r in resolutions if r not in order_pref and r != "RAW"
     ]
     for res in ordered_res:
-        steps.append((f"transcode:{res}", f"Convertendo vídeo ({res})"))
+        steps.append((f"transcode:{res}", f"Converting video ({res})"))
 
     # 2. Subtitles (Whisper) + translations
     if options.get("generate_subtitles", True):
-        steps.append((f"subtitle:{primary_lang}", f"Gerando legenda ({primary_lang})"))
+        steps.append((f"subtitle:{primary_lang}", f"Generating subtitles ({primary_lang})"))
         for lang in extra_langs:
-            steps.append((f"translate_sub:{lang}", f"Traduzindo legenda ({lang})"))
+            steps.append((f"translate_sub:{lang}", f"Translating subtitles ({lang})"))
 
     # 3. Scenes (Ollama / LLaVA) + translations
     if options.get("generate_scenes", True):
-        steps.append((f"scenes:{primary_lang}", f"Descrevendo cenas ({primary_lang})"))
+        steps.append((f"scenes:{primary_lang}", f"Describing scenes ({primary_lang})"))
         for lang in extra_langs:
-            steps.append((f"translate_scenes:{lang}", f"Traduzindo cenas ({lang})"))
+            steps.append((f"translate_scenes:{lang}", f"Translating scenes ({lang})"))
 
     return steps
 

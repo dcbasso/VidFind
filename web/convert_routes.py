@@ -33,9 +33,9 @@ bp = Blueprint("convert", __name__)
 VIDEOS_PATH = os.environ.get("VIDEOS_PATH", "/videos")
 SRT_PATH = os.environ.get("SRT_PATH", "/srt")
 BATCH = re.compile(r"[a-z0-9]{8,32}")
-PRESET_NAMES = {"web": "Web 720p", "mobile": "Celular", "fhd": "Full HD", "archive": "Arquivar", "edit": "Edição",
-                "a_mp3": "MP3", "a_podcast": "Podcast", "a_aac": "AAC", "a_flac": "FLAC", "a_tv": "Transmissão",
-                "i_web": "Web", "i_share": "Compartilhar", "i_jpg": "JPEG alta", "i_master": "TIFF"}
+PRESET_NAMES = {"web": "Web 720p", "mobile": "Mobile", "fhd": "Full HD", "archive": "Archive", "edit": "Editing",
+                "a_mp3": "MP3", "a_podcast": "Podcast", "a_aac": "AAC", "a_flac": "FLAC", "a_tv": "Broadcast",
+                "i_web": "Web", "i_share": "Compartilhar", "i_jpg": "High JPEG", "i_master": "TIFF"}
 MAX_PROFILES = 30
 
 
@@ -263,7 +263,7 @@ def create():
                              convert.estimate(spec, tracks, src), batch) for name, preset, spec, tracks in plans]
     if src["kind"] == "image":            # takes less than a second: does not wait behind the queue
         return _convert_images(video, ids, [spec for _, _, spec, _ in plans])
-    names = [name or PRESET_NAMES.get(preset, "Personalizado") for name, preset, _, _ in plans]
+    names = [name or PRESET_NAMES.get(preset, "Custom") for name, preset, _, _ in plans]
     job = create_job(video_id=video["id"], created_by=user["id"],
                      options={"conversion_ids": ids, "conversion_names": names})
     set_conversion_job(ids, job["id"])

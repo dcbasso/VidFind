@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="grafite">
+<html lang="en" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title data-i18n="cr.pageTitle">VidFind — Criar</title>
+  <title data-i18n="cr.pageTitle">VidFind — Creative area</title>
   <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/i18n.js"></script>
@@ -143,7 +143,7 @@
     // ── Quick start ──────────────────────────────────────────────────────────
     // Only the idea is asked for; the rest starts with the default and is adjusted later, in the project flow.
     function renderQuick() {
-      const lang = { pt: "pt-BR", en: "en", es: "es" }[VFI18N.lang] || "pt-BR";
+      const lang = { pt: "pt-BR", en: "en", es: "es" }[VFI18N.lang] || "en";
       $("view").innerHTML = `<div class="editor"><div class="actions"><button class="btn btn-sm" id="back">${esc(t("cr.back"))}</button></div>
         <div class="card"><div class="section-title">${esc(t("cr.newProject"))}</div>
           <div class="field"><label for="q-name">${esc(t("common.name"))} *</label><input class="input" id="q-name" maxlength="120" required></div>

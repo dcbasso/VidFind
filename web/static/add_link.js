@@ -23,7 +23,7 @@
   const DL_ERRORS = ["urls_required", "url_invalid", "url_not_allowed", "too_many_urls", "insufficient_scope",
     "unsupported_url", "rate_limited", "login_required", "geo_blocked", "drm", "blocked", "unavailable",
     "no_video", "too_large", "disk_full", "timeout"];
-  const dl = { data: null, poll: null, langs: { "pt-BR": "Português (Brasil)", en: "English", es: "Español" } };
+  const dl = { data: null, poll: null, defaultLang: "en", langs: { "pt-BR": "Português (Brasil)", en: "English", es: "Español" } };
   const dlErr = (code) => t("dl.err." + (DL_ERRORS.includes(code) ? code : "failed"));
   const dlActive = (d) => d.status === "queued" || d.status === "running";
   const dlForm = () => { try { return JSON.parse(localStorage.getItem("vf-dl-form") || "{}"); } catch (e) { return {}; } };
@@ -85,7 +85,7 @@
     root.innerHTML = loading();
     try { dl.data = await rcpJson("/api/downloads", "GET"); } catch (e) { dl.data = null; }
     if (!shown()) return;
-    const f = Object.assign({ quality: "1080", folder: "", primary_lang: "pt-BR", extra_langs: [], subs: true, scenes: true, interval: 10 }, dlForm());
+    const f = Object.assign({ quality: "1080", folder: "", primary_lang: dl.defaultLang, extra_langs: [], subs: true, scenes: true, interval: 10 }, dlForm());
     const opt = (v, label, cur) => `<option value="${v}" ${String(v) === String(cur) ? "selected" : ""}>${label}</option>`;
     const check = (attrs, label, on) => `<label><input type="checkbox" ${attrs} ${on ? "checked" : ""}> ${label}</label>`;
     await VFColl.load();
@@ -161,6 +161,7 @@
   window.VFAddLink = {
     show(el) { root = el; renderDownloader(); },
     hide() { clearTimeout(dl.poll); },
+    setDefaultLang(lang) { if (lang) dl.defaultLang = lang; },
     relabel() { if (shown()) renderDownloader(); },
   };
 })();

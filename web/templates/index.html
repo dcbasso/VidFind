@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="grafite">
+<html lang="en" data-theme="grafite">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -277,27 +277,27 @@
       <h1 class="vf-sr" id="page-h1"></h1>
       <div class="filter-bar">
         <div class="field folder" id="type-field">
-          <label for="type-select" data-i18n="filter.type">ONDE BUSCAR</label>
+          <label for="type-select" data-i18n="filter.type">SEARCH IN</label>
           <select class="input" id="type-select">
-            <option value="geral" data-i18n="type.all">Falas e cenas</option>
-            <option value="legendas" data-i18n="type.speech">Só falas</option>
-            <option value="cenas" data-i18n="type.scenes">Só cenas</option>
+            <option value="geral" data-i18n="type.all">Speech and scenes</option>
+            <option value="legendas" data-i18n="type.speech">Speech only</option>
+            <option value="cenas" data-i18n="type.scenes">Scenes only</option>
           </select>
         </div>
         <div class="field folder" id="lang-field">
-          <label data-i18n="filter.lang">IDIOMA</label>
+          <label data-i18n="filter.lang">LANGUAGE</label>
           <select class="input" id="content-lang-select" data-i18n-aria="filter.lang"></select>
         </div>
         <div class="field folder" id="mode-field">
-          <label data-i18n="filter.mode">MODO DE BUSCA</label>
+          <label data-i18n="filter.mode">SEARCH MODE</label>
           <select class="input" id="mode-select" data-i18n-aria="filter.mode">
-            <option value="hybrid" data-i18n="mode.hybrid">Inteligente (híbrida)</option>
-            <option value="keyword" data-i18n="mode.keyword">Palavra exata</option>
-            <option value="semantic" data-i18n="mode.semantic">Por significado</option>
+            <option value="hybrid" data-i18n="mode.hybrid">Smart (hybrid)</option>
+            <option value="keyword" data-i18n="mode.keyword">Exact words</option>
+            <option value="semantic" data-i18n="mode.semantic">By meaning</option>
           </select>
         </div>
         <div class="field folder" id="folder-field">
-          <label data-i18n="filter.folder">FILTRAR COLEÇÃO</label>
+          <label data-i18n="filter.folder">FILTER COLLECTION</label>
           <select class="input" id="folder-select" data-i18n-aria="filter.folder"></select>
         </div>
       </div>
@@ -314,7 +314,7 @@
 
   <!-- ═══ Footer ═══ -->
   <div class="footer">
-    <div><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="app.tagline">busca por conteúdo local</span></div>
+    <div><a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener">VidFind</a> · <span data-i18n="app.tagline">local content search</span></div>
     <button class="about-btn" id="about-btn">Powered by Dante Basso</button>
   </div>
 </div>
@@ -329,17 +329,17 @@
           <span class="dialog-title" style="font-size:17px">VidFind</span>
           <span style="font-size:11px;color:var(--color-neutral-500);font-family:var(--font-heading)">v1.0.0</span>
         </div>
-        <div style="font-size:12px;color:var(--color-neutral-500);margin-top:2px" data-i18n="about.madeBy">Feito por Dante Basso</div>
+        <div style="font-size:12px;color:var(--color-neutral-500);margin-top:2px" data-i18n="about.madeBy">Made by Dante Basso</div>
       </div>
       <button class="btn btn-icon" data-close-dialog="about-dialog" id="about-x"></button>
     </div>
     <div class="dialog-body" data-i18n="about.desc">
-      Indexador e buscador de vídeos self-hosted. Gera legendas (SRT), descrições de cenas a cada 10s e deixa tudo pesquisável por conteúdo — falas, cenas e arquivos — em uma única interface.
+      Self-hosted video indexer and search. Generates subtitles (SRT), scene descriptions every 10s and makes everything searchable by content — speech, scenes and files — in a single interface.
     </div>
     <div id="about-links"></div>
     <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--color-neutral-500)">
-      <span data-i18n="about.openSource">Projeto open-source</span>
-      <a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener" style="color:var(--color-accent);display:flex;align-items:center;gap:5px"><span data-i18n="about.viewRepo">Ver repositório</span> <span id="about-repo-icon"></span></a>
+      <span data-i18n="about.openSource">Open-source project</span>
+      <a href="https://github.com/dcbasso/VidFind" target="_blank" rel="noopener" style="color:var(--color-accent);display:flex;align-items:center;gap:5px"><span data-i18n="about.viewRepo">View repository</span> <span id="about-repo-icon"></span></a>
     </div>
   </div>
 </div>

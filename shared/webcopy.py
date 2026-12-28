@@ -16,7 +16,7 @@ from shared.db import (create_conversion, create_job, get_db, list_conversions, 
 from shared.media import is_audio, is_image, run_ffprobe
 
 PRESET = "webcopy"
-NAME = "Cópia para web"
+NAME = "Web copy"
 PRIORITY = 1                        # below what the person asks for (5): does not delay the transcription of a new file
 _MP4 = ("mp4", "m4v", "mov")
 _AUDIO_OK = ("aac", "mp3", "opus", "vorbis", "flac")
